@@ -118,7 +118,7 @@ export type Timeline = { items: TimelineItem[]; untimed: TimelineItem[]; total: 
 
 // ---------- M4: improvement loop ----------
 export type AgentVersion = { version: string; valid: boolean; config_hash: string | null; prompt_hash: string | null; limits: Record<string, number> | null; tools: string[] | null; files: string[]; error: string | null }
-export type VersionEvent = { id: number; at: string; version: string; kind: 'activated' | 'rolled_back' | 'promotion_blocked' | 'forced'; actor: string; data: Record<string, unknown> }
+export type VersionEvent = { id: number; at: string; version: string; kind: 'activated' | 'activated_without_improvement' | 'rolled_back' | 'promotion_blocked' | 'forced'; actor: string; data: Record<string, unknown> }
 export type AgentVersions = { active_version: string; items: AgentVersion[]; history: VersionEvent[] }
 export type Proposal = {
   id: string; created_at: string; updated_at: string; status: 'pending' | 'applied' | 'rejected' | 'rolled_back'; source_run_id: string; source_evaluation_id: string

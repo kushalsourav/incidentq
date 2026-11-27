@@ -224,7 +224,7 @@ def test_activation_guard_end_to_end_and_rollback(client, agent_dir, double):
     assert r.status_code == 409 and set(r.json()["detail"]["reasons"]) >= {"baseline_version_mismatch", "candidate_version_mismatch"}
     # allowed: improvement and no regression
     r = client.post("/api/agent-versions/v2/activate", json={"baseline_benchmark_id": b1["id"], "candidate_benchmark_id": b2["id"]})
-    assert r.status_code == 200 and r.json() == {"active_version": "v2", "forced": False}
+    assert r.status_code == 200 and r.json() == {"active_version": "v2", "forced": False, "without_improvement": False}
     assert client.get("/api/agent-versions").json()["active_version"] == "v2"
     assert client.post("/api/agent-versions/v2/activate", json={}).status_code == 409  # already active
     # roll back: v1 becomes active again, applied proposals for v2 become rolled_back
@@ -302,3 +302,61 @@ def test_only_one_benchmark_runs_at_a_time_and_stale_ones_fail_on_restart(client
     stale = client.get(f"/api/benchmarks/{first['id']}").json()
     assert stale["status"] == "failed" and stale["error"] == "interrupted_by_restart"
     assert client.post("/api/benchmarks", json={"agent_version": "v2"}).status_code == 202
+
+
+# ---------- guard hardening after the reliability-reviewer review ----------
+def _bm(bid, version, model="gpt-real", cases=("a", "b")):
+    return {"id": bid, "agent_version": version, "status": "completed", "model_id": model, "cases": [{"incident_id": c} for c in cases]}
+
+
+def _cmp(improved=1, regressed=0, incomparable=0, consistent=True):
+    return {"summary": {"improved": improved, "regressed": regressed, "unchanged": 0, "incomparable": incomparable}, "consistent_scoring": consistent}
+
+
+@pytest.mark.parametrize("base,cand,comparison,expected", [
+    (_bm("b1", "v1", "protocol-stub"), _bm("b2", "v2", "protocol-stub"), _cmp(), ["stub_benchmark"]),
+    (_bm("b1", "v1", "gpt-a"), _bm("b2", "v2", "gpt-b"), _cmp(), ["model_mismatch"]),
+    (_bm("b1", "v1"), _bm("b2", "v2", cases=("a",)), _cmp(), ["case_set_mismatch"]),
+    (_bm("b1", "v1"), _bm("b2", "v2"), _cmp(consistent=False), ["scoring_mismatch"]),
+    (_bm("b1", "v1"), _bm("b2", "v2"), _cmp(improved=2, incomparable=1), ["incomparable:1"]),
+    (_bm("b1", "v1"), _bm("b2", "v2"), _cmp(improved=2, regressed=1, incomparable=1), ["regressions:1", "incomparable:1"]),
+    (_bm("b1", "v1"), _bm("b2", "v2"), None, ["comparison_missing"]),
+    (_bm("b1", "v1"), _bm("b2", "v2"), _cmp(), []),
+])
+def test_guard_requires_matching_real_model_evidence(base, cand, comparison, expected):
+    assert check_promotion("v1", "v2", base, cand, comparison, None) == expected
+
+
+def test_stub_benchmarks_block_promotion_end_to_end(client, agent_dir, double):
+    double.model_id = "protocol-stub"
+    b1, b2 = bench(client, "v1"), bench(client, "v2")
+    r = client.post("/api/agent-versions/v2/activate", json={"baseline_benchmark_id": b1["id"], "candidate_benchmark_id": b2["id"], "reason": "looks better"})
+    assert r.status_code == 409 and r.json()["detail"]["reasons"] == ["stub_benchmark"]  # a reason cannot replace real evidence
+    assert client.get("/api/agent-versions").json()["active_version"] == "v1"
+
+
+def test_reason_only_activation_is_recorded_as_without_improvement(client, agent_dir, double):
+    from app.improvement import versions
+    b1 = bench(client, "v1")
+    (agent_dir / "investigator.v2.system.md").write_text((agent_dir / "investigator.v1.system.md").read_text() + "\nsame behavior\n")
+    b2 = bench(client, "v2")
+    c = client.get(f"/api/benchmarks/compare?baseline={b1['id']}&candidate={b2['id']}").json()
+    assert c["summary"]["improved"] == 0 and c["summary"]["regressed"] == 0
+    r = client.post("/api/agent-versions/v2/activate", json={"baseline_benchmark_id": b1["id"], "candidate_benchmark_id": b2["id"], "reason": "smaller prompt, equal results"})
+    assert r.status_code == 200 and r.json() == {"active_version": "v2", "forced": False, "without_improvement": True}
+    assert versions.history()[0]["kind"] == "activated_without_improvement"
+    assert versions.rollback("undo")["active_version"] == "v1"  # rollback follows this kind too
+
+
+def test_compare_flags_lost_scores_and_ignores_unlabeled_gains():
+    def cv(score, acc="pass", verification="verified", failures=()):
+        return {"incident_id": "i", "evaluation_id": "e", "run_id": "r", "status": "done", "score": score, "root_cause_accuracy": acc, "failures": list(failures),
+                "verification": verification, "evaluator_version": "1", "scoring_config_hash": "h"}
+    out, why = cmp.classify(cv(80), cv(None, "not_applicable"))
+    assert out == "regressed" and "no score" in why[0]
+    out, why = cmp.classify(cv(40, "unverified", "unverified"), cv(95, "unverified", "unverified"))
+    assert out == "unchanged" and "no ground-truth label" in why[0]
+    from app.evaluation.scoring import load_scoring_config
+    assert cmp.CRITICAL == frozenset(load_scoring_config().critical_failures)
+    assert cmp.compare({"id": "a", "agent_version": "v1", "status": "completed", "model_id": "m", "cases": [cv(1)]},
+                       {"id": "b", "agent_version": "v2", "status": "completed", "model_id": "m", "cases": [{**cv(1), "scoring_config_hash": "other"}]})["consistent_scoring"] is False

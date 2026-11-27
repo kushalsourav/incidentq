@@ -1,8 +1,14 @@
-"""Pure comparison of two benchmark views. Inputs are dicts built from stored runs and evaluations."""
+"""Pure comparison of two benchmark views. Inputs are dicts built from stored runs and evaluations.
+
+Only labeled (verified) cases can count as improved; a case that loses its score counts as regressed.
+"""
 from __future__ import annotations
 
+from ..evaluation.scoring import load_scoring_config
+
 SCORE_DROP = 5.0
-CRITICAL = frozenset({"WRONG_ROOT_CAUSE", "UNSUPPORTED_DIAGNOSIS", "INSUFFICIENT_EVIDENCE"})
+# Same list the scoring config caps on, so comparisons and scores cannot disagree about what is critical.
+CRITICAL = frozenset(load_scoring_config().critical_failures)
 
 
 def case_view(case: dict, evaluation: dict | None) -> dict:
@@ -22,7 +28,11 @@ def classify(a: dict | None, b: dict | None) -> tuple[str, list[str]]:
     reasons: list[str] = []
     regressed = False
     if a["root_cause_accuracy"] == "pass" and b["root_cause_accuracy"] == "fail":
-        regressed, _ = True, reasons.append("root-cause accuracy pass → fail")
+        regressed = True
+        reasons.append("root-cause accuracy pass → fail")
+    if a["score"] is not None and b["score"] is None:
+        regressed = True
+        reasons.append(f"candidate produced no score (baseline {a['score']:g})")
     new_critical = sorted(set(b["failures"]) - set(a["failures"]))
     new_critical = [c for c in new_critical if c in CRITICAL]
     if new_critical:
@@ -33,6 +43,8 @@ def classify(a: dict | None, b: dict | None) -> tuple[str, list[str]]:
         reasons.append(f"score {a['score']:g} → {b['score']:g}")
     if regressed:
         return "regressed", reasons
+    if b.get("verification") != "verified":
+        return "unchanged", ["not counted as an improvement: no ground-truth label for this case"]
     improved_reasons = []
     if a["root_cause_accuracy"] == "fail" and b["root_cause_accuracy"] == "pass":
         improved_reasons.append("root-cause accuracy fail → pass")
@@ -61,7 +73,8 @@ def compare(baseline: dict, candidate: dict) -> dict:
     warnings = []
     ev_versions = {c["evaluator_version"] for c in list(a_cases.values()) + list(b_cases.values()) if c.get("evaluator_version")}
     hashes = {c["scoring_config_hash"] for c in list(a_cases.values()) + list(b_cases.values()) if c.get("scoring_config_hash")}
-    if len(ev_versions) > 1 or len(hashes) > 1:
+    consistent = len(ev_versions) <= 1 and len(hashes) <= 1
+    if not consistent:
         warnings.append("Evaluations were produced by different evaluator versions or scoring configs; scores may not be comparable.")
     models = {baseline.get("model_id"), candidate.get("model_id")}
     if len(models) > 1:
@@ -70,4 +83,4 @@ def compare(baseline: dict, candidate: dict) -> dict:
         warnings.append("A benchmark used the protocol stub, which ignores the prompt. This comparison checks mechanics only.")
     return {"baseline": {k: baseline.get(k) for k in ("id", "agent_version", "status", "model_id")},
             "candidate": {k: candidate.get(k) for k in ("id", "agent_version", "status", "model_id")},
-            "cases": rows, "summary": summary, "warnings": warnings, "score_drop_threshold": SCORE_DROP}
+            "cases": rows, "summary": summary, "warnings": warnings, "score_drop_threshold": SCORE_DROP, "consistent_scoring": consistent}

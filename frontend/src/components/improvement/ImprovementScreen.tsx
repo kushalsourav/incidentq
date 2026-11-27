@@ -12,15 +12,17 @@ const REASON_TEXT: Record<string, string> = {
   baseline_missing: 'choose a completed benchmark of the active version', candidate_missing: 'choose a completed benchmark of this version',
   not_completed: 'both benchmarks must be completed', baseline_version_mismatch: 'the baseline is not a benchmark of the active version',
   candidate_version_mismatch: 'the candidate benchmark is for a different version', no_improvement_needs_reason: 'no case improved; give a reason to promote anyway',
-  already_active: 'already active',
+  already_active: 'already active', stub_benchmark: 'a benchmark used the protocol stub, which ignores prompts; it is not evidence about a version',
+  model_mismatch: 'the two benchmarks used different models', case_set_mismatch: 'the two benchmarks ran different cases',
+  scoring_mismatch: 'the evaluations used different evaluator or scoring versions', comparison_missing: 'no comparison of completed benchmarks',
 }
-const reasonText = (r: string) => (r.startsWith('regressions:') ? `${r.split(':')[1]} case(s) regressed` : REASON_TEXT[r] ?? r)
+const reasonText = (r: string) => (r.startsWith('regressions:') ? `${r.split(':')[1]} case(s) regressed` : r.startsWith('incomparable:') ? `${r.split(':')[1]} case(s) could not be compared` : REASON_TEXT[r] ?? r)
 const msg = (e: unknown) => (e instanceof ApiError && typeof e.message === 'string' ? e.message : e instanceof Error ? e.message : String(e))
 
-async function activateCall(version: string, body: unknown): Promise<{ ok: true; forced: boolean } | { ok: false; message: string; reasons: string[] }> {
+async function activateCall(version: string, body: unknown): Promise<{ ok: true; forced: boolean; withoutImprovement: boolean } | { ok: false; message: string; reasons: string[] }> {
   const res = await fetch(`/api/agent-versions/${encodeURIComponent(version)}/activate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   const data = await res.json().catch(() => ({}))
-  if (res.ok) return { ok: true, forced: data.forced === true }  // report what the server recorded, not what was requested
+  if (res.ok) return { ok: true, forced: data.forced === true, withoutImprovement: data.without_improvement === true }  // report what the server recorded, not what was requested
   const detail = data.detail
   return { ok: false, message: typeof detail === 'string' ? detail : detail?.message ?? `Request failed (${res.status})`, reasons: Array.isArray(detail?.reasons) ? detail.reasons : [] }
 }
@@ -87,7 +89,7 @@ export function ImprovementScreen() {
   const activate = async (v: string, force = false) => {
     setBusy(true); setError(''); setNotice(''); setBlocked(null)
     const r = await activateCall(v, { baseline_benchmark_id: baseline || undefined, candidate_benchmark_id: candidate || undefined, reason: reason || undefined, force })
-    if (r.ok) setNotice(`${v} is now active${r.forced ? ' (forced past the guard)' : ''}.`)
+    if (r.ok) setNotice(`${v} is now active${r.forced ? ' (forced past the guard)' : r.withoutImprovement ? ' (no case improved; recorded with your reason)' : ''}.`)
     else if (r.reasons.length) setBlocked({ version: v, reasons: r.reasons, message: r.message })
     else setError(r.message)
     setBusy(false); await load()

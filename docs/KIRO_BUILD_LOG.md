@@ -220,3 +220,67 @@ The layout is schematic, not a topology. The AI claims in E2E come from the prot
 - Copy `backend/mcp_server/kiro-mcp.json` to `.kiro/settings/mcp.json` (needs user approval), then use the MCP tools from Kiro chat.
 - Observe the hooks firing in the next Kiro session, and invoke the custom agents.
 - Real-model verification of M1 (four controlled cases) remains pending from Phase 2.
+
+## 2026-11-27 Evaluation doc audit (evaluation-engineer custom agent)
+Audited `docs/EVALUATION.md` against `backend/app/evaluation/{metrics,scoring,service}.py`, `backend/scoring_config/scoring.v1.json` and `backend/app/improvement/compare.py`. Only `docs/EVALUATION.md` was edited; no code or scoring config changed, so existing evaluations are unaffected.
+- Fixed: negation word list (added isn't, wasn't, aren't, weren't, rule out; sentence splitting, word-boundary rule), per-metric not_applicable/fail rules, weights table, failure class severities and triggers (UNSUPPORTED_DIAGNOSIS was undefined), cap semantics (applied only when score > 40), run terminal/label error codes, stale test count (105 -> 211), new M4 comparison section.
+- Commands: `cd backend && .venv/bin/python -m pytest -q` -> 211 passed (79s). `scripts/hooks/check.sh evaluator` -> 89 passed, "== result: PASS", exit 0.
+
+---
+
+## investigator-engineer custom agent: v2 review attempt and real-model runbook
+
+I am the `investigator-engineer` custom agent. I used read, write and shell tools in this session. The IncidentIQ MCP server was not available.
+- **Blocked:** the task named `/tmp/iq_m4demo/demo.sqlite` as the source of `prop_4af6fa5772bd4e1b`, its run and evaluation. `ls /tmp/iq_m4demo` returned "No such file or directory", and no `*.sqlite` file exists in the workspace. I could not read the proposal, trace or evaluation, so I did not assess v2 item by item against the proposal text.
+- **Read:** `backend/agent_config/investigator.v2.system.md` and `investigator.v2.json`, `.kiro/steering/investigator.md`, `backend/app/api_investigations.py`, `backend/app/api_improvement.py`, and the earlier log entry that summarizes the proposal workflow.
+- **Written:** `docs/REAL_MODEL_VERIFICATION.md`, a runbook using only endpoints I confirmed in the code.
+- **Not done:** no benchmarks, no activation, no new agent version, no tests run, and no changes to `agent_config/`. The earlier run used the `protocol-stub` provider, which shows mechanics only.
+
+---
+
+## 2026-11-27 (after reboot): Part A, closing M1 to M4 verification gaps
+- **Baseline before changes:** git tree clean at `11eedde`; backend `pytest` 211 passed; `tsc --noEmit` clean; Vitest 90 passed.
+- **The machine rebooted at 17:41** (`uptime -s`), which cleared `/tmp`. The throwaway M4 demo database `/tmp/iq_m4demo/demo.sqlite` is gone. Its results exist only in the Phase 5 entry above. No repository data was affected.
+
+### MCP (item 1): not connected
+`.kiro/settings/mcp.json` still does not exist (agent writes there are denied by a workspace permission rule), so Kiro has no IncidentIQ MCP server connected. During this session the custom agents reported "MCP not available". The server itself passed its stdio protocol tests (3 tests in the suite). **Kiro-side connection: pending the user copying `backend/mcp_server/kiro-mcp.json`.**
+
+### Hooks (item 2): observed firing in Kiro
+| Hook | Trigger | Observed | Result |
+|---|---|---|---|
+| `guard-label-leak` | PreToolUse (fs_write) | Probe write of `backend/app/investigator/_hook_probe.py` whose content mentioned `ground_truth` | **Blocked by Kiro** before execution, with message "Blocked edit … the new content mentions ground_truth …". The file was not created (`ls` confirmed). |
+| `evaluator-change-check` | PostFileSave | Edit to `backend/app/improvement/compare.py` through the editor tool | **Fired**. It injected an instruction to run `scripts/hooks/check.sh evaluator`, which reported 100 passed, PASS. It did not fire for edits made through a shell script, since that produces no file-save event. |
+| `validate-benchmark-manifests` | PostFileSave on `datasets/**` | not yet triggered in this session | pending |
+| `checks-after-spec-task` | PostTaskExec | cannot be triggered: this session has no spec-task status tool | pending |
+
+### Custom agents (item 3): invoked on real tasks
+| Agent | Configured tools | Tools it reported using | Task and outcome |
+|---|---|---|---|
+| `reliability-reviewer` | `read` | read_file, grep_search, list_directory; no writes, no shell | Reviewed v2 promotion. **Verdict: REQUEST CHANGES, do not promote.** See below. |
+| `investigator-engineer` | read, write, shell, MCP | read, write, shell (MCP not available) | Could not read the proposal because the demo DB was cleared by the reboot, and said so instead of guessing. Wrote `docs/REAL_MODEL_VERIFICATION.md` (runbook using only endpoints it confirmed in the code). Appended its own log entry. |
+| `evaluation-engineer` | read, write, shell | read_file, execute_bash | Audited `docs/EVALUATION.md` against the code and fixed drift (negation words, per-metric rules, failure-class severities, cap semantics, test count, M4 comparison section). Ran `check.sh evaluator`: PASS. It changed no code and reported 3 code observations. |
+The tool restrictions held: the read-only reviewer made no edits and ran nothing.
+
+**Reliability-reviewer findings (summarized from its report):**
+- The only v1 vs v2 evidence is a protocol-stub pair (0 improved, 0 regressed, 4 unchanged), which is mechanics only.
+- v2 rules 8 to 10 contain no literal case ids, titles or label text, but they resemble the evaluator-only notes of `case_002` and `case_004`. The proposal was also created from a `ctrl_healthy` failure. A v2 gain on these same four cases would therefore overstate real reliability. **Held-out cases are needed before trusting a v2 gain (added to the M5 spec).**
+- Guard gaps: a reason alone turned "no improvement" into a normal `activated`; incomparable cases, stub benchmarks, model or case-set mismatches, and scoring mismatches did not block promotion.
+
+**Fixed after the review** (Kiro, with tests):
+- `check_promotion` now blocks on `stub_benchmark`, `model_mismatch`, `case_set_mismatch`, `scoring_mismatch`, `incomparable:N` and `comparison_missing`.
+- A reason-only activation is recorded as `activated_without_improvement`, rollback follows that kind, and the UI says so.
+- From the evaluation engineer's observations: `compare.py` reads the critical list from the scoring config instead of a hard-coded copy; a candidate that loses its score counts as `regressed`; a gain on an unlabeled case never counts as `improved`; and the awkward tuple assignment is gone.
+- Not changed: an `insufficient_evidence` answer on a labeled root-cause case fails accuracy but raises no capped failure. This is deliberate and now documented.
+- The M4 E2E test now expects stub benchmarks to be refused, so only a recorded force can promote them.
+
+### Model configuration (items 4 to 10): **pending, no credentials**
+No `INCIDENTIQ_MODEL_*` variables are set and `backend/.env` does not exist (checked by variable name only; no values were displayed). Therefore none of the following happened: fresh real-model investigations of the four controlled cases, inspection of real tool calls and latency, real evaluations, real v1 and v2 benchmarks, a promotion decision, or the restart and re-evaluation check. **v1 remains active.** The runbook for doing all of this is in `docs/REAL_MODEL_VERIFICATION.md`.
+
+### Results after the fixes
+| Check | Result |
+|---|---|
+| backend `pytest` | **222 passed** (+11 guard and comparison tests) |
+| Vitest | **91 passed** |
+| `tsc --noEmit` | clean |
+| Playwright (includes `next build`) | **27 passed** |
+| `scripts/hooks/check.sh evaluator` (run because the hook asked) | 100 passed, PASS |

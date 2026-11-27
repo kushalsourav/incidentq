@@ -116,7 +116,7 @@ describe('ImprovementScreen', () => {
     const calls = mockApi({
       'POST /api/agent-versions/v2/activate': init => {
         const b = JSON.parse(String(init?.body))
-        return b.reason ? { body: { active_version: 'v2', forced: false } } : { status: 409, body: { detail: { message: 'Promotion blocked', reasons: ['no_improvement_needs_reason'] } } }
+        return b.reason ? { body: { active_version: 'v2', forced: false, without_improvement: true } } : { status: 409, body: { detail: { message: 'Promotion blocked', reasons: ['no_improvement_needs_reason'] } } }
       },
     })
     renderScreen()
@@ -126,9 +126,20 @@ describe('ImprovementScreen', () => {
     await userEvent.type(screen.getByLabelText('Promotion reason'), 'simpler prompt, same results')
     await userEvent.click(within(blocked).getByRole('button', { name: 'Activate with the reason above' }))
     const status = await screen.findByRole('status')
-    expect(status).toHaveTextContent('v2 is now active.')
+    expect(status).toHaveTextContent('v2 is now active (no case improved; recorded with your reason).')
     expect(status).not.toHaveTextContent('forced')
     expect(calls.filter(c => c.key.startsWith('POST /api/agent-versions')).at(-1)!.body).toMatchObject({ reason: 'simpler prompt, same results', force: false })
+  })
+
+  it('explains stub, model and incomparable blocks in words', async () => {
+    mockApi({ 'POST /api/agent-versions/v2/activate': () => ({ status: 409, body: { detail: { message: 'blocked', reasons: ['stub_benchmark', 'model_mismatch', 'incomparable:2'] } } }) })
+    renderScreen()
+    await userEvent.click(within(await screen.findByRole('row', { name: 'Version v2' })).getByRole('button', { name: 'Activate…' }))
+    const blocked = await screen.findByRole('alert', { name: 'Promotion blocked' })
+    expect(blocked).toHaveTextContent('protocol stub, which ignores prompts')
+    expect(blocked).toHaveTextContent('different models')
+    expect(blocked).toHaveTextContent('2 case(s) could not be compared')
+    expect(within(blocked).getByRole('button', { name: /Force/ })).toBeDisabled()
   })
 
   it('opens a proposal with its hypothesis label and Kiro task, and marks it applied', async () => {

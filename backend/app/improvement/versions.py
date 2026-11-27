@@ -88,8 +88,15 @@ def _set_active(conn, version: str) -> None:
                  (ACTIVE_KEY, version, _now()))
 
 
+STUB_MODEL_IDS = frozenset({"protocol-stub"})
+
+
 def check_promotion(active: str, candidate: str, baseline: dict | None, cand_bm: dict | None, comparison: dict | None, reason: str | None) -> list[str]:
-    """Pure guard. Returns reasons the promotion is blocked (empty list means allowed)."""
+    """Pure guard. Returns reasons the promotion is blocked (empty list means allowed).
+
+    Evidence must be two completed benchmarks of the active and candidate versions, run with the same real model on
+    the same cases, scored by the same evaluator and scoring config, with no regressed and no incomparable case.
+    """
     if candidate == active:
         return ["already_active"]
     reasons = []
@@ -105,11 +112,26 @@ def check_promotion(active: str, candidate: str, baseline: dict | None, cand_bm:
         reasons.append("baseline_version_mismatch")
     if cand_bm["agent_version"] != candidate:  # type: ignore[index]
         reasons.append("candidate_version_mismatch")
+    models = {baseline.get("model_id"), cand_bm.get("model_id")}  # type: ignore[union-attr]
+    if models & STUB_MODEL_IDS:
+        reasons.append("stub_benchmark")  # a test double ignores the prompt: no evidence about the version
+    if len(models) > 1:
+        reasons.append("model_mismatch")
+    cases_a = {c["incident_id"] for c in baseline.get("cases", [])}  # type: ignore[union-attr]
+    cases_b = {c["incident_id"] for c in cand_bm.get("cases", [])}  # type: ignore[union-attr]
+    if cases_a != cases_b:
+        reasons.append("case_set_mismatch")
+    if comparison is not None and not comparison.get("consistent_scoring", True):
+        reasons.append("scoring_mismatch")
     if comparison is not None and not reasons:
         if comparison["summary"]["regressed"]:
             reasons.append(f"regressions:{comparison['summary']['regressed']}")
-        elif not comparison["summary"]["improved"] and not (reason or "").strip():
+        if comparison["summary"].get("incomparable"):
+            reasons.append(f"incomparable:{comparison['summary']['incomparable']}")
+        if not reasons and not comparison["summary"]["improved"] and not (reason or "").strip():
             reasons.append("no_improvement_needs_reason")
+    elif comparison is None and not reasons:
+        reasons.append("comparison_missing")
     return reasons
 
 
@@ -137,19 +159,22 @@ def activate(candidate: str, baseline_bm: dict | None, cand_bm: dict | None, com
             _record(conn, candidate, "forced", actor, {**data, "overridden": reasons})
             blocked = False
         else:
+            # No improvement but a stated reason: allowed by R4.1, recorded under its own kind so it is never
+            # mistaken for an evidence-backed promotion.
+            justified = bool(comparison and not comparison["summary"]["improved"])
             _set_active(conn, candidate)
-            _record(conn, candidate, "activated", actor, data)
+            _record(conn, candidate, "activated_without_improvement" if justified else "activated", actor, data)
             blocked = False
     if blocked:
         raise VersionError("conflict", "Promotion blocked: " + ", ".join(reasons), reasons)
-    return {"active_version": candidate, "forced": bool(reasons)}
+    return {"active_version": candidate, "forced": bool(reasons), "without_improvement": bool(not reasons and comparison and not comparison["summary"]["improved"])}
 
 
 def rollback(reason: str | None = None, actor: str = USER) -> dict:
     current = active_version()
     # The version that was active before the current one was activated. Rollback events are not followed, so a
     # rollback can never "undo" a previous rollback.
-    previous = next((e["data"]["from"] for e in history(500) if e["kind"] in ("activated", "forced") and e["version"] == current and e["data"].get("from")), None)
+    previous = next((e["data"]["from"] for e in history(500) if e["kind"] in ("activated", "activated_without_improvement", "forced") and e["version"] == current and e["data"].get("from")), None)
     if not previous or previous == current:
         raise VersionError("conflict", "There is no earlier active version to roll back to")
     if get_version(previous) is None or not get_version(previous)["valid"]:  # type: ignore[index]
