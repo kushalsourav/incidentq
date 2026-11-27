@@ -83,7 +83,7 @@ Backend test counts by file: api_flow 12, boundaries 6, evaluator 28, http_adapt
 ### Results (all run in this session)
 | Check | Result |
 |---|---|
-| `npm test` (Vitest) | **58 passed** in 3 files (13 ported UI tests + 1 new regression, 23 migration tests, 21 proxy tests) |
+| `npm test` (Vitest) | **58 passed** in 3 files (14 UI tests = 13 ported + 1 new regression, 25 migration tests, 19 proxy tests) |
 | `npm run typecheck` (`tsc --noEmit`) | clean |
 | `npm run build` (`next build`, Turbopack) | passed; routes: `/`, `/incidents/[[...incidentId]]`, `/investigate/[incidentId]/[[...runId]]`, `/evaluation/[incidentId]/[[...runId]]`, `/api/[...path]`, `/health` |
 | `npm run e2e` (Playwright, Chromium headless shell, real FastAPI + SQLite, Next production build) | **8 passed** |
