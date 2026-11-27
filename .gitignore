@@ -22,3 +22,6 @@ out/
 # Playwright
 test-results/
 playwright-report/
+
+# Public datasets are fetched on demand (scripts/datasets/), not committed
+datasets/external/

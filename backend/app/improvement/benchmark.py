@@ -13,7 +13,7 @@ from ..investigator.runner import execute_run
 from ..store import connect
 from . import compare as cmp
 from . import versions
-from .proposals import _labeled_incidents
+from .proposals import labeled_incidents
 
 
 class BenchmarkError(Exception):
@@ -26,16 +26,26 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def create(agent_version: str, provider: ModelProvider) -> dict:
+SUITES = ("controlled", "petshop")
+SPLITS = ("dev", "heldout")
+
+
+def create(agent_version: str, provider: ModelProvider, suite: str = "controlled", split: str | None = None, max_cases: int | None = None) -> dict:
+    if suite not in SUITES:
+        raise BenchmarkError("invalid", f"suite must be one of {', '.join(SUITES)}")
+    if split is not None and split not in SPLITS:
+        raise BenchmarkError("invalid", f"split must be one of {', '.join(SPLITS)}")
     cfg = versions.config_for(agent_version)
-    cases = _labeled_incidents()
+    cases = labeled_incidents(suite, split)
+    if max_cases is not None:
+        cases = cases[:max_cases]
     if not cases:
-        raise BenchmarkError("invalid", "No labeled benchmark cases are loaded")
+        raise BenchmarkError("invalid", f"No labeled cases are loaded for suite {suite}" + (f", split {split}" if split else "") + ". Import the dataset first.")
     bid = f"bench_{uuid.uuid4().hex[:16]}"
     try:
         with connect() as conn:
-            conn.execute("INSERT INTO benchmark_runs (id, created_at, agent_version, agent_config_hash, status, provider, model_id) VALUES (?,?,?,?,?,?,?)",
-                         (bid, _now(), agent_version, cfg.config_hash, "running", provider.name, provider.model_id))
+            conn.execute("INSERT INTO benchmark_runs (id, created_at, agent_version, agent_config_hash, status, provider, model_id, suite, split) VALUES (?,?,?,?,?,?,?,?,?)",
+                         (bid, _now(), agent_version, cfg.config_hash, "running", provider.name, provider.model_id, suite, split))
     except sqlite3.IntegrityError as exc:
         # Benchmarks run one at a time: concurrent ones would collide on the one-active-run-per-incident rule
         # and produce skipped, incomparable cases.

@@ -56,11 +56,21 @@ def _now() -> str:
 
 
 def _labeled_incidents() -> list[str]:
-    from ..benchmark_dir import benchmark_dir
+    return labeled_incidents()
+
+
+def labeled_incidents(suite: str | None = "controlled", split: str | None = None) -> list[str]:
+    """Incidents present in the database that have a manifest in the given suite (None means any) and split."""
+    from ..benchmark_dir import manifest_paths
     from ..evaluation.labels import parse_manifest
     with connect() as conn:
         present = {r["id"] for r in conn.execute("SELECT id FROM incidents")}
-    return sorted({parse_manifest(m).incident_id for m in benchmark_dir().glob("*_manifest.json")} & present)
+    ids = set()
+    for m in manifest_paths():
+        label = parse_manifest(m)
+        if (suite is None or label.suite == suite) and (split is None or label.split == split):
+            ids.add(label.incident_id)
+    return sorted(ids & present)
 
 
 def _next_version_name() -> str:
@@ -191,9 +201,9 @@ def kiro_task(pid: str) -> str:
 
 def contains_label_text(text: str) -> bool:
     """Used by tests and the MCP server: true if any controlled label's root-cause text appears in `text`."""
-    from ..benchmark_dir import benchmark_dir
+    from ..benchmark_dir import manifest_paths
     from ..evaluation.labels import parse_manifest
-    for m in benchmark_dir().glob("*_manifest.json"):
+    for m in manifest_paths():
         label = parse_manifest(m)
         if label.root_cause and label.root_cause.text and label.root_cause.text.lower() in text.lower():
             return True

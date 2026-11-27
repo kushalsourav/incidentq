@@ -112,7 +112,8 @@ def get_evaluation(evaluation_id: str, include_ground_truth: bool = False) -> di
     if include_ground_truth and d["verification_status"] == "verified":
         label = load_label(d["incident_id"])
         if label:
-            d["ground_truth"] = {"case_id": label.case_id, "kind": label.kind, "expected_outcome": label.expected_outcome,
+            d["ground_truth"] = {"case_id": label.case_id, "kind": label.kind, "suite": label.suite, "split": label.split,
+                                 "dataset": label.provenance.get("dataset"), "expected_outcome": label.expected_outcome,
                                  "root_cause": label.root_cause.text if label.root_cause else None, "label_hash": label.digest,
                                  "note": "Controlled synthetic label; not independently validated production ground truth." if label.kind == "controlled-synthetic" else None}
     return d

@@ -1,0 +1,44 @@
+{
+  "repository": "https://github.com/amazon-science/petshop-root-cause-analysis",
+  "commit": "2e96f937c4c044b8b4aad03217592cd52e66db5d",
+  "fetched_at": "2026-11-27T15:24:50.700463+00:00",
+  "license": "CC-BY-4.0 (data)",
+  "files": [
+    {
+      "path": "dataset/high_traffic/test/issue_0/metrics.csv",
+      "size": 33607,
+      "sha256": "18e2e22fcb9f87996b89f4c80e8472c2b23abd25b6b2fef5949a0ab1cf5c866c",
+      "git_blob_sha": "16719701b4c4926cdbbd26452a6258f95d496424"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_0/target.json",
+      "size": 453,
+      "sha256": "a593454f92cb51e56c340d8512b91ce9467ccc50ce58901dd464491db374540b",
+      "git_blob_sha": "fb03e3b9fb7025f6d10dab8e9030081427c2aed3"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_3/metrics.csv",
+      "size": 33989,
+      "sha256": "ad5ff48e3e507b657a873878fd9ddb3ca3036d4129b26130430373a50291e6de",
+      "git_blob_sha": "9c4597f0df5719f66a15555ceffe0e8186d1e400"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_3/target.json",
+      "size": 271,
+      "sha256": "878f94cce26064cebb12022b8415898a63bf21d4ea46d98a9fccfb5602b7e306",
+      "git_blob_sha": "e1cfefd521eed7adfa85f2312309c5f34cf264e6"
+    },
+    {
+      "path": "dataset/high_traffic/train/issue_0/metrics.csv",
+      "size": 33775,
+      "sha256": "b84ee86a66b63ec385007a594f30e4ca79894209562b062d216b6bd142ef09b1",
+      "git_blob_sha": "9dfb4cbdebb5d83be723a7398e03a2da8a25948b"
+    },
+    {
+      "path": "dataset/high_traffic/train/issue_0/target.json",
+      "size": 295,
+      "sha256": "6b89ae397dcf680a079c27df494c998454ce987d58971f186668fff8f76ef074",
+      "git_blob_sha": "2378a2d205d98d069c7d086499a44b9448526768"
+    }
+  ]
+}

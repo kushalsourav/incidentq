@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .envfile import load_env_file
 from .api_graph import router as graph_router
 from .api_improvement import router as improvement_router
+from .api_monitoring import router as monitoring_router
 from .api_incidents import router as incidents_router
 from .api_investigations import health_payload, provider_source, router as investigations_router
 from .cases import auto_detect, seed_controlled_cases
@@ -26,7 +27,14 @@ async def lifespan(app: FastAPI):
     recover_interrupted()
     recover_benchmarks()
     seed_controlled_cases()
+    task = None
+    from .monitoring import scheduler
+    if scheduler.enabled():
+        import asyncio
+        task = asyncio.create_task(scheduler.run_forever(provider_source))
     yield
+    if task:
+        task.cancel()
 
 
 app = FastAPI(title="IncidentIQ Local API", version="0.2.0", lifespan=lifespan)
@@ -37,6 +45,7 @@ app.include_router(investigations_router)
 app.include_router(incidents_router)
 app.include_router(graph_router)
 app.include_router(improvement_router)
+app.include_router(monitoring_router)
 
 
 @app.get("/health")

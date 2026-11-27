@@ -4,11 +4,13 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from ..benchmark_dir import benchmark_dir
+from ..benchmark_dir import manifest_paths
 from ..ingestion import parse_evidence
 
 SCHEMA_VERSION = 2
 OUTCOMES = {"root_cause", "insufficient_evidence", "healthy"}
+MATCH_POLICIES = {"keywords", "component_only"}
+SPLITS = {"dev", "heldout"}
 
 
 class ManifestError(ValueError):
@@ -21,6 +23,7 @@ class RootCauseLabel:
     component: str
     aliases: tuple[str, ...]
     mechanism_groups: tuple[tuple[str, ...], ...]
+    match_policy: str = "keywords"
 
 
 @dataclass(frozen=True)
@@ -34,6 +37,9 @@ class Label:
     contradicting: tuple[tuple[str, int], ...]
     context: tuple[tuple[str, int], ...]
     digest: str = field(default="")
+    suite: str = "controlled"
+    split: str = "dev"
+    provenance: dict = field(default_factory=dict, hash=False, compare=False)
 
 
 def _refs(items: list, where: str) -> tuple[tuple[str, int], ...]:
@@ -62,13 +68,17 @@ def parse_manifest(path: Path) -> Label:
     rc_raw = truth.get("root_cause")
     root_cause = None
     if outcome == "root_cause":
-        if not rc_raw or not rc_raw.get("component") or not rc_raw.get("mechanism_groups"):
-            raise ManifestError(f"{path.name}: root_cause outcome needs component and mechanism_groups")
+        policy = (rc_raw or {}).get("match_policy", "keywords")
+        if policy not in MATCH_POLICIES:
+            raise ManifestError(f"{path.name}: invalid match_policy {policy!r}")
+        if not rc_raw or not rc_raw.get("component") or (policy == "keywords" and not rc_raw.get("mechanism_groups")):
+            raise ManifestError(f"{path.name}: root_cause outcome needs component and mechanism_groups (or match_policy component_only)")
         root_cause = RootCauseLabel(
             text=str(rc_raw.get("text", "")),
             component=str(rc_raw["component"]).casefold(),
             aliases=tuple(str(a).casefold() for a in rc_raw.get("aliases", [])),
-            mechanism_groups=tuple(tuple(str(k).casefold() for k in group) for group in rc_raw["mechanism_groups"]),
+            mechanism_groups=tuple(tuple(str(k).casefold() for k in group) for group in rc_raw.get("mechanism_groups", [])),
+            match_policy=policy,
         )
     elif rc_raw:
         raise ManifestError(f"{path.name}: outcome {outcome!r} must not define a root_cause")
@@ -80,22 +90,38 @@ def parse_manifest(path: Path) -> Label:
         contradicting=_refs(evidence.get("contradicting", []), "contradicting"),
         context=_refs(evidence.get("context", []), "context"),
         digest=hashlib.sha256(json.dumps(raw["ground_truth"], sort_keys=True).encode("utf-8")).hexdigest(),
+        suite=str(raw.get("suite", "controlled")), split=str(raw.get("split", "dev")), provenance=dict(raw.get("provenance", {})),
     )
+    if label.split not in SPLITS:
+        raise ManifestError(f"{path.name}: split must be one of {sorted(SPLITS)}")
     # Validate that every referenced line exists in the evidence file.
     evidence_path = path.parent / raw["evidence_file"]
     if not evidence_path.exists():
         raise ManifestError(f"{path.name}: evidence file {raw['evidence_file']} not found")
-    lines = {rec["source_line"] for rec in parse_evidence(evidence_path.read_bytes(), evidence_path.name)}
+    refs = label.supporting + label.contradicting + label.context
+    lines = {rec["source_line"] for rec in parse_evidence(evidence_path.read_bytes(), evidence_path.name)} if refs else set()
     for alias, line in label.supporting + label.contradicting + label.context:
         if alias != "file-1" or line not in lines:
             raise ManifestError(f"{path.name}: reference ({alias}, line {line}) does not exist in {raw['evidence_file']}")
     return label
 
 
+_CACHE: dict[tuple[str, int, int], Label] = {}
+
+
+def _cached(path: Path) -> Label:
+    """parse_manifest memoized on (path, mtime, size): manifests are re-read whenever they change."""
+    st = path.stat()
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    if key not in _CACHE:
+        _CACHE[key] = parse_manifest(path)
+    return _CACHE[key]
+
+
 def load_label(incident_id: str) -> Label | None:
     """Return the label for an incident, or None when the incident is unlabeled (for example a user upload)."""
-    for manifest in sorted(benchmark_dir().glob("*_manifest.json")):
-        label = parse_manifest(manifest)
+    for manifest in manifest_paths():
+        label = _cached(manifest)
         if label.incident_id == incident_id:
             return label
     return None

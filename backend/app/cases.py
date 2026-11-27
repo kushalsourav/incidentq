@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from .benchmark_dir import benchmark_dir
+from .benchmark_dir import manifest_paths
 from .ingestion import insert_incident, parse_evidence
 from .store import get_incident
 
@@ -35,7 +35,9 @@ def load_case_public(manifest_path: Path) -> dict:
 def seed_controlled_cases() -> list[str]:
     """Insert controlled cases that are not yet present. Never modifies or deletes existing incidents."""
     seeded: list[str] = []
-    for manifest in sorted(benchmark_dir().glob("*_manifest.json")):
+    for manifest in manifest_paths():
+        if json.loads(manifest.read_text(encoding="utf-8")).get("suite", "controlled") != "controlled":
+            continue  # public-dataset cases are created by their importers, not seeded at start-up
         case = load_case_public(manifest)
         if get_incident(case["incident_id"]) or not case["evidence_path"].exists():
             continue

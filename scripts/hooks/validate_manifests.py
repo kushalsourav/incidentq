@@ -6,12 +6,12 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parents[2] / "backend"
 sys.path.insert(0, str(BACKEND))
 
-from app.benchmark_dir import benchmark_dir  # noqa: E402
+from app.benchmark_dir import manifest_paths  # noqa: E402
 from app.evaluation.labels import ManifestError, parse_manifest  # noqa: E402
 
 
 def main() -> int:
-    manifests = sorted(benchmark_dir().glob("*_manifest.json"))
+    manifests = manifest_paths()
     problems, ids = [], {}
     for m in manifests:
         try:

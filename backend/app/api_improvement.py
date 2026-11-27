@@ -17,6 +17,9 @@ class _In(BaseModel):
 
 class BenchmarkIn(_In):
     agent_version: str = Field(max_length=40)
+    suite: str = Field(default="controlled", max_length=20)
+    split: str | None = Field(default=None, max_length=10)
+    max_cases: int | None = Field(default=None, ge=1, le=100)
 
 
 class ActivateIn(_In):
@@ -113,7 +116,7 @@ def start_benchmark(body: BenchmarkIn, background: BackgroundTasks, source=Depen
     except ProviderUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
     try:
-        bm = benchmark.create(body.agent_version, provider)
+        bm = benchmark.create(body.agent_version, provider, body.suite, body.split, body.max_cases)
     except (versions.VersionError, benchmark.BenchmarkError) as exc:
         _err(exc)
     background.add_task(benchmark.execute, bm["id"], provider)

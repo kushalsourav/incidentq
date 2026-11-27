@@ -16,7 +16,7 @@ from .incidents_mgmt import add_event
 from .store import connect
 
 MAX_BYTES = 2 * 1024 * 1024
-SUPPORTED_SUFFIXES = (".jsonl", ".json", ".log", ".txt")
+SUPPORTED_SUFFIXES = (".jsonl", ".json", ".log", ".txt", ".csv")
 SECRET_PATTERN = re.compile(r"(?i)(\b(?:api[_-]?key|password|secret|token)\s*[:=]\s*)[^\s,}\"']+")
 BEARER_PATTERN = re.compile(r"(?i)(\bBearer\s+)[A-Za-z0-9._~+\/-]+")
 
@@ -111,16 +111,29 @@ def parse_evidence(content: bytes, filename: str) -> list[dict]:
         raise InvalidEvidence("File exceeds 2 MiB local-development limit")
     filename = filename.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
     if not filename.lower().endswith(SUPPORTED_SUFFIXES):
-        raise InvalidEvidence("Supported file types: .jsonl, .json, .log, .txt")
+        raise InvalidEvidence("Supported file types: .jsonl, .json, .log, .txt, .csv (OTLP/JSON traces and metrics as .json)")
     try:
-        decoded = content.decode("utf-8")
+        decoded = content.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise InvalidEvidence("Only UTF-8 evidence is supported") from exc
+    if filename.lower().endswith(".csv"):
+        from .importers.csv_import import CSVError, parse_csv
+        try:
+            return parse_csv(decoded, filename)
+        except CSVError as exc:
+            raise InvalidEvidence(str(exc)) from exc
     if filename.lower().endswith(".json"):
         try:
-            root = json.loads(redact(decoded))
+            root = json.loads(decoded)
         except json.JSONDecodeError as exc:
             raise InvalidEvidence(f"Invalid JSON file: {exc.msg}") from exc
+        from .importers.otlp import OTLPError, is_otlp, parse_otlp
+        if is_otlp(root):
+            try:
+                return parse_otlp(root, filename)  # values are redacted per record by make_record
+            except OTLPError as exc:
+                raise InvalidEvidence(f"OTLP/JSON: {exc}") from exc
+        root = json.loads(redact(decoded))
         if isinstance(root, dict):
             root = [root]
         if not isinstance(root, list):
@@ -143,7 +156,19 @@ def parse_evidence(content: bytes, filename: str) -> list[dict]:
     return records
 
 
-def insert_incident(title: str, source_kind: str, records: list[dict], incident_id: str | None = None) -> dict:
+def _evidence_row(incident_id: str, item: dict, alias: str) -> tuple:
+    key = f"{incident_id}|{item['source_file']}|{item['source_line']}|{item['message']}"
+    evidence_id = "ev_" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:20]
+    content_hash = hashlib.sha256(f"{item['service']}|{item['level']}|{item['message']}".encode("utf-8")).hexdigest()
+    return (evidence_id, incident_id, item["timestamp"], item["ts_utc"], item["service"], item["level"], item["message"], item["kind"], item["attributes"],
+            alias, content_hash, item["source_file"], item["source_line"], item.get("external_id"))
+
+
+_INSERT_EVIDENCE = ("INSERT INTO evidence (id, incident_id, timestamp, ts_utc, service, level, message, kind, attributes, source_alias, content_hash, source_file, source_line, external_id) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+
+
+def insert_incident(title: str, source_kind: str, records: list[dict], incident_id: str | None = None, provenance: dict | None = None) -> dict:
     if not records:
         raise InvalidEvidence("Cannot create an empty incident")
     incident_id = incident_id or f"inc_{uuid.uuid4().hex[:16]}"
@@ -151,14 +176,55 @@ def insert_incident(title: str, source_kind: str, records: list[dict], incident_
     severity = "high" if severe_count else "unknown"
     created_at = datetime.now(timezone.utc).isoformat()
     with connect() as conn:
-        conn.execute("INSERT INTO incidents (id, title, source_kind, status, severity, created_at, event_count) VALUES (?,?,?,?,?,?,?)", (incident_id, title[:200], source_kind, "detected" if severe_count else "imported", severity, created_at, len(records)))
+        conn.execute("INSERT INTO incidents (id, title, source_kind, status, severity, created_at, event_count, provenance_json) VALUES (?,?,?,?,?,?,?,?)",
+                     (incident_id, title[:200], source_kind, "detected" if severe_count else "imported", severity, created_at, len(records), json.dumps(provenance or {}, sort_keys=True)))
         aliases: dict[str, str] = {}
         for item in records:
             alias = aliases.setdefault(item["source_file"], f"file-{len(aliases) + 1}")
-            key = f"{incident_id}|{item['source_file']}|{item['source_line']}|{item['message']}"
-            evidence_id = "ev_" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:20]
-            content_hash = hashlib.sha256(f"{item['service']}|{item['level']}|{item['message']}".encode("utf-8")).hexdigest()
-            conn.execute("INSERT INTO evidence (id, incident_id, timestamp, ts_utc, service, level, message, kind, attributes, source_alias, content_hash, source_file, source_line) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", (evidence_id, incident_id, item["timestamp"], item["ts_utc"], item["service"], item["level"], item["message"], item["kind"], item["attributes"], alias, content_hash, item["source_file"], item["source_line"]))
-    with connect() as conn:
+            conn.execute(_INSERT_EVIDENCE, _evidence_row(incident_id, item, alias))
         add_event(conn, incident_id, "created", "system", {"source_kind": source_kind, "event_count": len(records)})
     return {"id": incident_id, "title": title[:200], "status": "detected" if severe_count else "imported", "severity": severity, "event_count": len(records), "source_kind": source_kind, "created_at": created_at}
+
+
+def append_evidence(incident_id: str, records: list[dict]) -> tuple[int, int]:
+    """Append records to an existing incident (live sources). Records with an `external_id` already stored for this
+    incident are skipped. Source lines continue after the incident's last line per source file. Returns
+    (inserted, duplicates)."""
+    inserted = duplicates = 0
+    with connect() as conn:
+        aliases = {r["source_file"]: r["source_alias"] for r in conn.execute("SELECT DISTINCT source_file, source_alias FROM evidence WHERE incident_id=?", (incident_id,))}
+        last = {r["source_file"]: r["n"] for r in conn.execute("SELECT source_file, MAX(source_line) AS n FROM evidence WHERE incident_id=? GROUP BY source_file", (incident_id,))}
+        known = {r["external_id"] for r in conn.execute("SELECT external_id FROM evidence WHERE incident_id=? AND external_id IS NOT NULL", (incident_id,))}
+        for item in records:
+            ext = item.get("external_id")
+            if ext is not None and ext in known:
+                duplicates += 1
+                continue
+            alias = aliases.setdefault(item["source_file"], f"file-{len(aliases) + 1}")
+            line = last.get(item["source_file"], 0) + 1
+            last[item["source_file"]] = line
+            conn.execute(_INSERT_EVIDENCE, _evidence_row(incident_id, {**item, "source_line": line}, alias))
+            if ext is not None:
+                known.add(ext)
+            inserted += 1
+        conn.execute("UPDATE incidents SET event_count = (SELECT COUNT(*) FROM evidence WHERE incident_id=?) WHERE id=?", (incident_id, incident_id))
+    return inserted, duplicates
+
+
+def make_record(*, message: str, service: str = "unknown", level: str = "INFO", timestamp: str | None = None, kind: str = "log",
+                attributes: dict | None = None, source_file: str, source_line: int = 0, external_id: str | None = None) -> dict:
+    """Build a normalized evidence record from importer or connector fields (redacted, bounded, timestamp normalized)."""
+    try:
+        ts_utc, assumed = normalize_timestamp(timestamp)
+    except ValueError:
+        ts_utc, assumed = None, False
+        attributes = {**(attributes or {}), "timestamp_unparsed": str(timestamp)[:60]}
+    attrs = dict(attributes or {})
+    if assumed:
+        attrs["tz_assumed"] = "UTC"
+    attr_json = redact(json.dumps(attrs, ensure_ascii=False, default=str))
+    if len(attr_json) > 2000:
+        attr_json = json.dumps({"truncated": True})
+    return {"timestamp": timestamp, "ts_utc": ts_utc, "service": (service or "unknown")[:100], "level": (level or "INFO").upper()[:20],
+            "message": redact(str(message))[:4000] or "(empty)", "kind": kind, "attributes": attr_json, "source_file": source_file[:200],
+            "source_line": source_line, "external_id": external_id}

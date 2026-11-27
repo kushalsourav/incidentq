@@ -170,7 +170,33 @@ MIGRATION_005 = """
 CREATE UNIQUE INDEX one_running_benchmark ON benchmark_runs(status) WHERE status = 'running';
 """
 
-MIGRATIONS: list[tuple[int, str]] = [(1, MIGRATION_001), (2, MIGRATION_002), (3, MIGRATION_003), (4, MIGRATION_004), (5, MIGRATION_005)]
+MIGRATION_006 = """
+ALTER TABLE incidents ADD COLUMN provenance_json TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE evidence ADD COLUMN external_id TEXT;
+CREATE UNIQUE INDEX evidence_external ON evidence(incident_id, external_id) WHERE external_id IS NOT NULL;
+CREATE TABLE sources (id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('cloudwatch_logs','opensearch')), name TEXT NOT NULL,
+  config_json TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, poll_interval_s INTEGER NOT NULL, auto_investigate INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL, cursor_ms INTEGER, current_incident_id TEXT REFERENCES incidents(id) ON DELETE SET NULL);
+CREATE TABLE source_syncs (id TEXT PRIMARY KEY, source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE, started_at TEXT NOT NULL,
+  finished_at TEXT, status TEXT NOT NULL CHECK (status IN ('running','ok','partial','error')), fetched INTEGER NOT NULL DEFAULT 0,
+  inserted INTEGER NOT NULL DEFAULT 0, duplicates INTEGER NOT NULL DEFAULT 0, window_start_ms INTEGER, window_end_ms INTEGER,
+  incident_id TEXT, detection_run_id TEXT, error_code TEXT, error TEXT);
+CREATE INDEX idx_source_syncs ON source_syncs(source_id, started_at DESC);
+CREATE UNIQUE INDEX one_running_sync ON source_syncs(source_id) WHERE status = 'running';
+CREATE TRIGGER source_syncs_final BEFORE UPDATE ON source_syncs WHEN OLD.status != 'running'
+  BEGIN SELECT RAISE(ABORT, 'finished syncs are immutable'); END;
+CREATE TABLE notifications (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, kind TEXT NOT NULL, severity TEXT NOT NULL, title TEXT NOT NULL,
+  body_json TEXT NOT NULL, incident_id TEXT, source_id TEXT, run_id TEXT, read_at TEXT);
+CREATE INDEX idx_notifications ON notifications(created_at DESC);
+ALTER TABLE benchmark_runs ADD COLUMN suite TEXT NOT NULL DEFAULT 'controlled';
+ALTER TABLE benchmark_runs ADD COLUMN split TEXT;
+CREATE TRIGGER notifications_content_immutable BEFORE UPDATE ON notifications
+  WHEN NEW.kind IS NOT OLD.kind OR NEW.severity IS NOT OLD.severity OR NEW.title IS NOT OLD.title OR NEW.body_json IS NOT OLD.body_json
+    OR NEW.created_at IS NOT OLD.created_at OR NEW.incident_id IS NOT OLD.incident_id OR NEW.source_id IS NOT OLD.source_id OR NEW.run_id IS NOT OLD.run_id
+  BEGIN SELECT RAISE(ABORT, 'notification content is immutable; only read_at may change'); END;
+"""
+
+MIGRATIONS: list[tuple[int, str]] = [(1, MIGRATION_001), (2, MIGRATION_002), (3, MIGRATION_003), (4, MIGRATION_004), (5, MIGRATION_005), (6, MIGRATION_006)]
 
 
 def initialize() -> None:
@@ -191,6 +217,7 @@ def initialize() -> None:
 def _incident(row) -> dict:
     d = dict(row)
     d["affected_services"] = json.loads(d.get("affected_services") or "[]")
+    d["provenance"] = json.loads(d.pop("provenance_json", None) or "{}")
     return d
 
 

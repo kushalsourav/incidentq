@@ -58,6 +58,10 @@ def match_root_cause(text: str | None, label) -> tuple[bool, dict]:
         return False, {"reason": "empty root cause"}
     sentences = [_norm(s) for s in re.split(r"[.;!?\n]+", text) if s.strip()]
     components = [_norm(label.component)] + [_norm(a) for a in label.aliases]
+    if getattr(label, "match_policy", "keywords") == "component_only":
+        # Dataset labels a component but no mechanism: the component (or alias) must be named outside a negation.
+        hit = next((c for c in components if any(_non_negated_positions(s, c) for s in sentences)), None)
+        return hit is not None, {"policy": "component_only", "component_matched": hit}
     component_hit = next((c for c in components if any(c in s for s in sentences)), None)
     groups_hit, groups_missing = [], []
     for group in label.mechanism_groups:
@@ -153,6 +157,8 @@ def evidence_support(run, label, incident_ids, retrieved, min_recall: float) -> 
         return metric("evidence_support", NA, crit, details={"note": note}), []
     cited = set(_valid_root_ids(answer, incident_ids, retrieved))
     supporting, contradicting = label["supporting"], label["contradicting"]
+    if not supporting:
+        return metric("evidence_support", NA, crit, details={"note": "The label defines no supporting evidence for this case."}), []
     hit = cited & supporting
     recall = len(hit) / len(supporting) if supporting else 0.0
     contra = cited & contradicting
