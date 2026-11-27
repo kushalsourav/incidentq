@@ -4,7 +4,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from . import runs_store as rs
 from .evaluation import service as evaluation_service
 from .evaluation.scoring import EVALUATOR_VERSION
-from .investigator.config import load_config
+from .improvement.versions import active_config
 from .investigator.provider import ModelProvider, ProviderUnavailable, get_provider, provider_status
 from .investigator.runner import execute_run
 from .store import get_evidence, get_incident
@@ -40,7 +40,7 @@ def start_investigation(incident_id: str, background: BackgroundTasks, source=De
         provider = source.get()
     except ProviderUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
-    config = load_config()
+    config = active_config()
     try:
         run = rs.create_run(incident_id, agent_config_version=config.version, agent_config_hash=config.config_hash, provider=provider.name,
                             model_id=provider.model_id, temperature=config.temperature, limits=config.limits.as_dict(), prompt_hash=config.prompt_hash)

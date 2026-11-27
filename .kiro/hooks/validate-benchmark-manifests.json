@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Validate benchmark manifests",
+      "trigger": "PostFileSave",
+      "description": "When a benchmark manifest or case file is saved, asks Kiro to validate all manifests and keep labels evaluator-only.",
+      "matcher": "datasets/.*(_manifest\\.json|\\.jsonl)$",
+      "action": {
+        "type": "agent",
+        "prompt": "A benchmark manifest or case file changed. Run `scripts/hooks/check.sh manifests` and fix every INVALID line. Labels must stay evaluator-only: do not copy label text into incident titles, file names, agent prompts or proposals. Controlled cases must stay marked controlled-synthetic."
+      }
+    }
+  ]
+}

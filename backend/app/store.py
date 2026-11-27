@@ -144,7 +144,33 @@ CREATE TRIGGER detection_runs_no_update BEFORE UPDATE ON detection_runs
   BEGIN SELECT RAISE(ABORT, 'detection_runs are append-only'); END;
 """
 
-MIGRATIONS: list[tuple[int, str]] = [(1, MIGRATION_001), (2, MIGRATION_002), (3, MIGRATION_003)]
+MIGRATION_004 = """
+CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE agent_version_events (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, version TEXT NOT NULL,
+  kind TEXT NOT NULL, actor TEXT NOT NULL, data_json TEXT NOT NULL);
+CREATE TRIGGER agent_version_events_no_update BEFORE UPDATE ON agent_version_events
+  BEGIN SELECT RAISE(ABORT, 'agent_version_events are append-only'); END;
+CREATE TRIGGER agent_version_events_no_delete BEFORE DELETE ON agent_version_events
+  BEGIN SELECT RAISE(ABORT, 'agent_version_events are append-only'); END;
+CREATE TABLE improvement_proposals (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  source_run_id TEXT NOT NULL REFERENCES investigation_runs(id) ON DELETE CASCADE, source_evaluation_id TEXT NOT NULL,
+  source_agent_version TEXT NOT NULL, incident_id TEXT NOT NULL, failure_codes TEXT NOT NULL, body_json TEXT NOT NULL,
+  generator_version TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('pending','applied','rejected','rolled_back')), applied_version TEXT);
+CREATE TABLE proposal_events (id INTEGER PRIMARY KEY AUTOINCREMENT, proposal_id TEXT NOT NULL REFERENCES improvement_proposals(id) ON DELETE CASCADE,
+  at TEXT NOT NULL, kind TEXT NOT NULL, actor TEXT NOT NULL, data_json TEXT NOT NULL);
+CREATE TRIGGER proposal_events_no_update BEFORE UPDATE ON proposal_events
+  BEGIN SELECT RAISE(ABORT, 'proposal_events are append-only'); END;
+CREATE TABLE benchmark_runs (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, finished_at TEXT, agent_version TEXT NOT NULL, agent_config_hash TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('running','completed','failed')), error TEXT, provider TEXT NOT NULL, model_id TEXT NOT NULL);
+CREATE TABLE benchmark_cases (benchmark_id TEXT NOT NULL REFERENCES benchmark_runs(id) ON DELETE CASCADE, incident_id TEXT NOT NULL,
+  status TEXT NOT NULL, run_id TEXT, evaluation_id TEXT, error TEXT, PRIMARY KEY (benchmark_id, incident_id));
+"""
+
+MIGRATION_005 = """
+CREATE UNIQUE INDEX one_running_benchmark ON benchmark_runs(status) WHERE status = 'running';
+"""
+
+MIGRATIONS: list[tuple[int, str]] = [(1, MIGRATION_001), (2, MIGRATION_002), (3, MIGRATION_003), (4, MIGRATION_004), (5, MIGRATION_005)]
 
 
 def initialize() -> None:

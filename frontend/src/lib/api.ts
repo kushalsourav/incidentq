@@ -115,3 +115,19 @@ export type TimelineItem = {
   service?: string | null; level?: string; evidence_id?: string; evidence_ids?: string[]; run_id?: string; evaluation_id?: string; statement?: string; severity?: string
 }
 export type Timeline = { items: TimelineItem[]; untimed: TimelineItem[]; total: number; untimed_total: number; limit: number; note: string }
+
+// ---------- M4: improvement loop ----------
+export type AgentVersion = { version: string; valid: boolean; config_hash: string | null; prompt_hash: string | null; limits: Record<string, number> | null; tools: string[] | null; files: string[]; error: string | null }
+export type VersionEvent = { id: number; at: string; version: string; kind: 'activated' | 'rolled_back' | 'promotion_blocked' | 'forced'; actor: string; data: Record<string, unknown> }
+export type AgentVersions = { active_version: string; items: AgentVersion[]; history: VersionEvent[] }
+export type Proposal = {
+  id: string; created_at: string; updated_at: string; status: 'pending' | 'applied' | 'rejected' | 'rolled_back'; source_run_id: string; source_evaluation_id: string
+  source_agent_version: string; incident_id: string; failure_codes: string[]; generator_version: string; applied_version: string | null
+  body: { title: string; kind: string; observed_weakness: string[]; suspected_reason: { text: string[]; label: string }; proposed_change: string[]; evidence: { steps: number[]; evidence_ids: string[] }
+    target_files: string[]; suggested_version: string; regression_cases: string[]; unhandled_failure_codes: string[] }
+  history?: { at: string; kind: string; actor: string; data: Record<string, unknown> }[]
+}
+export type BenchmarkCase = { incident_id: string; status: string; run_id: string | null; evaluation_id: string | null; error?: string | null; score?: number | null; verification?: string | null; root_cause_accuracy?: string | null; failures?: string[] }
+export type Benchmark = { id: string; created_at: string; finished_at: string | null; agent_version: string; agent_config_hash: string; status: 'running' | 'completed' | 'failed'; error: string | null; provider: string; model_id: string; cases: BenchmarkCase[] }
+export type ComparisonRow = { incident_id: string; outcome: 'improved' | 'regressed' | 'unchanged' | 'incomparable'; reasons: string[]; baseline: BenchmarkCase | null; candidate: BenchmarkCase | null }
+export type Comparison = { baseline: Partial<Benchmark>; candidate: Partial<Benchmark>; cases: ComparisonRow[]; summary: Record<ComparisonRow['outcome'], number>; warnings: string[]; score_drop_threshold: number }

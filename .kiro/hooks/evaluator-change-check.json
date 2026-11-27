@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Evaluator and detection change check",
+      "trigger": "PostFileSave",
+      "description": "When scoring or detection logic is saved, asks Kiro to run the evaluator test group and to version scoring changes.",
+      "matcher": "backend/(app/(evaluation|detection|graph|improvement)|scoring_config|detection_config)/",
+      "action": {
+        "type": "agent",
+        "prompt": "Evaluator, scoring, detection, graph or improvement code changed. Run `scripts/hooks/check.sh evaluator`. Scoring changes must keep deterministic results for identical inputs; if a scoring config value changed, create a new versioned config file instead of editing the existing one, so saved evaluations stay reproducible."
+      }
+    }
+  ]
+}

@@ -49,6 +49,11 @@ export function EvaluationLab({ incidentId, runId, onChanged }: Props) {
     } catch (e) { setError(message(e)) } finally { setBusy(false) }
   }
 
+  const [proposalId, setProposalId] = useState('')
+  const propose = async (evaluationId: string) => {
+    setBusy(true); setError('')
+    try { const p = await api<{ id: string }>(`/api/evaluations/${encodeURIComponent(evaluationId)}/proposals`, { method: 'POST' }); setProposalId(p.id) } catch (e) { setError(message(e)) } finally { setBusy(false) }
+  }
   const active = selectedRun ? isActive(selectedRun.status) : false
   return <section className="studio">
     <div className="panel">
@@ -68,6 +73,9 @@ export function EvaluationLab({ incidentId, runId, onChanged }: Props) {
       <div className="panel-title"><div><h2>Scorecard</h2><small>Run {selectedRun.id} · <Link href={hrefFor({ screen: 'investigate', incidentId, runId: selectedRun.id })}>open trace</Link></small></div></div>
       {history.length > 1 && <div className="history" aria-label="Evaluation history">{history.map((h, i) => <button type="button" key={h.id} className={'hist' + (h.id === selectedEval ? ' active' : '')} onClick={() => setSelectedEval(h.id)}>
         {i === 0 ? 'Latest' : `Earlier ${i}`} · {h.overall_score != null ? h.overall_score.toFixed(1) : 'not scored'}</button>)}</div>}
+      {report && report.failures.length > 0 && <div className="flex flex-wrap items-center gap-2 px-5 pt-3 text-xs">
+        <button type="button" className="ghost" disabled={busy} onClick={() => void propose(report.id)}>Create improvement proposal</button>
+        {proposalId && <Link href="/improvements">Proposal {proposalId} created. Open the Improvement Loop →</Link>}</div>}
       {report ? <ScoreCard evaluation={report} /> : <p className="empty">{history.length ? 'Loading evaluation…' : 'This run has not been evaluated yet.'}</p>}
     </div>}
   </section>

@@ -1,0 +1,14 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Run checks after a spec task",
+      "trigger": "PostTaskExec",
+      "description": "After a spec task completes, asks Kiro to run backend, manifest and frontend checks and to keep the task open on failure.",
+      "action": {
+        "type": "agent",
+        "prompt": "A spec task was just marked complete. Run `scripts/hooks/check.sh all` from the repository root and read the result line. If it says FAIL, reopen the task, fix the failure and run the checks again before continuing. Record the actual command output summary in docs/KIRO_BUILD_LOG.md. Never claim tests passed without running them."
+      }
+    }
+  ]
+}

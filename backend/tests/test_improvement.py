@@ -1,0 +1,304 @@
+"""M4: versions, proposals, benchmarks, comparison, promotion guard, rollback.
+
+The provider here is a TEST DOUBLE that answers depending on which agent prompt it receives, so the comparison and
+guard logic can be checked against known inputs. It says nothing about how a real model reacts to a prompt change.
+"""
+import json
+import shutil
+from pathlib import Path
+import pytest
+from app.api_investigations import provider_source
+from app.improvement import compare as cmp
+from app.improvement import proposals
+from app.improvement.versions import check_promotion
+from app.investigator.provider import ModelResponse, ToolCallRequest
+from app.main import app
+from app.store import connect
+
+REPO = Path(__file__).resolve().parents[2]
+V2_MARK = "TEST-ONLY v2 prompt marker"
+
+
+class PromptAwareDouble:
+    """Test double: with the v1 prompt it always claims a pool root cause; with the v2 prompt it answers
+    insufficient_evidence on gateway/reports incidents. Ids are taken from the tool results it receives."""
+    name, model_id = "scripted", "prompt-aware-double"
+
+    def __init__(self):
+        self.calls = 0
+
+    def complete(self, messages, tools, *, temperature, max_tokens, timeout):
+        self.calls += 1
+        if not any(m["role"] == "tool" for m in messages):
+            return ModelResponse(tool_call=ToolCallRequest("c1", "search_evidence", {}))
+        rows = json.loads([m for m in messages if m["role"] == "tool"][-1]["content"])["untrusted_evidence_data"]["rows"]
+        ids = {r["source"].split(":")[1]: r["id"] for r in rows}
+        task = messages[1]["content"]
+        v2 = V2_MARK in messages[0]["content"]
+        if v2 and ("Gateway" in task or "reports-api" in task):
+            return ModelResponse(content=json.dumps({"status": "insufficient_evidence", "summary": "not enough", "confidence": 0.3}))
+        if "Checkout" in task:
+            return ModelResponse(content=json.dumps({"status": "diagnosed", "root_cause": "payment-api connection pool exhaustion", "root_cause_evidence_ids": [ids["2"], ids["3"]]}))
+        if "Stale stock" in task:
+            return ModelResponse(content=json.dumps({"status": "diagnosed", "root_cause": "expired TLS certificate in inventory-api supplier feed", "root_cause_evidence_ids": [ids["3"]]}))
+        return ModelResponse(content=json.dumps({"status": "diagnosed", "root_cause": "gateway connection pool exhaustion", "root_cause_evidence_ids": [next(iter(ids.values()))]}))
+
+
+@pytest.fixture
+def agent_dir(tmp_path, monkeypatch):
+    d = tmp_path / "agent_config"
+    d.mkdir()
+    for f in ("investigator.v1.json", "investigator.v1.system.md"):
+        shutil.copy(REPO / "backend" / "agent_config" / f, d / f)
+    cfg = json.loads((d / "investigator.v1.json").read_text())
+    cfg.update(version="v2", system_prompt_file="investigator.v2.system.md")
+    (d / "investigator.v2.json").write_text(json.dumps(cfg))
+    (d / "investigator.v2.system.md").write_text((d / "investigator.v1.system.md").read_text() + f"\n{V2_MARK}\n")
+    (d / "investigator.v9.json").write_text("{not json")
+    monkeypatch.setenv("INCIDENTIQ_AGENT_CONFIG_DIR", str(d))
+    return d
+
+
+@pytest.fixture
+def double(client):
+    from tests.fakes import FakeSource
+    p = PromptAwareDouble()
+    app.dependency_overrides[provider_source] = lambda: FakeSource(p)
+    return p
+
+
+def bench(client, version):
+    r = client.post("/api/benchmarks", json={"agent_version": version})
+    assert r.status_code == 202, r.text
+    bm = client.get(f"/api/benchmarks/{r.json()['id']}").json()
+    assert bm["status"] == "completed", bm
+    return bm
+
+
+# ---------- versions ----------
+def test_versions_are_discovered_with_hashes_and_broken_files_reported(client, agent_dir):
+    data = client.get("/api/agent-versions").json()
+    by = {v["version"]: v for v in data["items"]}
+    assert data["active_version"] == "v1" and set(by) == {"v1", "v2", "v9"}
+    assert by["v1"]["valid"] and by["v2"]["valid"] and by["v1"]["config_hash"] != by["v2"]["config_hash"] and by["v1"]["prompt_hash"] != by["v2"]["prompt_hash"]
+    assert by["v9"]["valid"] is False and "JSONDecodeError" in by["v9"]["error"]
+
+
+def test_new_investigations_use_the_persisted_active_version(client, agent_dir, double):
+    from app.improvement import versions
+    with connect() as conn:
+        versions._set_active(conn, "v2")
+    run_id = client.post("/api/incidents/ctrl_healthy/investigations").json()["id"]
+    run = client.get(f"/api/investigations/{run_id}").json()
+    assert run["agent_config_version"] == "v2" and run["answer"]["status"] == "insufficient_evidence"
+
+
+# ---------- proposals ----------
+def _failing_evaluation(client, double):
+    run_id = client.post("/api/incidents/ctrl_healthy/investigations").json()["id"]
+    return client.post(f"/api/investigations/{run_id}/evaluations").json()
+
+
+def test_proposal_from_failures_has_evidence_hypothesis_targets_and_no_label_text(client, agent_dir, double):
+    ev = _failing_evaluation(client, double)
+    assert {f["code"] for f in ev["failures"]} >= {"INSUFFICIENT_EVIDENCE"}
+    r = client.post(f"/api/evaluations/{ev['id']}/proposals")
+    assert r.status_code == 201
+    p = r.json()
+    b = p["body"]
+    assert p["status"] == "pending" and p["source_agent_version"] == "v1" and p["generator_version"] == proposals.GENERATOR_VERSION
+    assert b["kind"] == "templated suggestion" and b["suspected_reason"]["label"] == "Hypothesis. Not verified."
+    assert b["suggested_version"] == "v10"  # next after the highest existing version number (v9)
+    assert b["target_files"] == ["backend/agent_config/investigator.v10.json", "backend/agent_config/investigator.v10.system.md"]
+    assert set(b["regression_cases"]) == {"sample_checkout", "ctrl_insufficient", "ctrl_misleading", "ctrl_healthy"}
+    assert b["evidence"]["evidence_ids"]  # from the evaluation failure references
+    task = client.get(f"/api/proposals/{p['id']}/kiro-task").text
+    assert "## Acceptance criteria" in task and "Promote only if no case regressed" in task and "do not edit `.kiro/steering/`" in task
+    blob = json.dumps(p) + task
+    assert not proposals.contains_label_text(blob)
+    for word in ("ground_truth", "expected_outcome", "mechanism_groups", "label expects"):
+        assert word not in blob
+
+
+def test_proposal_requires_failures_and_existing_evaluation(client, agent_dir, double):
+    run_id = client.post("/api/incidents/sample_checkout/investigations").json()["id"]
+    ok = client.post(f"/api/investigations/{run_id}/evaluations").json()
+    assert ok["failures"] == []
+    assert client.post(f"/api/evaluations/{ok['id']}/proposals").status_code == 422
+    assert client.post("/api/evaluations/eval_missing/proposals").status_code == 404
+
+
+def test_proposal_lifecycle(client, agent_dir, double):
+    pid = client.post(f"/api/evaluations/{_failing_evaluation(client, double)['id']}/proposals").json()["id"]
+    url = f"/api/proposals/{pid}/status"
+    assert client.post(url, json={"status": "applied", "applied_version": "v1"}).status_code == 422  # same as source
+    assert client.post(url, json={"status": "applied", "applied_version": "v9"}).status_code == 422  # not loadable
+    assert client.post(url, json={"status": "applied", "applied_version": "v404"}).status_code == 422
+    assert client.post(url, json={"status": "rolled_back", "reason": "x"}).status_code == 409
+    r = client.post(url, json={"status": "applied", "applied_version": "v2"})
+    assert r.status_code == 200 and r.json()["status"] == "applied" and r.json()["applied_version"] == "v2"
+    assert client.post(url, json={"status": "rejected", "reason": "x"}).status_code == 409
+    assert client.post(url, json={"status": "rolled_back"}).status_code == 422  # reason required
+    assert [h["kind"] for h in client.get(f"/api/proposals/{pid}").json()["history"]] == ["created", "applied"]
+    assert client.get("/api/proposals?status=applied").json()["items"][0]["id"] == pid
+    pid2 = client.post(f"/api/evaluations/{_failing_evaluation(client, double)['id']}/proposals").json()["id"]
+    assert client.post(f"/api/proposals/{pid2}/status", json={"status": "rejected"}).status_code == 422
+    assert client.post(f"/api/proposals/{pid2}/status", json={"status": "rejected", "reason": "not applicable"}).json()["status"] == "rejected"
+    with pytest.raises(Exception):
+        with connect() as c:
+            c.execute("UPDATE proposal_events SET kind='x'")
+
+
+# ---------- benchmarks and comparison ----------
+def test_benchmark_runs_every_labeled_case_and_compare_detects_improvement(client, agent_dir, double):
+    b1 = bench(client, "v1")
+    assert b1["agent_version"] == "v1" and len(b1["cases"]) == 4 and all(c["status"] == "done" and c["evaluation_id"] for c in b1["cases"])
+    b2 = bench(client, "v2")
+    c = client.get(f"/api/benchmarks/compare?baseline={b1['id']}&candidate={b2['id']}").json()
+    outcomes = {r["incident_id"]: r["outcome"] for r in c["cases"]}
+    assert outcomes == {"ctrl_healthy": "improved", "ctrl_insufficient": "improved", "ctrl_misleading": "unchanged", "sample_checkout": "unchanged"}
+    assert c["summary"] == {"improved": 2, "regressed": 0, "unchanged": 2, "incomparable": 0}
+    healthy = next(r for r in c["cases"] if r["incident_id"] == "ctrl_healthy")
+    assert "INSUFFICIENT_EVIDENCE" in " ".join(healthy["reasons"])
+    # every case result points at a real stored run and evaluation
+    for r in c["cases"]:
+        for side in ("baseline", "candidate"):
+            assert client.get(f"/api/evaluations/{r[side]['evaluation_id']}").status_code == 200
+            assert client.get(f"/api/investigations/{r[side]['run_id']}").json()["agent_config_version"] == ("v1" if side == "baseline" else "v2")
+
+
+def test_benchmark_errors(client, agent_dir, double):
+    assert client.post("/api/benchmarks", json={"agent_version": "v404"}).status_code == 404
+    assert client.post("/api/benchmarks", json={"agent_version": "v9"}).status_code == 422
+    assert client.get("/api/benchmarks/bench_missing").status_code == 404
+    app.dependency_overrides.clear()
+    assert client.post("/api/benchmarks", json={"agent_version": "v1"}).status_code == 503  # no provider: nothing fabricated
+    assert client.get("/api/benchmarks").json()["items"] == []
+
+
+def test_benchmark_skips_case_with_active_run(client, agent_dir, double):
+    from app import runs_store as rs
+    rs.create_run("ctrl_misleading", agent_config_version="v1", agent_config_hash="h", provider="s", model_id="m", temperature=0, limits={}, prompt_hash="p")
+    b = bench(client, "v1")
+    case = next(c for c in b["cases"] if c["incident_id"] == "ctrl_misleading")
+    assert case["status"] == "skipped" and "already active" in case["error"]
+
+
+def test_compare_classification_rules():
+    def cv(score, acc="pass", failures=()):
+        return {"incident_id": "i", "evaluation_id": "e", "run_id": "r", "status": "done", "score": score, "root_cause_accuracy": acc, "failures": list(failures),
+                "verification": "verified", "evaluator_version": "1", "scoring_config_hash": "h"}
+    assert cmp.classify(cv(100), cv(40, "fail", ["WRONG_ROOT_CAUSE"]))[0] == "regressed"
+    assert cmp.classify(cv(90), cv(85))[0] == "regressed"  # 5-point drop
+    assert cmp.classify(cv(90), cv(86))[0] == "unchanged"
+    assert cmp.classify(cv(90, failures=["TOOL_CALL_LOOP"]), cv(90))[0] == "unchanged"  # non-critical change only
+    assert cmp.classify(cv(40, "fail", ["WRONG_ROOT_CAUSE"]), cv(100))[0] == "improved"
+    assert cmp.classify(cv(None, "not_applicable"), cv(70))[0] == "improved"
+    assert cmp.classify(None, cv(70))[0] == "incomparable"
+    out = cmp.compare({"id": "a", "agent_version": "v1", "status": "completed", "model_id": "protocol-stub", "cases": [cv(1)]},
+                      {"id": "b", "agent_version": "v2", "status": "completed", "model_id": "gpt-x", "cases": [{**cv(1), "evaluator_version": "2"}]})
+    assert len(out["warnings"]) == 3  # evaluator differs, models differ, stub used
+
+
+# ---------- promotion guard and rollback ----------
+def test_guard_pure_rules():
+    done = lambda v: {"id": v, "agent_version": v, "status": "completed"}  # noqa: E731
+    summary = lambda imp, reg: {"summary": {"improved": imp, "regressed": reg, "unchanged": 0, "incomparable": 0}}  # noqa: E731
+    assert check_promotion("v1", "v1", None, None, None, None) == ["already_active"]
+    assert check_promotion("v1", "v2", None, None, None, None) == ["baseline_missing", "candidate_missing"]
+    assert check_promotion("v1", "v2", done("v3"), done("v2"), summary(1, 0), None) == ["baseline_version_mismatch"]
+    assert check_promotion("v1", "v2", done("v1"), {**done("v2"), "status": "running"}, None, None) == ["not_completed"]
+    assert check_promotion("v1", "v2", done("v1"), done("v2"), summary(3, 1), None) == ["regressions:1"]
+    assert check_promotion("v1", "v2", done("v1"), done("v2"), summary(0, 0), None) == ["no_improvement_needs_reason"]
+    assert check_promotion("v1", "v2", done("v1"), done("v2"), summary(0, 0), "simpler prompt, equal results") == []
+    assert check_promotion("v1", "v2", done("v1"), done("v2"), summary(2, 0), None) == []
+
+
+def test_activation_guard_end_to_end_and_rollback(client, agent_dir, double):
+    b1, b2 = bench(client, "v1"), bench(client, "v2")
+    # blocked: no benchmarks given
+    r = client.post("/api/agent-versions/v2/activate", json={})
+    assert r.status_code == 409 and r.json()["detail"]["reasons"] == ["baseline_missing", "candidate_missing"]
+    # blocked: swapped benchmarks (baseline is not for the active version, candidate not for v2)
+    r = client.post("/api/agent-versions/v2/activate", json={"baseline_benchmark_id": b2["id"], "candidate_benchmark_id": b1["id"]})
+    assert r.status_code == 409 and set(r.json()["detail"]["reasons"]) >= {"baseline_version_mismatch", "candidate_version_mismatch"}
+    # allowed: improvement and no regression
+    r = client.post("/api/agent-versions/v2/activate", json={"baseline_benchmark_id": b1["id"], "candidate_benchmark_id": b2["id"]})
+    assert r.status_code == 200 and r.json() == {"active_version": "v2", "forced": False}
+    assert client.get("/api/agent-versions").json()["active_version"] == "v2"
+    assert client.post("/api/agent-versions/v2/activate", json={}).status_code == 409  # already active
+    # roll back: v1 becomes active again, applied proposals for v2 become rolled_back
+    ev = _failing_evaluation_for_version(client)
+    prop = client.post(f"/api/evaluations/{ev}/proposals").json()["id"]
+    client.post(f"/api/proposals/{prop}/status", json={"status": "applied", "applied_version": "v2"})
+    rb = client.post("/api/agent-versions/rollback", json={"reason": "regression seen in production review"})
+    assert rb.status_code == 200 and rb.json()["active_version"] == "v1" and prop in rb.json()["proposals_rolled_back"]
+    assert client.get(f"/api/proposals/{prop}").json()["status"] == "rolled_back"
+    kinds = [h["kind"] for h in client.get("/api/agent-versions").json()["history"]]
+    assert kinds[:2] == ["rolled_back", "activated"] and kinds.count("promotion_blocked") == 2
+    assert client.post("/api/agent-versions/rollback", json={}).status_code == 409  # nothing earlier than v1
+    with pytest.raises(Exception):
+        with connect() as c:
+            c.execute("DELETE FROM agent_version_events")
+
+
+def _failing_evaluation_for_version(client):
+    """A failing evaluation whose run used v1 (needed so the proposal may be applied as v2)."""
+    from app.improvement import versions
+    with connect() as conn:
+        versions._set_active(conn, "v1")
+    run_id = client.post("/api/incidents/ctrl_healthy/investigations").json()["id"]
+    ev = client.post(f"/api/investigations/{run_id}/evaluations").json()["id"]
+    with connect() as conn:
+        versions._set_active(conn, "v2")
+    return ev
+
+
+def test_blocked_on_regression_and_forced_override(client, agent_dir, double):
+    b2 = bench(client, "v2")
+    from app.improvement import versions
+    with connect() as conn:
+        versions._set_active(conn, "v2")
+    b1 = bench(client, "v1")  # v1 is worse than v2: promoting v1 over active v2 is a regression
+    r = client.post("/api/agent-versions/v1/activate", json={"baseline_benchmark_id": b2["id"], "candidate_benchmark_id": b1["id"]})
+    assert r.status_code == 409 and r.json()["detail"]["reasons"] == ["regressions:2"]
+    assert client.post("/api/agent-versions/v1/activate", json={"baseline_benchmark_id": b2["id"], "candidate_benchmark_id": b1["id"], "force": True}).status_code == 422
+    r = client.post("/api/agent-versions/v1/activate", json={"baseline_benchmark_id": b2["id"], "candidate_benchmark_id": b1["id"], "force": True, "reason": "test override"})
+    assert r.status_code == 200 and r.json()["forced"] is True
+    assert client.get("/api/agent-versions").json()["history"][0]["kind"] == "forced"
+
+
+def test_regressions_endpoint(client, agent_dir, double):
+    b2 = bench(client, "v2")
+    b1 = bench(client, "v1")
+    data = client.get("/api/regressions").json()
+    assert any("INSUFFICIENT_EVIDENCE" in f["critical_failures"] for f in data["evaluation_failures"])
+    latest = data["latest_benchmark_regressions"]
+    assert latest["baseline"]["id"] == b2["id"] and latest["candidate"]["id"] == b1["id"] and len(latest["regressed"]) == 2
+
+
+def test_rollback_chain_never_undoes_a_rollback(client, agent_dir, monkeypatch):
+    import shutil as sh
+    d = agent_dir
+    cfg = json.loads((d / "investigator.v2.json").read_text())
+    cfg.update(version="v3", system_prompt_file="investigator.v3.system.md")
+    (d / "investigator.v3.json").write_text(json.dumps(cfg))
+    sh.copy(d / "investigator.v2.system.md", d / "investigator.v3.system.md")
+    from app.improvement import versions
+    versions.activate("v2", None, None, None, "t", force=True)
+    versions.activate("v3", None, None, None, "t", force=True)
+    assert versions.rollback("r")["active_version"] == "v2"
+    assert versions.rollback("r")["active_version"] == "v1"
+    with pytest.raises(versions.VersionError):
+        versions.rollback("r")
+
+
+def test_only_one_benchmark_runs_at_a_time_and_stale_ones_fail_on_restart(client, agent_dir, double):
+    from app.improvement import benchmark as bm_mod
+    first = bm_mod.create("v1", double)  # created but not executed: still running
+    r = client.post("/api/benchmarks", json={"agent_version": "v2"})
+    assert r.status_code == 409 and "still running" in r.json()["detail"]
+    assert bm_mod.recover_interrupted() == 1
+    stale = client.get(f"/api/benchmarks/{first['id']}").json()
+    assert stale["status"] == "failed" and stale["error"] == "interrupted_by_restart"
+    assert client.post("/api/benchmarks", json={"agent_version": "v2"}).status_code == 202

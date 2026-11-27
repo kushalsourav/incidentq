@@ -4,7 +4,7 @@
 
 A Kiroween 2026 Frankenstein-category project combining infrastructure incident investigation, evidence-grounded AI, independent evaluation and a Kiro improvement loop.
 
-## Current status: M1 and M2 implemented, real-model run pending
+## Current status: M1 to M4 implemented, real-model runs pending
 
 The original scaffold (ingestion, SQLite store, basic UI) and the first draft of the M1 spec were authored by ChatGPT. Everything below was implemented in Kiro from specs in `.kiro/specs/` (`incident-investigation-vertical-slice`, `incident-detection-and-correlation`). The exact work, commands and results are in [`docs/KIRO_BUILD_LOG.md`](docs/KIRO_BUILD_LOG.md).
 
@@ -14,6 +14,19 @@ M2 (detection and incident management):
 - Cross-service correlation by time proximity or shared trace/request id, with the earliest observed signal and preceding changes marked. Correlation is explicitly labeled as not establishing causation.
 - Incident lifecycle (imported, detected, investigating, diagnosed, reviewed, resolved, plus reopen), severity, affected services, notes, duplicate merge, and an append-only history. The actor is "local-user" until authentication exists.
 - Time-series API and a chart drawn from stored evidence, with clickable anomaly windows.
+
+M4 (Kiro integration and improvement loop, spec `kiro-improvement-loop`):
+- Investigator versions are files in `backend/agent_config/` (`investigator.vN.json` plus `.system.md`). The active version is persisted, used for new runs, and changed only through a guarded activation that needs two completed benchmarks and no regressions (or a stated reason / forced override, both recorded). Rollback is one click and is recorded.
+- A failing evaluation can become an improvement proposal: templated suggestion, failure codes, trace steps and evidence ids, a suspected reason marked as a hypothesis, target files, regression cases and a Markdown task for Kiro. Proposals never contain label text.
+- Benchmarks rerun every labeled case with a chosen version (one benchmark at a time) and compare case by case (improved, regressed, unchanged, incomparable), with warnings when models or evaluator versions differ or the protocol stub was used.
+- Read-only MCP server (`backend/mcp_server/`) with 10 tools for Kiro. Kiro hooks in `.kiro/hooks/` (checks after spec tasks, evaluator checks on save, manifest validation, a PreToolUse guard that blocks label access in investigator code), scoped steering in `.kiro/steering/`, and three custom development agents in `.kiro/agents/`.
+- `investigator.v2` was written in this workflow from a real proposal. With the protocol stub its benchmark is unchanged on all 4 cases (the stub ignores prompts), so the guard blocked promotion. **Whether v2 is better is unmeasured until a real model is configured.**
+
+To connect the MCP server to Kiro, copy the ready config (agent writes to `.kiro/settings/` are blocked by a workspace permission rule):
+
+```bash
+mkdir -p .kiro/settings && cp backend/mcp_server/kiro-mcp.json .kiro/settings/mcp.json
+```
 
 M3 (evidence graph, spec `evidence-graph-and-explorer`):
 - `/graph/{incident}` draws services, evidence, anomalies, correlation groups, change events, AI hypotheses and the diagnosis from persisted records only. Every link has a provenance and one of four classes: observed (stated by a record), correlated (deterministic grouping, not causal), AI-inferred (model claim), verified (a saved labeled evaluation matched the diagnosis).
@@ -32,7 +45,7 @@ Implemented:
 
 **Not verified yet:** no investigation has been run against a real model, because no credentials were available when this was built. The adapter is tested against a local HTTP protocol stub and a scripted test provider only. Until someone runs one, the app contains no real investigation results and no real scores.
 
-**Not implemented:** improvement loop and run comparison, benchmark batch runner, CloudWatch, OpenSearch, OpenTelemetry, distributed-trace ingestion, alert-payload import, authentication, MCP server, custom agents, Crew, deployment. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
+**Not implemented:** real public benchmark datasets, CloudWatch, OpenSearch, OpenTelemetry file import (span fields in uploaded JSON are read), alert-payload import, live monitoring and notifications, authentication and roles, Crew, deployment. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 Local development only. The API is unauthenticated and must not be exposed publicly.
 
@@ -97,6 +110,9 @@ The E2E stub is not a model: its runs show model id `protocol-stub` and only ver
 - `POST|GET /api/incidents/{id}/detections`, `GET /api/detections/{run_id}`, `GET /api/incidents/{id}/timeseries?bucket_seconds=&include_merged=`.
 - `POST /api/incidents/{id}/status|severity|services|notes|merge`, `GET /api/incidents/{id}/history`.
 - `GET /api/incidents/{id}/graph?run_id=&detection_run_id=&service=&min_level=&since=&until=&max_nodes=`, `GET /api/incidents/{id}/timeline?limit=`.
+- `GET /api/agent-versions`, `POST /api/agent-versions/{v}/activate`, `POST /api/agent-versions/rollback`.
+- `POST /api/evaluations/{id}/proposals`, `GET /api/proposals[/{id}[/kiro-task]]`, `POST /api/proposals/{id}/status`.
+- `POST|GET /api/benchmarks`, `GET /api/benchmarks/{id}`, `GET /api/benchmarks/compare?baseline=&candidate=`, `GET /api/regressions`.
 
 ### Running an investigation (once a model is configured)
 

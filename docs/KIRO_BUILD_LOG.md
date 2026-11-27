@@ -176,3 +176,47 @@ Rules are heuristics with configured thresholds, not trained models. The test fi
 
 ### Limits
 The layout is schematic, not a topology. The AI claims in E2E come from the protocol stub. "Verified" refers to controlled synthetic labels.
+
+---
+
+## 2026-11-27: Phase 5, M4 Kiro integration and the evaluator-to-Kiro improvement loop
+- **Surface:** Kiro IDE agent session (Autopilot). Spec first: `.kiro/specs/kiro-improvement-loop/` (R1 to R9, design, tasks). The roadmap was renumbered to the approved phase plan (`docs/ROADMAP.md`).
+- **Kiro features used for real in this session:**
+  - **Hooks** were created with Kiro's hook tool (`createHook`): `checks-after-spec-task` (PostTaskExec), `evaluator-change-check` (PostFileSave), `validate-benchmark-manifests` (PostFileSave), and `guard-label-leak` (PreToolUse command, exits 2 to block). Their scripts (`scripts/hooks/`) are tested as subprocesses (13 tests), and `scripts/hooks/check.sh all` passed end to end. Kiro reported that new hooks activate at the next session start, so **they were not observed firing inside Kiro in this session.**
+  - **Custom agents** were created by Kiro's `custom-agent-creator` sub-agent: `investigator-engineer`, `evaluation-engineer`, `reliability-reviewer` (read-only tools) in `.kiro/agents/`. They were not invoked yet.
+  - **Scoped steering** (`fileMatch`): `investigator.md`, `evaluator.md`, `detection-graph.md`, `frontend.md`. The investigator and frontend rules were injected into this session when matching files were edited.
+  - **MCP server** (`backend/mcp_server/`, official `mcp` SDK 1.30, stdio, 10 read-only tools). Tested over real stdio with the official client against saved runs (3 tests). Writing `.kiro/settings/mcp.json` was **denied by a workspace permission rule**, so the config sits at `backend/mcp_server/kiro-mcp.json`, and the README has the one copy command. The server is not yet connected to Kiro.
+- **Backend:** migrations 004 and 005; `app/improvement/` (versions and guard, proposals, benchmark, compare); `app/api_improvement.py`; investigations now use the persisted active version.
+- **Frontend:** `/improvements` (versions, benchmarks, comparison, guarded activation, rollback, proposals with Kiro task); "Create improvement proposal" in the Evaluation Lab.
+- **SDK note:** `pip install mcp` pulled 2.3.0, where `FastMCP` was renamed. Kiro pinned `mcp>=1.20,<2` and uses the stable 1.x API.
+
+### The real improvement workflow (protocol stub, throwaway DB `/tmp/iq_m4demo`)
+1. A fresh investigation of `ctrl_healthy` with v1 (`run_9c8779d621dc431f`, model `protocol-stub`) ended `failed` / `uncited_diagnosis`. Its evaluation `eval_68c25fcd657e48d9` found `INSUFFICIENT_EVIDENCE` and `UNSUPPORTED_DIAGNOSIS`, score 22.22.
+2. `POST /api/evaluations/eval_68c25fcd657e48d9/proposals` created `prop_4af6fa5772bd4e1b`. Kiro read its Markdown task.
+3. Following that task, Kiro wrote `backend/agent_config/investigator.v2.{json,system.md}`. It adds explicit criteria for `insufficient_evidence`, requires citing only ids returned by `search_evidence`/`get_evidence` (fetching summary ids first), and raises step limits slightly. It contains no case ids, titles or label text: the guard script and `contains_label_text` both passed, and so did `test_agent_config_and_prompt_contain_no_labels`.
+4. Benchmarks `bench_88c6cb1211e442eb` (v1) and `bench_6676579c45704108` (v2) both completed, 4 cases each. Comparison: **0 improved, 0 regressed, 4 unchanged**, with the warning that the protocol stub ignores the prompt.
+5. Activating v2 was **blocked by the guard** (`no_improvement_needs_reason`). v1 stays active. The proposal was marked `applied` (v2 implements it) but v2 is **not promoted**.
+6. After a backend restart, the comparison, proposal and version history were unchanged. The MCP server read the same proposal, version list and comparison over stdio.
+**Conclusion:** the loop's mechanics work end to end. Whether v2 is better than v1 is **unknown**, because no real model ran. Nothing in this repository claims v2 is an improvement.
+
+### Bugs found by tests and fixed
+- **Concurrent benchmarks** (Playwright): two benchmarks started back to back ran at the same time and collided on the one-active-run-per-incident rule, so one case was `skipped` and the comparison was partly incomparable. Fix: migration 005 (unique index, at most one running benchmark), `409` on a second start, stale running benchmarks marked failed on restart, and the UI disables "Run benchmark" while one runs. Regression tests at backend and E2E level.
+- **Misreported forced activation** (Playwright): the UI said "(forced)" whenever it sent `force: true`. When the only block was "no improvement" and a reason was supplied, the backend recorded a normal `activated`. The UI now reports the server's `forced` value and offers "Activate with the reason above" for that case. Covered by a Vitest regression test.
+- **Label hints in proposals**: the first version copied the evaluator's failure message, which can name the label's expected outcome. That field was removed, and a test checks that proposal JSON and Kiro tasks contain no label text or outcome wording.
+- **Rollback chain**: the first rollback logic could undo a rollback. It now follows only activation events, covered by a test (v3 → v2 → v1, then nothing left).
+- I issued process stops in parallel with the requests to those processes twice, which killed the backend mid-check. The calls were re-run in sequence. No data was involved, only a throwaway DB.
+
+### Results (all run in this session)
+| Check | Result |
+|---|---|
+| `python -m pytest -q` (backend) | **211 passed** (+15 improvement, +3 MCP stdio, +13 hook-script tests) |
+| `npm test` (Vitest) | **90 passed** (+8 improvement screen) |
+| `npm run typecheck` | clean |
+| `npm run e2e` (includes `next build`) | **27 passed** (+4 M4: proposal from a failing evaluation, serialized benchmarks and mechanics-only comparison, guard block, reasoned activation, rollback with proposal rolled back, new runs use the active version) |
+| `scripts/hooks/check.sh all` | PASS (211 backend, 4 manifests valid, typecheck plus 90 Vitest) |
+
+### Pending
+- Real-model benchmark of v1 vs v2 and the promotion decision (needs `INCIDENTIQ_MODEL_*`).
+- Copy `backend/mcp_server/kiro-mcp.json` to `.kiro/settings/mcp.json` (needs user approval), then use the MCP tools from Kiro chat.
+- Observe the hooks firing in the next Kiro session, and invoke the custom agents.
+- Real-model verification of M1 (four controlled cases) remains pending from Phase 2.

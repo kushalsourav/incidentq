@@ -8,10 +8,12 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .envfile import load_env_file
 from .api_graph import router as graph_router
+from .api_improvement import router as improvement_router
 from .api_incidents import router as incidents_router
 from .api_investigations import health_payload, provider_source, router as investigations_router
 from .cases import auto_detect, seed_controlled_cases
 from .ingestion import InvalidEvidence, insert_incident, parse_evidence, MAX_BYTES
+from .improvement.benchmark import recover_interrupted as recover_benchmarks
 from .runs_store import recover_interrupted
 from .store import get_incident, initialize, list_evidence, list_incidents
 
@@ -22,6 +24,7 @@ async def lifespan(app: FastAPI):
     load_env_file()  # optional backend/.env; real environment variables win
     initialize()
     recover_interrupted()
+    recover_benchmarks()
     seed_controlled_cases()
     yield
 
@@ -33,6 +36,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000", "http
 app.include_router(investigations_router)
 app.include_router(incidents_router)
 app.include_router(graph_router)
+app.include_router(improvement_router)
 
 
 @app.get("/health")

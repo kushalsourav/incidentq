@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Block label access in investigator code",
+      "trigger": "PreToolUse",
+      "description": "Blocks edits to backend/app/investigator/ or backend/agent_config/ whose content references benchmark manifests, ground truth, the label loader or the datasets folder.",
+      "matcher": "fs_write|str_replace|fs_append",
+      "action": {
+        "type": "command",
+        "command": "python3 scripts/hooks/guard_label_leak.py",
+        "timeout": 10
+      }
+    }
+  ]
+}

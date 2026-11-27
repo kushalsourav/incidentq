@@ -17,11 +17,16 @@ Frankenstein category. Scope remains all twelve modules, delivered as connected 
 
 ## Milestones
 
-- **M0 starter scaffold**: local API, persistence, controlled sample, read/search/upload UI and tests (ChatGPT-authored; verify it in the target environment).
-- **M1 FIRST KIRO SPEC**: model-driven diagnosis with tools and citations; saved investigation traces; independently computed evaluation for labeled/unlabeled cases; tests; UI result views.
-- **M2**: robust incident detection, correlation and time-series evidence visualization.
-- **M3**: Kiro MCP improvement flow, versioned agent configuration, compare/rerun, regression guards, development hooks.
-- **M4**: real labeled benchmark integration, CloudWatch/OpenSearch/OTel adapters and live incident processing.
-- **M5**: remaining dashboards, access control, security hardening, Crew if beneficial, public hosting and demo.
+Renumbered on 2026-11-27 to match the approved phase plan. Status is what has been verified in `docs/KIRO_BUILD_LOG.md`.
+
+| Milestone | Scope | Status |
+|---|---|---|
+| M0 | Starter scaffold (ChatGPT-authored) | done |
+| M1 | Grounded investigator, saved traces, independent evaluation, UI. Frontend migrated to Next.js | implemented; **real-model run pending** |
+| M2 | Detection, anomaly rules, correlation, incident management, metric time series (modules 1 partly, 2) | implemented |
+| M3 | Evidence graph, trace-span dependencies, timeline, hypothesis explorer (module 4) | implemented |
+| M4 | Kiro integration: MCP server, hooks, scoped steering, custom agents, versioned investigator, proposals, benchmark reruns, comparison, promotion guard, rollback (modules 6, 10) | implemented; **real-model before-and-after measurement pending**; MCP registration needs the user to copy one file |
+| M5 | Real labeled benchmarks (PetShop, Loghub), CloudWatch/OpenSearch/OTel adapters, live read-only monitoring and notifications (modules 1, 7, 8) | not started |
+| M6 | Authentication and roles, hardening, remaining dashboards, Crew if useful, public hosting and demo (modules 9, 11, 12) | not started |
 
 No feature is complete until it works using live application data, including failure states and automated tests. When using a replay, say replay. When ground truth is absent, do not claim root-cause correctness.
