@@ -59,6 +59,7 @@ export function DetectionScreen({ incidentId }: { incidentId: string }) {
         <small>{incident.id} · {incident.source_kind === 'controlled-synthetic' ? 'controlled sample' : 'user upload'} · severity {incident.severity}{incident.affected_services.length ? ` · ${incident.affected_services.join(', ')}` : ''}</small></div>
         <div className="actions">
           {!merged && <Link className="ghost no-underline" href={hrefFor({ screen: 'investigate', incidentId: incident.id })}>Investigate</Link>}
+          <Link className="ghost no-underline" href={hrefFor({ screen: 'graph', incidentId: incident.id })}>Graph</Link>
           <Link className="ghost no-underline" href={hrefFor({ screen: 'incidents', incidentId: incident.id })}>Evidence</Link>
         </div></div>
       <IncidentManagement incident={incident} others={incidents} history={history} onChanged={async () => { await load(); await reload() }} />

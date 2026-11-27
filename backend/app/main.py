@@ -7,6 +7,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from .envfile import load_env_file
+from .api_graph import router as graph_router
 from .api_incidents import router as incidents_router
 from .api_investigations import health_payload, provider_source, router as investigations_router
 from .cases import auto_detect, seed_controlled_cases
@@ -31,6 +32,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000", "http
 
 app.include_router(investigations_router)
 app.include_router(incidents_router)
+app.include_router(graph_router)
 
 
 @app.get("/health")

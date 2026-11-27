@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import type { ReactNode } from 'react'
-import { Activity, AlertTriangle, ClipboardCheck, Radar, RefreshCw, ShieldAlert } from 'lucide-react'
+import { Activity, AlertTriangle, ClipboardCheck, Network, Radar, RefreshCw, ShieldAlert } from 'lucide-react'
 import { hrefFor, parsePath } from '@/lib/nav'
 import { useApp } from './AppProvider'
 
@@ -14,6 +14,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const nav = [
     { screen: 'incidents', label: 'Incident Explorer', icon: <Activity size={17} />, href: hrefFor({ screen: 'incidents', incidentId: activeId || undefined }) },
     { screen: 'detection', label: 'Detection & Incident', icon: <Radar size={17} />, href: activeId ? hrefFor({ screen: 'detection', incidentId: activeId }) : '/incidents' },
+    { screen: 'graph', label: 'Evidence Graph', icon: <Network size={17} />, href: activeId ? hrefFor({ screen: 'graph', incidentId: activeId }) : '/incidents' },
     { screen: 'investigate', label: 'AI Investigation', icon: <ShieldAlert size={17} />, href: activeId ? hrefFor({ screen: 'investigate', incidentId: activeId }) : '/incidents' },
     { screen: 'evaluation', label: 'Evaluation Lab', icon: <ClipboardCheck size={17} />, href: activeId ? hrefFor({ screen: 'evaluation', incidentId: activeId }) : '/incidents' },
   ]
@@ -23,7 +24,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <aside className="flex w-[245px] shrink-0 flex-col border-r border-line bg-sidebar px-3.5 py-6 max-[1020px]:w-[195px] max-[680px]:w-auto max-[680px]:p-3">
       <div className="flex items-center gap-3 px-2.5 pb-10 max-[680px]:pb-3">
         <div className="grid size-[38px] place-items-center rounded-xl bg-[#204b58] text-[#93efcd]"><Activity size={19} /></div>
-        <div><b className="font-display text-lg tracking-tight">IncidentIQ</b><small className="mt-1 block text-[9px] tracking-[.14em] text-[#94a8bc]">LOCAL M2 • NEXT.JS</small></div>
+        <div><b className="font-display text-lg tracking-tight">IncidentIQ</b><small className="mt-1 block text-[9px] tracking-[.14em] text-[#94a8bc]">LOCAL M3 • NEXT.JS</small></div>
       </div>
       <div className="px-3 pb-3 text-[10px] tracking-[.16em] text-[#718ca5] max-[680px]:hidden">WORKSPACE</div>
       <nav aria-label="Primary" className="flex flex-col max-[680px]:hidden">

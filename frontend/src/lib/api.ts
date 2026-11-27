@@ -95,3 +95,23 @@ export const SEVERITIES = ['unknown', 'low', 'medium', 'high', 'critical'] as co
 
 export const postJson = <T,>(path: string, body: unknown) =>
   api<T>(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+
+// ---------- M3: evidence graph and timeline ----------
+export type Epistemic = 'observed' | 'correlated' | 'inferred' | 'verified'
+export type GraphNode = {
+  id: string; kind: 'service' | 'evidence' | 'anomaly' | 'change' | 'correlation' | 'hypothesis' | 'diagnosis'; label: string; ref: string
+  service?: string | null; at?: string | null; severity?: string; epistemic?: Epistemic; assessment?: string; stance?: string; rule_id?: string
+  details?: Record<string, unknown>; basis?: string | string[]; statement?: string; services?: string[]; confidence?: number; evaluation_id?: string | null
+  model_id?: string; evidence_kind?: string; incident_id?: string
+}
+export type GraphEdge = { id: string; relation: string; source: string; target: string; epistemic: Epistemic; label: string; provenance: { source: string; id: string | null; evidence_ids?: string[]; evaluation_id?: string } }
+export type EvidenceGraph = {
+  nodes: GraphNode[]; edges: GraphEdge[]; legend: Record<Epistemic, string>; banner: string; notes: string[]; filters: Record<string, string>
+  counts: { evidence_total: number; evidence_matching_filters: number; evidence_shown: number; evidence_truncated: number; nodes: number; edges: number }
+  sources: { detection_run_id: string | null; run_id: string | null; evaluation_id: string | null }; services: string[]; included_incident_ids: string[]
+}
+export type TimelineItem = {
+  at: string | null; end?: string | null; type: 'evidence' | 'anomaly' | 'change' | 'correlation' | 'investigation' | 'evaluation'; epistemic: Epistemic; ref: string; label: string
+  service?: string | null; level?: string; evidence_id?: string; evidence_ids?: string[]; run_id?: string; evaluation_id?: string; statement?: string; severity?: string
+}
+export type Timeline = { items: TimelineItem[]; untimed: TimelineItem[]; total: number; untimed_total: number; limit: number; note: string }

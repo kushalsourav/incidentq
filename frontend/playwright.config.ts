@@ -6,7 +6,7 @@ const FRONT = 3100, BACK = 8100, STUB = 4010
 
 export default defineConfig({
   testDir: './e2e',
-  timeout: 60_000,
+  timeout: 30_000,
   workers: 1,
   retries: 0,
   reporter: [['list']],

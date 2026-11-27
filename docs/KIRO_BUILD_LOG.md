@@ -152,3 +152,27 @@ The first run of the API tests hung for more than 4 minutes. A faulthandler dump
 
 ### Limits (also stated in the spec and UI)
 Rules are heuristics with configured thresholds, not trained models. The test fixtures are controlled data written for the tests. Clock skew across services is not handled. The actor in history is the placeholder "local-user".
+
+---
+
+## 2026-11-27: Phase 4, M3 evidence graph, dependencies, timeline and hypothesis explorer
+- **Surface:** Kiro IDE agent session (Autopilot). Spec written first: `.kiro/specs/evidence-graph-and-explorer/` (requirements R1 to R5, design, tasks; all checked after verification).
+- **What Kiro implemented:** `app/graph/builder.py` (pure; epistemic classes `observed`, `correlated`, `inferred`, `verified`, with provenance on every edge, no `causes` relation), `app/graph/service.py` (loads persisted evidence, detection run, run citations and the latest evaluation summary; builds the timeline), `app/api_graph.py`. Frontend `/graph/[incidentId]`: deterministic layout (`layout.ts`), SVG canvas with pan/zoom and keyboard-selectable nodes, node panel that loads the original evidence row, legend, causation banner, filters, AI-link toggle, hypothesis explorer with subgraph highlight, timeline.
+- **Safety properties enforced by tests:** only citations recorded as valid in M1 become `supports` edges (invalid ones are listed in notes); `verified` appears only when the run's latest evaluation is labeled and root-cause accuracy passed, and a failed label match is shown as "label did not match"; unlabeled runs are never verified; the graph response never contains label fields (`ground_truth`, `mechanism_groups`, `expected_outcome`); dependencies come only from span fields; the graph package imports no label, evaluator or investigator code; output is deterministic.
+- **No migration:** the graph is derived per request, so it cannot drift from stored records.
+
+### Results (all run in this session)
+| Check | Result |
+|---|---|
+| `python -m pytest -q` (backend) | **180 passed** (+15 graph builder/API/timeline tests) |
+| `npm test` (Vitest) | **82 passed** (+12 graph tests: layout determinism and column order, neighborhoods, edge styles by class, keyboard selection, dimming, legend, hypothesis explorer, node panel record loading and links, timeline) |
+| `npm run typecheck` | clean |
+| `npm run e2e` | **23 passed** (+7 M3: seeded graph with legend and banner, original record from a node, correlation disclaimer and anomaly detail, AI claims inferred then verified after a saved evaluation, hypothesis highlight, filters, timeline click-through, observed `calls` edge from uploaded spans, unknown-incident error) |
+
+### Problems found
+- One E2E test read "Succeeded" from the run list while the new run was still running in the real backend, so the graph fell back to an older evaluated run and showed "verified". The UI was correct; the test now waits for the new run's own report and selects it explicitly.
+- One selector assumed an anomaly label containing "pool"; the real labels name the pattern family. Fixed in the test after printing the actual labels.
+- A `tsc` run I started in parallel with file creation passed before the new types existed; I re-ran it after all files were written.
+
+### Limits
+The layout is schematic, not a topology. The AI claims in E2E come from the protocol stub. "Verified" refers to controlled synthetic labels.

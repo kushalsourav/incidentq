@@ -2,6 +2,7 @@
 
 import { DetectionScreen as DetectionView } from './detection/DetectionScreen'
 import { EvaluationLab } from './EvaluationLab'
+import { GraphScreen as GraphView } from './graph/GraphScreen'
 import { IncidentExplorer } from './IncidentExplorer'
 import { InvestigationStudio } from './InvestigationStudio'
 import { useApp } from './AppProvider'
@@ -33,4 +34,9 @@ export function EvaluationScreen({ incidentId, runId }: { incidentId: string; ru
 export function DetectionScreen({ incidentId }: { incidentId: string }) {
   const id = safeDecode(incidentId) as string
   return <DetectionView key={id} incidentId={id} />
+}
+
+export function GraphScreen({ incidentId }: { incidentId: string }) {
+  const id = safeDecode(incidentId) as string
+  return <GraphView key={id} incidentId={id} />
 }

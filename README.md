@@ -15,6 +15,11 @@ M2 (detection and incident management):
 - Incident lifecycle (imported, detected, investigating, diagnosed, reviewed, resolved, plus reopen), severity, affected services, notes, duplicate merge, and an append-only history. The actor is "local-user" until authentication exists.
 - Time-series API and a chart drawn from stored evidence, with clickable anomaly windows.
 
+M3 (evidence graph, spec `evidence-graph-and-explorer`):
+- `/graph/{incident}` draws services, evidence, anomalies, correlation groups, change events, AI hypotheses and the diagnosis from persisted records only. Every link has a provenance and one of four classes: observed (stated by a record), correlated (deterministic grouping, not causal), AI-inferred (model claim), verified (a saved labeled evaluation matched the diagnosis).
+- Service dependencies are drawn only from `span_id`/`parent_span_id` fields in uploaded evidence; none are guessed from log text. There is no "causes" link type.
+- Clicking a node opens the stored record (original evidence row, rule details, AI claim with links to its run and evaluation). Filters, an AI-link toggle, a hypothesis explorer and a timeline of evidence, detection, investigations and evaluations are included.
+
 M1 (investigation and evaluation):
 
 Implemented:
@@ -27,7 +32,7 @@ Implemented:
 
 **Not verified yet:** no investigation has been run against a real model, because no credentials were available when this was built. The adapter is tested against a local HTTP protocol stub and a scripted test provider only. Until someone runs one, the app contains no real investigation results and no real scores.
 
-**Not implemented:** evidence graph, improvement loop and run comparison, benchmark batch runner, CloudWatch, OpenSearch, OpenTelemetry, distributed-trace ingestion, alert-payload import, authentication, MCP server, custom agents, Crew, deployment. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
+**Not implemented:** improvement loop and run comparison, benchmark batch runner, CloudWatch, OpenSearch, OpenTelemetry, distributed-trace ingestion, alert-payload import, authentication, MCP server, custom agents, Crew, deployment. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 Local development only. The API is unauthenticated and must not be exposed publicly.
 
@@ -91,6 +96,7 @@ The E2E stub is not a model: its runs show model id `protocol-stub` and only ver
 - `POST /api/investigations/{run_id}/evaluations`, `GET /api/investigations/{run_id}/evaluations`, `GET /api/evaluations/{id}`.
 - `POST|GET /api/incidents/{id}/detections`, `GET /api/detections/{run_id}`, `GET /api/incidents/{id}/timeseries?bucket_seconds=&include_merged=`.
 - `POST /api/incidents/{id}/status|severity|services|notes|merge`, `GET /api/incidents/{id}/history`.
+- `GET /api/incidents/{id}/graph?run_id=&detection_run_id=&service=&min_level=&since=&until=&max_nodes=`, `GET /api/incidents/{id}/timeline?limit=`.
 
 ### Running an investigation (once a model is configured)
 
