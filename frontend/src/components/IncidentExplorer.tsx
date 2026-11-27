@@ -1,7 +1,10 @@
+'use client'
+
+import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { ArrowRight, FileText, Search, UploadCloud } from 'lucide-react'
-import { API, api, type Evidence, type Incident } from './api'
-import { hrefFor } from './router'
+import { API, api, type Evidence, type Incident } from '@/lib/api'
+import { hrefFor } from '@/lib/nav'
 
 type Props = { incidents: Incident[]; activeId: string; onError: (message: string) => void; onUploaded: (id: string) => Promise<void> }
 
@@ -40,12 +43,12 @@ export function IncidentExplorer({ incidents, activeId, onError, onUploaded }: P
     <section className="content">
       <div className="panel incidents"><div className="panel-title"><h2>Incident queue</h2><small>{incidents.length} saved</small></div>
         {incidents.length === 0 && <p className="empty">No incidents yet. Start the backend to load the controlled samples, or upload your own logs.</p>}
-        {incidents.map(i => <a key={i.id} href={hrefFor({ screen: 'incidents', incidentId: i.id })} className={'incident ' + (i.id === activeId ? 'active' : '')}>
+        {incidents.map(i => <Link key={i.id} href={hrefFor({ screen: 'incidents', incidentId: i.id })} className={'incident ' + (i.id === activeId ? 'active' : '')}>
           <span className="badgeline"><span className={i.severity === 'high' ? 'severity high' : 'severity'}>{i.severity}</span><small>{i.source_kind === 'controlled-synthetic' ? 'CONTROLLED SAMPLE' : 'USER UPLOAD'}</small></span>
-          <b>{i.title}</b><span className="incident-foot">{i.event_count} evidence events <ArrowRight size={15} /></span></a>)}
+          <b>{i.title}</b><span className="incident-foot">{i.event_count} evidence events <ArrowRight size={15} /></span></Link>)}
       </div>
       <div className="panel details"><div className="panel-title"><div><h2>Evidence explorer</h2><small>{active?.title || 'Select an incident'}</small></div>
-        {active ? <a className="primary linkbtn" href={hrefFor({ screen: 'investigate', incidentId: active.id })}>Investigate →</a> : <span className="pill">READ ONLY</span>}</div>
+        {active ? <Link className="primary linkbtn" href={hrefFor({ screen: 'investigate', incidentId: active.id })}>Investigate →</Link> : <span className="pill">READ ONLY</span>}</div>
         {active && <><div className="search"><Search size={15} /><input aria-label="Search evidence" placeholder="Filter by message or service..." value={query} onChange={e => setQuery(e.target.value)} /></div>
           <div className="events">{evidence.length ? evidence.map(ev => <div key={ev.id} className="event"><div className="event-top"><span className={'level ' + ev.level.toLowerCase()}>{ev.level}</span><b>{ev.service}</b><small>{ev.timestamp || 'No timestamp'}</small></div><div className="event-message">{ev.message}</div><div className="event-meta">{ev.id} · {ev.source_file}:{ev.source_line}</div></div>) : <p className="empty">No evidence matches the filter.</p>}</div></>}
         {!active && <p className="empty">Select an incident to inspect its original evidence.</p>}

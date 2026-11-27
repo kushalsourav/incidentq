@@ -1,4 +1,6 @@
-import type { Step } from './api'
+'use client'
+
+import type { Step } from '@/lib/api'
 import { ChipList } from './EvidenceChip'
 
 function summarize(step: Step): string {

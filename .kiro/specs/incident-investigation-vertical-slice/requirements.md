@@ -123,5 +123,12 @@ Acceptance criteria:
 4. Runtime investigator config lives under `backend/agent_config/` and is versioned there, separate from `.kiro/steering/`.
 5. Crew (M5) integrates only through the public HTTP API.
 
+## R10. Frontend platform (added after the Next.js decision)
+1. The frontend is Next.js App Router + TypeScript + Tailwind CSS in `frontend/`. No Vite application config remains (Vitest keeps its own `vitest.config.ts`).
+2. Screens are real routes: `/incidents[/id]`, `/investigate/{incident}[/{run}]`, `/evaluation/{incident}[/{run}]`, with `loading`, `error` and `not-found` boundaries. Interactive modules are Client Components; route pages are Server Components.
+3. The browser calls only its own origin. A server-side proxy forwards `/api/*` and `/health` to FastAPI at the runtime value of `INCIDENTIQ_API_URL`, GET and POST only, forwarding only `content-type` and `accept`, with a timeout, path-traversal rejection and no leakage of the backend address in errors. All existing API contracts are unchanged.
+4. Security headers (`nosniff`, frame denial, `no-referrer`, a minimal CSP) are set for every response.
+5. Regression coverage: Vitest migration tests, proxy unit tests, and a Playwright browser suite against real FastAPI (throwaway database) with a protocol stub in place of the model. The stub's runs are labeled `protocol-stub` and verify UI workflow only.
+
 ## Out of scope for M1 (deferred, tracked in ROADMAP)
 Incident detection and correlation, evidence graph, LLM-as-judge metrics, improvement proposals and rerun comparison, benchmark batch runner, live connectors, auth/roles, MCP server, custom agents, Crew, deployment, metric/trace ingestion.

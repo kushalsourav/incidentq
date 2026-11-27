@@ -59,3 +59,12 @@ Checked items were implemented and their tests run (see `docs/KIRO_BUILD_LOG.md`
   - [x] 9.3 Summarize M2 onward (in the final session summary and README roadmap pointer).
 
 Dependencies: 1 → 2 → 3 → 4 → 6; 5 depends on 1 and 3 and can proceed in parallel with 4; 7 depends on 6; 8 depends on all.
+
+## Follow-up: frontend platform migration (approved after M1)
+- [x] 10. Migrate `frontend/` from React + Vite to Next.js App Router + TypeScript + Tailwind CSS (design section 12, R10).
+  - [x] 10.1 Git checkpoint tag `checkpoint-pre-nextjs-migration`.
+  - [x] 10.2 Routes, layouts, Client Components, loading/error/not-found boundaries.
+  - [x] 10.3 Server-side proxy to FastAPI with runtime `INCIDENTIQ_API_URL`; security headers.
+  - [x] 10.4 Port and extend Vitest tests; add migration and proxy regression tests.
+  - [x] 10.5 Playwright browser suite against real FastAPI and a protocol stub.
+  - [x] 10.6 Remove Vite app config; update steering, README, build log.

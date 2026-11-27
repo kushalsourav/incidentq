@@ -13,3 +13,12 @@ dist/
 .DS_Store
 coverage/
 *.tsbuildinfo
+
+# Next.js
+.next/
+next-env.d.ts
+out/
+
+# Playwright
+test-results/
+playwright-report/

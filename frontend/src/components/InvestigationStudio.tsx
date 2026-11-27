@@ -1,7 +1,10 @@
+'use client'
+
+import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import { Play, Square } from 'lucide-react'
-import { api, isActive, type Health, type Run, type Step } from './api'
-import { hrefFor } from './router'
+import { api, isActive, type Health, type Run, type Step } from '@/lib/api'
+import { hrefFor, useNavigate } from '@/lib/nav'
 import { RunReport, StatusBadge } from './RunReport'
 import { TraceView } from './TraceView'
 
@@ -14,13 +17,14 @@ export function InvestigationStudio({ incidentId, runId, health, onChanged, poll
   const [steps, setSteps] = useState<Step[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const navigate = useNavigate()
   const selectedId = runId ?? runs[0]?.id
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
   const loadRuns = useCallback(async () => {
     try {
       const data = await api<{ items: Run[] }>(`/api/incidents/${encodeURIComponent(incidentId)}/investigations`)
-      setRuns(data.items); setError('')
+      setRuns(data.items)
     } catch (e) { setError(message(e)) } finally { setListLoaded(true) }
   }, [incidentId])
 
@@ -29,7 +33,7 @@ export function InvestigationStudio({ incidentId, runId, health, onChanged, poll
       api<Run>(`/api/investigations/${encodeURIComponent(id)}`),
       api<{ items: Step[] }>(`/api/investigations/${encodeURIComponent(id)}/steps`),
     ])
-    setRun(r); setSteps(s.items)
+    setRun(r); setSteps(s.items); setError('')
   }, [])
 
   useEffect(() => { setListLoaded(false); setRun(null); setSteps([]); void loadRuns() }, [incidentId, loadRuns])
@@ -57,7 +61,7 @@ export function InvestigationStudio({ incidentId, runId, health, onChanged, poll
     try {
       const created = await api<Run>(`/api/incidents/${encodeURIComponent(incidentId)}/investigations`, { method: 'POST' })
       setRun(created); setSteps([])
-      window.location.hash = hrefFor({ screen: 'investigate', incidentId, runId: created.id })
+      navigate(hrefFor({ screen: 'investigate', incidentId, runId: created.id }))
       void loadRuns()
       await loadRun(created.id)
     } catch (e) { setError(message(e)) } finally { setBusy(false) }
@@ -79,14 +83,14 @@ export function InvestigationStudio({ incidentId, runId, health, onChanged, poll
       <div className="runlist">
         {!listLoaded && <p className="empty">Loading investigations…</p>}
         {listLoaded && runs.length === 0 && <p className="empty">No investigations yet for this incident.{available ? ' Start one above.' : ''}</p>}
-        {runs.map(r => <a key={r.id} href={hrefFor({ screen: 'investigate', incidentId, runId: r.id })} className={'runitem' + (r.id === selectedId ? ' active' : '')}>
+        {runs.map(r => <Link key={r.id} href={hrefFor({ screen: 'investigate', incidentId, runId: r.id })} className={'runitem' + (r.id === selectedId ? ' active' : '')}>
           <StatusBadge status={r.status} /><span>{new Date(r.created_at).toLocaleString()}</span><small className="muted">{r.model_id} · {r.agent_config_version}</small>
-          {r.latest_evaluation && <small className="muted">evaluated: {r.latest_evaluation.overall_score != null ? r.latest_evaluation.overall_score.toFixed(1) : 'not scored'}</small>}</a>)}
+          {r.latest_evaluation && <small className="muted">evaluated: {r.latest_evaluation.overall_score != null ? r.latest_evaluation.overall_score.toFixed(1) : 'not scored'}</small>}</Link>)}
       </div>
     </div>
     {run && <div className="panel">
       <div className="panel-title"><div><h2>Report</h2><small>Run {run.id}</small></div>
-        {!isActive(run.status) && <a className="primary linkbtn" href={hrefFor({ screen: 'evaluation', incidentId, runId: run.id })}>Evaluate this run →</a>}</div>
+        {!isActive(run.status) && <Link className="primary linkbtn" href={hrefFor({ screen: 'evaluation', incidentId, runId: run.id })}>Evaluate this run →</Link>}</div>
       <RunReport run={run} />
       <div className="panel-title sub"><h2>Tool trace</h2><small>{steps.length} step(s) saved</small></div>
       <TraceView steps={steps} />

@@ -1,11 +1,12 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Evaluation, Health, Run } from './api'
+import type { Evaluation, Health, Run } from '@/lib/api'
 import { EvaluationLab } from './EvaluationLab'
 import { EvidenceChip } from './EvidenceChip'
 import { InvestigationStudio } from './InvestigationStudio'
-import { hrefFor, parseHash } from './router'
+import { hrefFor, parsePath } from '@/lib/nav'
+import { pushMock } from '../test-utils/next-navigation'
 import { RunReport } from './RunReport'
 import { ScoreCard } from './ScoreCard'
 
@@ -13,7 +14,7 @@ type Handler = (init?: RequestInit) => { status?: number; body: unknown }
 function mockApi(routes: Record<string, Handler>) {
   const calls: string[] = []
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-    const path = url.replace('http://localhost:8000', '')
+    const path = url
     const key = `${init?.method ?? 'GET'} ${path}`
     calls.push(key)
     const handler = routes[key]
@@ -39,15 +40,16 @@ const evalBase = (over: Partial<Evaluation> = {}): Evaluation => ({
 })
 const evidenceRow = { id: 'ev_good', incident_id: 'inc1', timestamp: '2026-11-12T10:02:00Z', service: 'payment-api', level: 'ERROR', message: 'Connection pool wait timeout', source_file: 'case_001.jsonl', source_line: 3 }
 
-beforeEach(() => { window.location.hash = '' })
+beforeEach(() => { pushMock.mockClear() })
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('router', () => {
   it('parses and builds links', () => {
-    expect(parseHash('#/investigate/inc%201/run_9')).toEqual({ screen: 'investigate', incidentId: 'inc 1', runId: 'run_9' })
-    expect(parseHash('#/evaluation/inc1')).toEqual({ screen: 'evaluation', incidentId: 'inc1', runId: undefined })
-    expect(parseHash('')).toEqual({ screen: 'incidents', incidentId: undefined })
-    expect(hrefFor({ screen: 'investigate', incidentId: 'a b', runId: 'r' })).toBe('#/investigate/a%20b/r')
+    expect(parsePath('/investigate/inc%201/run_9')).toEqual({ screen: 'investigate', incidentId: 'inc 1', runId: 'run_9' })
+    expect(parsePath('/evaluation/inc1')).toEqual({ screen: 'evaluation', incidentId: 'inc1', runId: undefined })
+    expect(parsePath('/')).toEqual({ screen: 'incidents', incidentId: undefined })
+    expect(parsePath('/incidents/sample_checkout')).toEqual({ screen: 'incidents', incidentId: 'sample_checkout' })
+    expect(hrefFor({ screen: 'investigate', incidentId: 'a b', runId: 'r' })).toBe('/investigate/a%20b/r')
   })
 })
 
@@ -135,6 +137,7 @@ describe('InvestigationStudio', () => {
     expect(screen.queryByRole('heading', { name: 'payment-api pool exhaustion' })).not.toBeInTheDocument()  // nothing shown before the run exists
     await userEvent.click(screen.getByRole('button', { name: /Run investigation/ }))
     expect(calls).toContain('POST /api/incidents/inc1/investigations')
+    expect(pushMock).toHaveBeenCalledWith('/investigate/inc1/run_new')
     expect(await screen.findByRole('heading', { name: 'payment-api pool exhaustion' })).toBeInTheDocument()
     expect(await screen.findByText('2 row(s) returned')).toBeInTheDocument()
     expect(screen.getByText('search_evidence')).toBeInTheDocument()
@@ -148,6 +151,17 @@ describe('InvestigationStudio', () => {
     render(<InvestigationStudio incidentId="inc1" health={healthOk} />)
     await userEvent.click(await screen.findByRole('button', { name: /Run investigation/ }))
     expect(await screen.findByRole('alert')).toHaveTextContent('already queued or running')
+  })
+
+  it('keeps the error for an unknown run id after the run list loads successfully (regression)', async () => {
+    mockApi({
+      'GET /api/incidents/inc1/investigations': () => ({ body: { items: [] } }),
+      'GET /api/investigations/run_missing': () => ({ status: 404, body: { detail: 'Investigation not found' } }),
+      'GET /api/investigations/run_missing/steps': () => ({ status: 404, body: { detail: 'Investigation not found' } }),
+    })
+    render(<InvestigationStudio incidentId="inc1" runId="run_missing" health={healthOk} />)
+    expect(await screen.findByText(/No investigations yet/)).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Investigation not found')
   })
 
   it('polls while a run is active and stops once it reaches a final status', async () => {

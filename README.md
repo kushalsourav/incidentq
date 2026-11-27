@@ -13,7 +13,7 @@ Implemented:
 - Evidence-grounded investigator: configurable OpenAI-compatible model adapter, four read-only bounded tools, a typed answer, citation validation (a cited id must exist in the incident and must have been returned by a tool in the same run), run limits, cancellation, restart recovery.
 - Durable, append-only run, step, citation and evaluation records.
 - Independent deterministic evaluator (no model calls): labeled vs unlabeled behavior, citation integrity, unsupported claims, loop detection, tool use, insufficient-evidence handling, a transparent score with a critical-failure cap. See [`docs/EVALUATION.md`](docs/EVALUATION.md).
-- React screens: Incident Explorer, AI Investigation Studio (polling, report, tool trace, clickable citations), Evaluation Lab (scorecard and history).
+- Next.js screens (App Router): Incident Explorer, AI Investigation Studio (polling, report, tool trace, clickable citations), Evaluation Lab (scorecard and history).
 - Backend pytest and frontend Vitest suites.
 
 **Not verified yet:** no investigation has been run against a real model, because no credentials were available when this was built. The adapter is tested against a local HTTP protocol stub and a scripted test provider only. Until someone runs one, the app contains no real investigation results and no real scores.
@@ -48,20 +48,27 @@ Open http://localhost:8000/docs. Four controlled cases are seeded on first start
 
 ### Frontend (separate terminal)
 
+Next.js App Router + TypeScript + Tailwind CSS.
+
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
 
-Open http://localhost:5173. The frontend uses `http://localhost:8000` by default; copy `.env.example` to `.env` and edit `VITE_API_URL` to change it.
+Open http://localhost:3000 (the dev script uses port 3000; free it first if something else is listening). The browser only talks to the Next.js origin. Next.js proxies `/api/*` and `/health` server-side to FastAPI at `INCIDENTIQ_API_URL` (default `http://127.0.0.1:8000`, see `frontend/.env.example`). That variable is read at request time and never sent to the browser.
 
 ### Tests
 
 ```bash
 cd backend && python -m pytest -q
-cd frontend && npm test && npm run build
+cd frontend && npm test && npm run typecheck && npm run build
+# Browser E2E (needs: npx playwright install chromium). Starts its own FastAPI (port 8100, throwaway DB),
+# a protocol stub in place of the model (port 4010) and the Next.js build (port 3100).
+cd frontend && npm run e2e
 ```
+
+The E2E stub is not a model: its runs show model id `protocol-stub` and only verify the UI workflow.
 
 ## API quick reference
 

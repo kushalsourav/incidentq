@@ -1,4 +1,6 @@
-import type { Run } from './api'
+'use client'
+
+import type { Run } from '@/lib/api'
 import { ChipList, EvidenceChip } from './EvidenceChip'
 
 const STATUS_TEXT: Record<string, string> = {

@@ -1,7 +1,10 @@
+'use client'
+
+import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import { ClipboardCheck } from 'lucide-react'
-import { api, isActive, type Evaluation, type Run } from './api'
-import { hrefFor } from './router'
+import { api, isActive, type Evaluation, type Run } from '@/lib/api'
+import { hrefFor } from '@/lib/nav'
 import { StatusBadge } from './RunReport'
 import { ScoreCard } from './ScoreCard'
 
@@ -19,7 +22,7 @@ export function EvaluationLab({ incidentId, runId, onChanged }: Props) {
   const selectedRun = runs.find(r => r.id === (runId ?? runs[0]?.id))
 
   const loadRuns = useCallback(async () => {
-    try { setRuns((await api<{ items: Run[] }>(`/api/incidents/${encodeURIComponent(incidentId)}/investigations`)).items); setError('') }
+    try { setRuns((await api<{ items: Run[] }>(`/api/incidents/${encodeURIComponent(incidentId)}/investigations`)).items) }
     catch (e) { setError(message(e)) } finally { setLoaded(true) }
   }, [incidentId])
   useEffect(() => { setLoaded(false); void loadRuns() }, [loadRuns])
@@ -56,13 +59,13 @@ export function EvaluationLab({ incidentId, runId, onChanged }: Props) {
       <div className="runlist">
         {!loaded && <p className="empty">Loading runs…</p>}
         {loaded && runs.length === 0 && <p className="empty">No investigation runs to evaluate. Run an investigation first.</p>}
-        {runs.map(r => <a key={r.id} href={hrefFor({ screen: 'evaluation', incidentId, runId: r.id })} className={'runitem' + (r.id === selectedRun?.id ? ' active' : '')}>
+        {runs.map(r => <Link key={r.id} href={hrefFor({ screen: 'evaluation', incidentId, runId: r.id })} className={'runitem' + (r.id === selectedRun?.id ? ' active' : '')}>
           <StatusBadge status={r.status} /><span>{new Date(r.created_at).toLocaleString()}</span><small className="muted">{r.model_id} · {r.agent_config_version}</small>
-          <small className="muted">{r.latest_evaluation ? `${r.latest_evaluation.verification_status}, ${r.latest_evaluation.overall_score != null ? r.latest_evaluation.overall_score.toFixed(1) : 'not scored'}` : 'not evaluated'}</small></a>)}
+          <small className="muted">{r.latest_evaluation ? `${r.latest_evaluation.verification_status}, ${r.latest_evaluation.overall_score != null ? r.latest_evaluation.overall_score.toFixed(1) : 'not scored'}` : 'not evaluated'}</small></Link>)}
       </div>
     </div>
     {selectedRun && <div className="panel">
-      <div className="panel-title"><div><h2>Scorecard</h2><small>Run {selectedRun.id} · <a href={hrefFor({ screen: 'investigate', incidentId, runId: selectedRun.id })}>open trace</a></small></div></div>
+      <div className="panel-title"><div><h2>Scorecard</h2><small>Run {selectedRun.id} · <Link href={hrefFor({ screen: 'investigate', incidentId, runId: selectedRun.id })}>open trace</Link></small></div></div>
       {history.length > 1 && <div className="history" aria-label="Evaluation history">{history.map((h, i) => <button type="button" key={h.id} className={'hist' + (h.id === selectedEval ? ' active' : '')} onClick={() => setSelectedEval(h.id)}>
         {i === 0 ? 'Latest' : `Earlier ${i}`} · {h.overall_score != null ? h.overall_score.toFixed(1) : 'not scored'}</button>)}</div>}
       {report ? <ScoreCard evaluation={report} /> : <p className="empty">{history.length ? 'Loading evaluation…' : 'This run has not been evaluated yet.'}</p>}

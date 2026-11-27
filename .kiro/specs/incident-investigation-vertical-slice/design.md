@@ -180,7 +180,7 @@ SQLite stays the store (steering). PostgreSQL is not justified by M1 functionali
 CORS methods must add nothing beyond GET and POST. The label content is returned only by `GET /api/evaluations/{id}`.
 
 ## 8. Frontend
-Split `main.tsx` into `api.ts`, `App.tsx`, and screens `IncidentExplorer`, `InvestigationStudio`, `EvaluationLab`, plus a small hash router (`#/incidents/:id/runs/:runId`) so incidents and runs are linkable. Add Vitest and Testing Library for: citation link rendering, unverified badge and no-score rendering, disabled start with reason, polling stop on terminal status. Keep the existing style and components; no new UI library.
+(Superseded by section 12: the UI is now Next.js with path routes instead of a hash router.) Split `main.tsx` into `api.ts`, `App.tsx`, and screens `IncidentExplorer`, `InvestigationStudio`, `EvaluationLab`. Add Vitest and Testing Library for: citation link rendering, unverified badge and no-score rendering, disabled start with reason, polling stop on terminal status. Keep the existing style and components; no new UI library.
 
 ## 9. Future integration seams (no M1 code beyond the interfaces)
 - **CloudWatch / OpenSearch / OTel**: implement `EvidenceRepository` (`search`, `get`, `list_services`, `summary`) plus an ingestion adapter that writes normalized rows with `kind`, `attributes`, and `source_alias`. Tools and evaluator are unchanged.
@@ -227,3 +227,19 @@ Real-model smoke (manual, not CI): one run per controlled case with a real key, 
 - **Runs with no answer are not scored** (overall `null`), even if their tool calls were clean, so a run that failed early cannot look good on process metrics.
 - **Provider injection for tests** uses a FastAPI dependency (`provider_source`) instead of a module-level override. The scripted provider is only in `backend/tests/`. The real adapter is additionally exercised over HTTP against a local protocol stub in `test_http_adapter_integration.py`.
 - **Not done:** real-model run (no credentials available); evidence-ID stability for databases created before the `case_001.jsonl` rename (evidence ids hash the file name, so ids of a pre-rename `sample_checkout` row would differ from newly seeded ones; no such database existed in this workspace).
+
+## 12. Frontend migration to Next.js (App Router, TypeScript, Tailwind)
+**Layout**
+```
+frontend/src/app/            layout.tsx (AppProvider + AppShell), page.tsx (redirect), loading/error/not-found,
+                             incidents/[[...incidentId]], investigate/[incidentId]/[[...runId]], evaluation/[incidentId]/[[...runId]],
+                             api/[...path]/route.ts and health/route.ts (proxy), globals.css (Tailwind + legacy component styles)
+frontend/src/components/     Client Components (AppProvider, AppShell, screens, IncidentExplorer, InvestigationStudio, EvaluationLab, RunReport, TraceView, ScoreCard, EvidenceChip)
+frontend/src/lib/            api.ts (same-origin client), nav.ts (route <-> path helpers, useNavigate)
+frontend/src/server/         backend-proxy.ts (server-only)
+frontend/e2e/                Playwright suite and the protocol stub
+```
+**API communication.** Rewrites were rejected because Next.js evaluates them at build time, which would bake the backend address into the build. Route handlers read `INCIDENTIQ_API_URL` per request, enforce the allow-list (`/api/*`, `/health`, GET and POST), strip cookies and authorization, reduce response headers to `content-type`, bound the request at 60 s, and return generic `502`/`504` errors. FastAPI CORS now allows `localhost:3000` only for direct tool access; the browser path needs no CORS.
+**Styling.** Tailwind v4 via `@tailwindcss/postcss`. The app shell and error/loading/not-found pages use utilities. The M1 component styles were carried into `globals.css` under `@layer components` and are to be converted incrementally. External Google Fonts were dropped: the UI falls back to system fonts, so there are no third-party requests.
+**Behavior changes during the migration.** Hash routes became path routes (`#/investigate/x` is now `/investigate/x`). Starting a run now fetches the run immediately instead of waiting for the first poll. A run-load error is no longer cleared by a successful list load (found by the browser E2E).
+**Known limits.** The proxy is unauthenticated like the backend (module 11 is later). `next start` honors `INCIDENTIQ_API_URL` at runtime; `next dev` reads it at start-up.

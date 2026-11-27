@@ -1,4 +1,6 @@
-import type { Evaluation, Metric } from './api'
+'use client'
+
+import type { Evaluation, Metric } from '@/lib/api'
 import { ChipList } from './EvidenceChip'
 
 const METRIC_STATUS: Record<string, string> = { pass: 'Pass', fail: 'Fail', unverified: 'Unverified', not_applicable: 'Not applicable' }

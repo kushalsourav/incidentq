@@ -1,0 +1,69 @@
+'use client'
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { api, type Health, type Incident, type Run } from '@/lib/api'
+
+export type Reliability = { evaluated: number; verified: number; mean: number | null }
+
+export type AppState = {
+  incidents: Incident[]
+  health: Health | null
+  connected: boolean
+  loaded: boolean
+  error: string
+  setError: (message: string) => void
+  reliability: Reliability | null
+  reload: () => Promise<void>
+  refreshStats: () => void
+}
+
+const Ctx = createContext<AppState | null>(null)
+
+export function useApp(): AppState {
+  const value = useContext(Ctx)
+  if (!value) throw new Error('useApp must be used inside <AppProvider>')
+  return value
+}
+
+/** Shared client state: incident list, API health and the evaluation-derived stat. Data comes only from the FastAPI backend. */
+export function AppProvider({ children }: { children: ReactNode }) {
+  const [incidents, setIncidents] = useState<Incident[]>([])
+  const [health, setHealth] = useState<Health | null>(null)
+  const [connected, setConnected] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+  const [error, setError] = useState('')
+  const [reliability, setReliability] = useState<Reliability | null>(null)
+  const [tick, setTick] = useState(0)
+
+  const reload = useCallback(async () => {
+    try {
+      const [h, list] = await Promise.all([api<Health>('/health'), api<{ items: Incident[] }>('/api/incidents')])
+      setHealth(h); setIncidents(list.items); setConnected(true); setError('')
+    } catch (e) {
+      setConnected(false); setHealth(null)
+      setError(`Could not connect to the local API: ${e instanceof Error ? e.message : String(e)}`)
+    } finally { setLoaded(true) }
+  }, [])
+  useEffect(() => { void reload() }, [reload])
+
+  // Derived only from stored evaluations: the latest evaluation of each run that has a score.
+  useEffect(() => {
+    if (!incidents.length) { setReliability(null); return }
+    let cancelled = false
+    Promise.all(incidents.map(i => api<{ items: Run[] }>(`/api/incidents/${encodeURIComponent(i.id)}/investigations`).then(r => r.items)))
+      .then(groups => {
+        if (cancelled) return
+        const latest = groups.flat().map(r => r.latest_evaluation).filter((e): e is NonNullable<Run['latest_evaluation']> => !!e && e.overall_score != null)
+        setReliability({
+          evaluated: latest.length, verified: latest.filter(e => e.verification_status === 'verified').length,
+          mean: latest.length ? latest.reduce((a, e) => a + (e.overall_score as number), 0) / latest.length : null,
+        })
+      }).catch(() => { if (!cancelled) setReliability(null) })
+    return () => { cancelled = true }
+  }, [incidents, tick])
+
+  const refreshStats = useCallback(() => setTick(t => t + 1), [])
+  const value = useMemo<AppState>(() => ({ incidents, health, connected, loaded, error, setError, reliability, reload, refreshStats }),
+    [incidents, health, connected, loaded, error, reliability, reload, refreshStats])
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+}

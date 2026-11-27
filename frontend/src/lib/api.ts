@@ -1,4 +1,8 @@
-export const API = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+/**
+ * The browser always calls its own origin. Next.js (next.config.ts) proxies /api/* and /health to FastAPI, so the
+ * backend address is server-side configuration (INCIDENTIQ_API_URL) and never reaches client code.
+ */
+export const API = ''
 
 export type Incident = { id: string; title: string; source_kind: string; status: string; severity: string; event_count: number; created_at: string }
 export type Evidence = { id: string; timestamp: string | null; ts_utc?: string | null; service: string; level: string; message: string; source_file: string; source_line: number; source_alias?: string }

@@ -70,3 +70,35 @@ Backend test counts by file: api_flow 12, boundaries 6, evaluator 28, http_adapt
 
 ### Still pending
 - Real-model run on each controlled case, evaluation of each, and repeating restart/re-evaluation on those saved rows (tasks 8.2, 8.3).
+
+---
+
+## 2026-11-27: Phase 1, frontend migration from Vite to Next.js (App Router, TypeScript, Tailwind)
+- **Surface:** Kiro IDE agent session (Autopilot). Spec: `.kiro/specs/incident-investigation-vertical-slice/` (requirements R10, design section 12, tasks 10). Steering updated: `.kiro/steering/engineering.md`.
+- **Checkpoint:** git tag `checkpoint-pre-nextjs-migration` on the clean tree at commit `e25fb22` before any change.
+- **What Kiro did:** installed Next 16.4.6 and Tailwind 4.3.5; removed `index.html`, `vite.config.ts`, `src/main.tsx`, `src/vite-env.d.ts` and the Vite plugin; created the App Router tree (`layout`, redirect page, `loading`, `error`, `not-found`, three optional-catch-all route pages); split the old `App` into `AppProvider` (shared state), `AppShell` (Tailwind utilities) and `screens`; moved components to `src/components` and `api.ts`/`nav.ts` to `src/lib`; replaced hash routing with path routing and `next/link`; wrote the server-side proxy; ported the 13 Vitest tests; added migration, proxy and browser E2E tests.
+- **Design change found during the work:** the first version used Next `rewrites()`. Kiro noticed these are evaluated at build time, so `INCIDENTIQ_API_URL` would have been baked into the build. It was replaced by route handlers (`src/app/api/[...path]/route.ts`, `src/app/health/route.ts`) that read the variable per request, allow only GET and POST, forward only `content-type` and `accept`, reject path traversal, time out at 60 s and return generic 502/504 errors.
+- **Not carried over:** external Google Fonts (system font fallback now, no third-party requests). Legacy component CSS was kept in `globals.css` under `@layer components`; only the shell, loading, error and not-found UI use Tailwind utilities so far.
+
+### Results (all run in this session)
+| Check | Result |
+|---|---|
+| `npm test` (Vitest) | **58 passed** in 3 files (13 ported UI tests + 1 new regression, 23 migration tests, 21 proxy tests) |
+| `npm run typecheck` (`tsc --noEmit`) | clean |
+| `npm run build` (`next build`, Turbopack) | passed; routes: `/`, `/incidents/[[...incidentId]]`, `/investigate/[incidentId]/[[...runId]]`, `/evaluation/[incidentId]/[[...runId]]`, `/api/[...path]`, `/health` |
+| `npm run e2e` (Playwright, Chromium headless shell, real FastAPI + SQLite, Next production build) | **8 passed** |
+| `python -m pytest -q` (backend, unchanged except CORS origin) | **105 passed** |
+
+### Port 3000
+Port 3000 on this machine was already held by an unrelated process (not started by Kiro; it redirected every route to its own `/login`). Kiro did not stop it. Verification ran on port 3100 against the same build, with FastAPI on 8000 for the manual check and on 8100 for the E2E suite. **Verification at `localhost:3000` itself is therefore not done**; run `npm run dev` after freeing the port.
+
+### Manual proxy checks (curl, Next production server on 3100, FastAPI on 8000, no model configured)
+All routes returned 200 (`/` redirected 307 to `/incidents`, unknown paths 404); security headers present; `/health` and `/api/incidents` proxied; upload through the proxy created an incident; `POST .../investigations` returned 503 with the missing variable names; `/docs`, `/openapi.json` and `/api/../docs` were not reachable.
+
+### Problems found and fixed
+1. The scaffold's own server-start commands and several heredoc commands were blocked or silently failed in the tool; files were written with the file tool instead.
+2. Real bug found only by the browser suite: an error from loading an unknown run was cleared when the run list loaded successfully, so users saw an empty page. Fixed in `InvestigationStudio`/`EvaluationLab`, covered by a new Vitest regression test.
+3. Two E2E failures were test mistakes (an ambiguous text selector; reading the URL before navigation completed). Fixed in the tests only.
+
+### What the E2E suite does and does not prove
+The model provider in E2E is a **protocol stub** (`frontend/e2e/stub-model.mjs`, model id `protocol-stub`, fixed tool call and fixed answer). The runs and the 100.0 score it produces verify UI workflow, persistence and wiring only. They are not investigation results and say nothing about model quality.

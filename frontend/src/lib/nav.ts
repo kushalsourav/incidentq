@@ -1,0 +1,29 @@
+import { useRouter } from 'next/navigation'
+
+export type Route =
+  | { screen: 'incidents'; incidentId?: string }
+  | { screen: 'investigate'; incidentId: string; runId?: string }
+  | { screen: 'evaluation'; incidentId: string; runId?: string }
+
+/** Parse a URL pathname into an app route. Unknown paths fall back to the incident explorer. */
+export function parsePath(pathname: string): Route {
+  const parts = pathname.split('/').filter(Boolean).map(p => { try { return decodeURIComponent(p) } catch { return p } })
+  if (parts[0] === 'investigate' && parts[1]) return { screen: 'investigate', incidentId: parts[1], runId: parts[2] }
+  if (parts[0] === 'evaluation' && parts[1]) return { screen: 'evaluation', incidentId: parts[1], runId: parts[2] }
+  return { screen: 'incidents', incidentId: parts[0] === 'incidents' ? parts[1] : undefined }
+}
+
+export function hrefFor(route: Route): string {
+  const enc = encodeURIComponent
+  switch (route.screen) {
+    case 'incidents': return route.incidentId ? `/incidents/${enc(route.incidentId)}` : '/incidents'
+    case 'investigate': return `/investigate/${enc(route.incidentId)}${route.runId ? '/' + enc(route.runId) : ''}`
+    case 'evaluation': return `/evaluation/${enc(route.incidentId)}${route.runId ? '/' + enc(route.runId) : ''}`
+  }
+}
+
+/** Client-side navigation helper (wraps the App Router so components and tests share one seam). */
+export function useNavigate(): (href: string) => void {
+  const router = useRouter()
+  return (href: string) => router.push(href)
+}

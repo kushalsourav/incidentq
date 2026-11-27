@@ -1,5 +1,7 @@
+'use client'
+
 import { useState } from 'react'
-import { api, type Evidence } from './api'
+import { api, type Evidence } from '@/lib/api'
 
 /** A citation: shows the evidence id, and on click loads the stored evidence row from the API. */
 export function EvidenceChip({ id, invalidReason }: { id: string; invalidReason?: string }) {
