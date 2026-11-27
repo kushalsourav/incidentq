@@ -1,0 +1,14 @@
+# Do not ignore .kiro: required for hackathon submission.
+__pycache__/
+.pytest_cache/
+*.py[cod]
+.venv/
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.sqlite3
+*.sqlite
+.DS_Store
+coverage/
