@@ -6,6 +6,7 @@ import { Radar } from 'lucide-react'
 import { api, type DetectionRun, type DetectionRunSummary, type HistoryEvent, type IncidentDetail, type TimeSeries } from '@/lib/api'
 import { hrefFor } from '@/lib/nav'
 import { useApp } from '../AppProvider'
+import { sourceBadge } from '../Provenance'
 import { CorrelationPanel } from './CorrelationPanel'
 import { DetectionPanel } from './DetectionPanel'
 import { IncidentManagement } from './IncidentManagement'
@@ -56,7 +57,7 @@ export function DetectionScreen({ incidentId }: { incidentId: string }) {
   return <section className="studio">
     <div className="panel">
       <div className="panel-title"><div><h2>Incident: {incident.title}</h2>
-        <small>{incident.id} · {incident.source_kind === 'controlled-synthetic' ? 'controlled sample' : 'user upload'} · severity {incident.severity}{incident.affected_services.length ? ` · ${incident.affected_services.join(', ')}` : ''}</small></div>
+        <small>{incident.id} · {sourceBadge(incident).toLowerCase()} · severity {incident.severity}{incident.affected_services.length ? ` · ${incident.affected_services.join(', ')}` : ''}</small></div>
         <div className="actions">
           {!merged && <Link className="ghost no-underline" href={hrefFor({ screen: 'investigate', incidentId: incident.id })}>Investigate</Link>}
           <Link className="ghost no-underline" href={hrefFor({ screen: 'graph', incidentId: incident.id })}>Graph</Link>

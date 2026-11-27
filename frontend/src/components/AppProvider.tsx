@@ -15,6 +15,8 @@ export type AppState = {
   reliability: Reliability | null
   reload: () => Promise<void>
   refreshStats: () => void
+  unread: number | null
+  refreshNotifications: () => void
 }
 
 const Ctx = createContext<AppState | null>(null)
@@ -34,6 +36,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState('')
   const [reliability, setReliability] = useState<Reliability | null>(null)
   const [tick, setTick] = useState(0)
+  const [unread, setUnread] = useState<number | null>(null)
+  const [ntick, setNtick] = useState(0)
 
   const reload = useCallback(async () => {
     try {
@@ -62,8 +66,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => { cancelled = true }
   }, [incidents, tick])
 
+  // Unread notifications: polled every 30 s; null until the API answers (never shown as zero without data).
+  useEffect(() => {
+    let cancelled = false
+    const pull = () => api<{ unread: number }>('/api/notifications?limit=1').then(r => { if (!cancelled) setUnread(r.unread) }).catch(() => { if (!cancelled) setUnread(null) })
+    pull()
+    const t = setInterval(pull, 30_000)
+    return () => { cancelled = true; clearInterval(t) }
+  }, [ntick])
+  const refreshNotifications = useCallback(() => setNtick(t => t + 1), [])
   const refreshStats = useCallback(() => setTick(t => t + 1), [])
-  const value = useMemo<AppState>(() => ({ incidents, health, connected, loaded, error, setError, reliability, reload, refreshStats }),
-    [incidents, health, connected, loaded, error, reliability, reload, refreshStats])
+  const value = useMemo<AppState>(() => ({ incidents, health, connected, loaded, error, setError, reliability, reload, refreshStats, unread, refreshNotifications }),
+    [incidents, health, connected, loaded, error, reliability, reload, refreshStats, unread, refreshNotifications])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

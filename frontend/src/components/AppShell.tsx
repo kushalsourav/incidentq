@@ -3,12 +3,12 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import type { ReactNode } from 'react'
-import { Activity, AlertTriangle, ClipboardCheck, GitCompareArrows, Network, Radar, RefreshCw, ShieldAlert } from 'lucide-react'
+import { Activity, AlertTriangle, Bell, ClipboardCheck, Database, GitCompareArrows, Network, Radar, RefreshCw, ShieldAlert } from 'lucide-react'
 import { hrefFor, parsePath } from '@/lib/nav'
 import { useApp } from './AppProvider'
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { incidents, health, connected, error, reliability, reload, refreshStats } = useApp()
+  const { incidents, health, connected, error, reliability, reload, refreshStats, unread, refreshNotifications } = useApp()
   const route = parsePath(usePathname() ?? '/')
   const routeIncident = 'incidentId' in route ? route.incidentId : undefined
   const activeId = (routeIncident && incidents.some(i => i.id === routeIncident) ? routeIncident : incidents[0]?.id) ?? ''
@@ -19,6 +19,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     { screen: 'investigate', label: 'AI Investigation', icon: <ShieldAlert size={17} />, href: activeId ? hrefFor({ screen: 'investigate', incidentId: activeId }) : '/incidents' },
     { screen: 'evaluation', label: 'Evaluation Lab', icon: <ClipboardCheck size={17} />, href: activeId ? hrefFor({ screen: 'evaluation', incidentId: activeId }) : '/incidents' },
     { screen: 'improvements', label: 'Improvement Loop', icon: <GitCompareArrows size={17} />, href: '/improvements' },
+    { screen: 'sources', label: 'Data Sources', icon: <Database size={17} />, href: '/sources' },
   ]
   const stat = 'flex flex-col gap-1 rounded-xl border border-[#27384b] bg-[#141d2a] px-5 py-4'
 
@@ -26,7 +27,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <aside className="flex w-[245px] shrink-0 flex-col border-r border-line bg-sidebar px-3.5 py-6 max-[1020px]:w-[195px] max-[680px]:w-auto max-[680px]:p-3">
       <div className="flex items-center gap-3 px-2.5 pb-10 max-[680px]:pb-3">
         <div className="grid size-[38px] place-items-center rounded-xl bg-[#204b58] text-[#93efcd]"><Activity size={19} /></div>
-        <div><b className="font-display text-lg tracking-tight">IncidentIQ</b><small className="mt-1 block text-[9px] tracking-[.14em] text-[#94a8bc]">LOCAL M4 • NEXT.JS</small></div>
+        <div><b className="font-display text-lg tracking-tight">IncidentIQ</b><small className="mt-1 block text-[9px] tracking-[.14em] text-[#94a8bc]">LOCAL M5 • NEXT.JS</small></div>
       </div>
       <div className="px-3 pb-3 text-[10px] tracking-[.16em] text-[#718ca5] max-[680px]:hidden">WORKSPACE</div>
       <nav aria-label="Primary" className="flex flex-col max-[680px]:hidden">
@@ -46,7 +47,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           <h1 className="my-4 font-display text-[clamp(30px,4vw,49px)] font-semibold leading-[1.09] tracking-tighter">Observe the evidence.<br /><em className="not-italic text-mint">Test the diagnosis.</em></h1>
           <p className="max-w-[650px] text-[13px] leading-relaxed text-[#9daebe]">Investigations call the configured model through read-only tools. Evaluations are computed separately from saved runs. Local development only; the API is unauthenticated.</p>
         </div>
-        <button type="button" className="ghost" onClick={() => { void reload(); refreshStats() }}><RefreshCw size={15} /> Refresh</button>
+        <div className="flex gap-2">
+          <Link href="/notifications" className="ghost no-underline hover:no-underline" aria-label={unread == null ? 'Notifications (count unavailable)' : `Notifications, ${unread} unread`}>
+            <Bell size={15} />{unread == null ? '—' : unread}</Link>
+          <button type="button" className="ghost" onClick={() => { void reload(); refreshStats(); refreshNotifications() }}><RefreshCw size={15} /> Refresh</button>
+        </div>
       </header>
       {error && <div className="error" role="alert"><AlertTriangle size={16} />{error}</div>}
       <div className="mb-5 grid grid-cols-3 gap-3.5 max-[680px]:gap-2" aria-label="Summary">

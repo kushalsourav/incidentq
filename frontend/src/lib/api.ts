@@ -4,7 +4,8 @@
  */
 export const API = ''
 
-export type Incident = { id: string; title: string; source_kind: string; status: string; severity: string; event_count: number; created_at: string }
+export type Provenance = { dataset?: string; authentic?: boolean; upstream?: string; commit?: string; path?: string; license?: string; terms?: string; citation?: string | string[]; labels?: string; labels_excluded?: string; untimed_records?: number; location?: string; split?: string; live_source_id?: string }
+export type Incident = { id: string; title: string; source_kind: string; status: string; severity: string; event_count: number; created_at: string; provenance?: Provenance }
 export type Evidence = { id: string; timestamp: string | null; ts_utc?: string | null; service: string; level: string; message: string; source_file: string; source_line: number; source_alias?: string }
 export type Health = { status: string; phase: string; ai_investigator_available: boolean; ai_investigator_reason: string | null; evaluator_version: string }
 
@@ -36,7 +37,7 @@ export type Evaluation = {
   run_content_hash: string; verification_status: 'verified' | 'unverified' | 'partially_verified'; label_hash: string | null; overall_score: number | null
   score_cap_applied: boolean; metrics: Metric[]; failures: FailureItem[]; agent_config_version: string
   score: { score_basis: string; score_note: string; scored_metrics: string[] }
-  ground_truth?: { case_id: string; kind: string; expected_outcome: string; root_cause: string | null; note: string | null }
+  ground_truth?: { case_id: string; kind: string; suite?: string; split?: string; dataset?: string | null; expected_outcome: string; root_cause: string | null; note: string | null }
 }
 
 export class ApiError extends Error {
@@ -128,6 +129,17 @@ export type Proposal = {
   history?: { at: string; kind: string; actor: string; data: Record<string, unknown> }[]
 }
 export type BenchmarkCase = { incident_id: string; status: string; run_id: string | null; evaluation_id: string | null; error?: string | null; score?: number | null; verification?: string | null; root_cause_accuracy?: string | null; failures?: string[] }
-export type Benchmark = { id: string; created_at: string; finished_at: string | null; agent_version: string; agent_config_hash: string; status: 'running' | 'completed' | 'failed'; error: string | null; provider: string; model_id: string; cases: BenchmarkCase[] }
+export type Benchmark = { id: string; created_at: string; finished_at: string | null; agent_version: string; agent_config_hash: string; status: 'running' | 'completed' | 'failed'; error: string | null; provider: string; model_id: string; suite?: string; split?: string | null; cases: BenchmarkCase[] }
 export type ComparisonRow = { incident_id: string; outcome: 'improved' | 'regressed' | 'unchanged' | 'incomparable'; reasons: string[]; baseline: BenchmarkCase | null; candidate: BenchmarkCase | null }
 export type Comparison = { baseline: Partial<Benchmark>; candidate: Partial<Benchmark>; cases: ComparisonRow[]; summary: Record<ComparisonRow['outcome'], number>; warnings: string[]; score_drop_threshold: number }
+
+// ---------- M5: datasets, live sources, notifications ----------
+export type Dataset = { id: string; name: string; upstream: string; commit: string; license: string; citation: string; content: string; labels: string
+  fetched: { commit: string; fetched_at: string; files: number } | null; available_issues: number; imported: number; fetch_command: string }
+export type SyncRow = { id: string; source_id: string; started_at: string; finished_at: string | null; status: 'running' | 'ok' | 'partial' | 'error'; fetched: number; inserted: number
+  duplicates: number; window_start_ms: number | null; window_end_ms: number | null; incident_id: string | null; detection_run_id: string | null; error_code: string | null; error: string | null }
+export type Source = { id: string; kind: 'cloudwatch_logs' | 'opensearch'; name: string; config: Record<string, unknown>; enabled: boolean; poll_interval_s: number; auto_investigate: boolean
+  created_at: string; cursor_ms: number | null; current_incident_id: string | null; freshness: 'never_synced' | 'fresh' | 'stale' | 'failing'; last_success_at: string | null
+  last_sync: SyncRow | null; syncing: boolean }
+export type Notification = { id: string; created_at: string; kind: string; severity: string; title: string; body: Record<string, unknown>; incident_id: string | null
+  source_id: string | null; run_id: string | null; read_at: string | null }

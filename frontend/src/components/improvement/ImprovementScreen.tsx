@@ -85,7 +85,9 @@ export function ImprovementScreen() {
     setBusy(true); setError(''); setNotice('')
     try { await fn(); if (done) setNotice(done); await load() } catch (e) { setError(msg(e)) } finally { setBusy(false) }
   }
-  const startBenchmark = (v: string) => run(() => postJson('/api/benchmarks', { agent_version: v }), `Benchmark for ${v} started.`)
+  const [suite, setSuite] = useState('controlled')
+  const [split, setSplit] = useState('')
+  const startBenchmark = (v: string) => run(() => postJson('/api/benchmarks', { agent_version: v, suite, split: split || undefined }), `Benchmark for ${v} started (${suite}${split ? `, ${split}` : ''}).`)
   const activate = async (v: string, force = false) => {
     setBusy(true); setError(''); setNotice(''); setBlocked(null)
     const r = await activateCall(v, { baseline_benchmark_id: baseline || undefined, candidate_benchmark_id: candidate || undefined, reason: reason || undefined, force })
@@ -113,6 +115,13 @@ export function ImprovementScreen() {
               <button type="button" className="ghost !py-1" disabled={busy || !v.valid || !available || benchmarkRunning} title={!available ? health?.ai_investigator_reason ?? '' : benchmarkRunning ? 'A benchmark is running' : ''} onClick={() => void startBenchmark(v.version)}>Run benchmark</button>
               {v.version !== versions.active_version && <button type="button" className="ghost !py-1" disabled={busy || !v.valid} onClick={() => void activate(v.version)}>Activate…</button>}
             </td></tr>)}</tbody></table>
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+          <label className="flex items-center gap-1">Benchmark suite<select aria-label="Benchmark suite" value={suite} onChange={e => setSuite(e.target.value)} className="rounded border border-[#34495d] bg-[#0f1824] px-2 py-1 text-[#d6e6f2]">
+            <option value="controlled">controlled synthetic cases</option><option value="petshop">PetShop (public dataset)</option></select></label>
+          <label className="flex items-center gap-1">Split<select aria-label="Benchmark split" value={split} onChange={e => setSplit(e.target.value)} className="rounded border border-[#34495d] bg-[#0f1824] px-2 py-1 text-[#d6e6f2]">
+            <option value="">all</option><option value="dev">dev</option><option value="heldout">held-out</option></select></label>
+          <small className="muted">Check a change developed on dev cases against held-out cases before promoting it.</small>
+        </div>
         {!available && <p className="hint mt-2" role="status">Benchmarks need a model: {health?.ai_investigator_reason ?? 'API unavailable'}</p>}
         {benchmarkRunning && <p className="hint mt-2">A benchmark is running. Benchmarks run one at a time so their cases do not collide.</p>}
         <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
@@ -137,7 +146,7 @@ export function ImprovementScreen() {
     <div className="panel">
       <div className="panel-title"><div><h2>Benchmarks</h2><small>Fresh investigations on every labeled controlled case, then independent evaluation.</small></div></div>
       {benchmarks.length === 0 ? <p className="empty">No benchmarks yet.</p> : <ul className="px-5 py-3 text-xs" aria-label="Benchmarks">{benchmarks.map(b => <li key={b.id} className="border-b border-[#223142] py-1.5">
-        <b>{b.agent_version}</b> · <span className={b.status === 'completed' ? 'text-[#8fe0bb]' : b.status === 'failed' ? 'text-[#ef9c99]' : 'text-[#f3c682]'}>{b.status}</span> · {b.model_id}
+        <b>{b.agent_version}</b> · {b.suite ?? 'controlled'}{b.split ? `/${b.split}` : ''} · <span className={b.status === 'completed' ? 'text-[#8fe0bb]' : b.status === 'failed' ? 'text-[#ef9c99]' : 'text-[#f3c682]'}>{b.status}</span> · {b.model_id}
         {b.model_id === 'protocol-stub' && <span className="ml-1 text-[#f3c682]">(protocol stub: mechanics only)</span>} · {b.cases.filter(c => c.status === 'done').length}/{b.cases.length} cases · <code>{b.id}</code>{b.error ? ` · ${b.error}` : ''}</li>)}</ul>}
       {comparison && <ComparisonTable comparison={comparison} />}
     </div>

@@ -20,7 +20,7 @@ export function ScoreCard({ evaluation: e }: { evaluation: Evaluation }) {
   const verified = e.verification_status === 'verified'
   return <div className="scorecard">
     <div className="score-head">
-      <span className={'vbadge ' + e.verification_status}>{verified ? 'Verified against controlled label' : e.verification_status === 'partially_verified' ? 'Partially verified' : 'Unverified'}</span>
+      <span className={'vbadge ' + e.verification_status}>{verified ? (e.ground_truth?.kind === 'public-dataset' ? `Verified against ${e.ground_truth.dataset ?? 'public dataset'} label` : 'Verified against controlled label') : e.verification_status === 'partially_verified' ? 'Partially verified' : 'Unverified'}</span>
       <div className="overall">{e.overall_score != null ? <><strong>{e.overall_score.toFixed(1)}</strong><span>/ 100</span></> : <strong className="noscore">Not scored</strong>}</div>
     </div>
     <p className="score-note">{e.score.score_note}</p>
