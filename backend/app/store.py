@@ -2,6 +2,7 @@
 This is NOT a multi-tenant production storage layer.
 """
 from __future__ import annotations
+import json
 import os
 import sqlite3
 from contextlib import contextmanager
@@ -116,7 +117,34 @@ CREATE TRIGGER evaluations_no_update BEFORE UPDATE ON evaluations
   BEGIN SELECT RAISE(ABORT, 'evaluations are append-only'); END;
 """
 
-MIGRATIONS: list[tuple[int, str]] = [(1, MIGRATION_001), (2, MIGRATION_002)]
+MIGRATION_003 = """
+ALTER TABLE incidents ADD COLUMN affected_services TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE incidents ADD COLUMN merged_into TEXT REFERENCES incidents(id);
+
+CREATE TABLE incident_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  incident_id TEXT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+  at TEXT NOT NULL, kind TEXT NOT NULL, actor TEXT NOT NULL, data_json TEXT NOT NULL
+);
+CREATE INDEX idx_incident_events ON incident_events(incident_id, id DESC);
+CREATE TRIGGER incident_events_no_update BEFORE UPDATE ON incident_events
+  BEGIN SELECT RAISE(ABORT, 'incident_events are append-only'); END;
+
+CREATE TABLE detection_runs (
+  id TEXT PRIMARY KEY,
+  incident_id TEXT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  detector_version TEXT NOT NULL, config_version TEXT NOT NULL, config_hash TEXT NOT NULL,
+  included_incident_ids TEXT NOT NULL,
+  evidence_count INTEGER NOT NULL, anomaly_count INTEGER NOT NULL,
+  result_json TEXT NOT NULL
+);
+CREATE INDEX idx_detection_runs ON detection_runs(incident_id, created_at DESC);
+CREATE TRIGGER detection_runs_no_update BEFORE UPDATE ON detection_runs
+  BEGIN SELECT RAISE(ABORT, 'detection_runs are append-only'); END;
+"""
+
+MIGRATIONS: list[tuple[int, str]] = [(1, MIGRATION_001), (2, MIGRATION_002), (3, MIGRATION_003)]
 
 
 def initialize() -> None:
@@ -134,16 +162,22 @@ def initialize() -> None:
             conn.commit()
 
 
+def _incident(row) -> dict:
+    d = dict(row)
+    d["affected_services"] = json.loads(d.get("affected_services") or "[]")
+    return d
+
+
 def list_incidents() -> list[dict]:
     with connect() as conn:
         rows = conn.execute("SELECT * FROM incidents ORDER BY created_at DESC").fetchall()
-        return [dict(row) for row in rows]
+        return [_incident(row) for row in rows]
 
 
 def get_incident(incident_id: str) -> dict | None:
     with connect() as conn:
         row = conn.execute("SELECT * FROM incidents WHERE id = ?", (incident_id,)).fetchone()
-        return dict(row) if row else None
+        return _incident(row) if row else None
 
 
 PUBLIC_EVIDENCE_COLUMNS = "id, incident_id, timestamp, ts_utc, service, level, message, kind, attributes, source_alias, source_file, source_line"

@@ -17,7 +17,7 @@ def test_initialize_is_idempotent():
     initialize()
     with connect() as conn:
         versions = [r["version"] for r in conn.execute("SELECT version FROM schema_migrations ORDER BY version")]
-    assert versions == [1, 2]
+    assert versions == [1, 2, 3]
 
 
 def test_upgrade_preserves_pre_migration_data():
@@ -41,7 +41,7 @@ def test_upgrade_preserves_pre_migration_data():
 def test_seed_does_not_touch_existing_incidents():
     initialize()
     with connect() as c:
-        c.execute("INSERT INTO incidents VALUES ('sample_checkout','User copy','user-upload','imported','unknown','2026-01-01T00:00:00+00:00',0)")
+        c.execute("INSERT INTO incidents (id,title,source_kind,status,severity,created_at,event_count) VALUES ('sample_checkout','User copy','user-upload','imported','unknown','2026-01-01T00:00:00+00:00',0)")
     seeded = seed_controlled_cases()
     assert "sample_checkout" not in seeded
     with connect() as c:
@@ -51,7 +51,7 @@ def test_seed_does_not_touch_existing_incidents():
 def test_append_only_triggers():
     initialize()
     with connect() as c:
-        c.execute("INSERT INTO incidents VALUES ('i','t','x','detected','high','2026',0)")
+        c.execute("INSERT INTO incidents (id,title,source_kind,status,severity,created_at,event_count) VALUES ('i','t','x','detected','high','2026',0)")
         c.execute("INSERT INTO investigation_runs (id,incident_id,status,created_at,agent_config_version,agent_config_hash,provider,model_id,limits_json,prompt_hash) VALUES ('r','i','queued','2026','v1','h','p','m','{}','h')")
         c.execute("INSERT INTO investigation_steps (run_id,ordinal,kind,started_at) VALUES ('r',1,'error','2026')")
     with pytest.raises(sqlite3.DatabaseError):

@@ -124,3 +124,31 @@ These runs and their scores come from canned stub replies. They verify persisten
 
 ### Still pending (needs a model key)
 Fresh investigations on `sample_checkout`, `ctrl_insufficient`, `ctrl_misleading`, `ctrl_healthy`; inspection of their citations and traces; evaluation; restart and re-evaluation of those saved rows; observing insufficient-evidence behavior and error states with a real provider.
+
+---
+
+## 2026-11-27: Phase 3, M2 detection, correlation, incident management and time series
+- **Surface:** Kiro IDE agent session (Autopilot). New spec written before code: `.kiro/specs/incident-detection-and-correlation/` (requirements R1 to R6, design, tasks; all tasks checked after verification).
+- **What Kiro implemented:**
+  - Backend: migration 003 (`affected_services`, `merged_into`, append-only `incident_events` and `detection_runs`); metric ingestion with validation; `app/detection/` (config, pure engine, time-series bucketing, service); `app/incidents_mgmt.py` (state machine, severity, services, notes, merge, history); `app/api_incidents.py`; automatic detection after upload and seeding; `created` history events; investigation blocked on merged incidents.
+  - Frontend: `/detection/[incidentId]` route; `DetectionScreen`, `DetectionPanel`, `CorrelationPanel`, `TimeSeriesChart` (hand-written SVG, no chart library), `IncidentManagement`; new nav item; explorer links and status display.
+- **Design decisions:** detection never sets `diagnosed`, never changes severity and never uses causal wording (a test greps the output for "root cause", "caused by" and "because"). Change events (deploys) are category `change`, low severity, and are reported as "change before the first signal" instead of a cause. Baselines are skipped with a stated reason instead of being estimated from too little data. Merge links duplicates without moving or deleting evidence, runs or evaluations.
+
+### Bug found during testing: unbounded detection work
+The first run of the API tests hung for more than 4 minutes. A faulthandler dump showed the server stuck in `_rule_error_rate_baseline`: a test upload spanning six years produced about 3 million 60-second buckets, and each bucket recomputed a median over all previous buckets (quadratic). Any user upload with a long time span would have blocked the server. Fix: a bucket cap (`max_buckets` 2880, skipped with reason `span_too_long`), a bounded history window (`history_buckets` 60, `history_points` 120 for metrics), and skipping buckets that cannot reach `min_count`. Regression tests: a six-year sparse span finishes in under 2 s, and 12,000 rows finish in under 10 s. A manual check ran 20,000 metric points in 0.31 s.
+
+### Other fixes found by tests
+- The `timeout` pattern did not match "timed out" (my regex was wrong). Found by the family coverage test and fixed in `detection.v1.json`.
+- Three older tests assumed two migrations and positional `INSERT INTO incidents VALUES (...)`. Updated to explicit columns.
+- Test mistakes (fixed in tests): a metric value below the "high" boundary, a stable-id assertion that compared runs built from different ids, and ambiguous Playwright selectors.
+
+### Results (all run in this session)
+| Check | Result |
+|---|---|
+| `python -m pytest -q` (backend) | **165 passed** (114 before M2; +25 engine tests, +26 management/API tests) |
+| `npm test` (Vitest) | **70 passed** (+12 detection component tests) |
+| `npm run typecheck` | clean |
+| `npm run e2e` (Playwright, real FastAPI + Next build) | **16 passed** (9 M1 + 7 M2: auto-detection and correlation on upload, evidence chips, chart and anomaly windows, re-run history, full lifecycle with reopen and history persistence after reload, duplicate merge with frozen source and preserved evidence, unknown-incident error) |
+
+### Limits (also stated in the spec and UI)
+Rules are heuristics with configured thresholds, not trained models. The test fixtures are controlled data written for the tests. Clock skew across services is not handled. The actor in history is the placeholder "local-user".

@@ -31,8 +31,11 @@ EVAL_STATUS = {"run_not_found": 404, "run_not_terminal": 409, "run_integrity": 4
 
 @router.post("/api/incidents/{incident_id}/investigations", status_code=202)
 def start_investigation(incident_id: str, background: BackgroundTasks, source=Depends(provider_source)):
-    if not get_incident(incident_id):
+    incident = get_incident(incident_id)
+    if not incident:
         raise HTTPException(404, "Incident not found")
+    if incident["status"] == "merged":
+        raise HTTPException(409, "This incident was merged into another; investigate the target incident")
     try:
         provider = source.get()
     except ProviderUnavailable as exc:

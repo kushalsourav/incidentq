@@ -1,5 +1,6 @@
 'use client'
 
+import { DetectionScreen as DetectionView } from './detection/DetectionScreen'
 import { EvaluationLab } from './EvaluationLab'
 import { IncidentExplorer } from './IncidentExplorer'
 import { InvestigationStudio } from './InvestigationStudio'
@@ -27,4 +28,9 @@ export function EvaluationScreen({ incidentId, runId }: { incidentId: string; ru
   const { refreshStats } = useApp()
   const id = safeDecode(incidentId) as string
   return <EvaluationLab key={id} incidentId={id} runId={safeDecode(runId)} onChanged={refreshStats} />
+}
+
+export function DetectionScreen({ incidentId }: { incidentId: string }) {
+  const id = safeDecode(incidentId) as string
+  return <DetectionView key={id} incidentId={id} />
 }

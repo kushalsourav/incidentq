@@ -4,12 +4,14 @@ export type Route =
   | { screen: 'incidents'; incidentId?: string }
   | { screen: 'investigate'; incidentId: string; runId?: string }
   | { screen: 'evaluation'; incidentId: string; runId?: string }
+  | { screen: 'detection'; incidentId: string }
 
 /** Parse a URL pathname into an app route. Unknown paths fall back to the incident explorer. */
 export function parsePath(pathname: string): Route {
   const parts = pathname.split('/').filter(Boolean).map(p => { try { return decodeURIComponent(p) } catch { return p } })
   if (parts[0] === 'investigate' && parts[1]) return { screen: 'investigate', incidentId: parts[1], runId: parts[2] }
   if (parts[0] === 'evaluation' && parts[1]) return { screen: 'evaluation', incidentId: parts[1], runId: parts[2] }
+  if (parts[0] === 'detection' && parts[1]) return { screen: 'detection', incidentId: parts[1] }
   return { screen: 'incidents', incidentId: parts[0] === 'incidents' ? parts[1] : undefined }
 }
 
@@ -19,6 +21,7 @@ export function hrefFor(route: Route): string {
     case 'incidents': return route.incidentId ? `/incidents/${enc(route.incidentId)}` : '/incidents'
     case 'investigate': return `/investigate/${enc(route.incidentId)}${route.runId ? '/' + enc(route.runId) : ''}`
     case 'evaluation': return `/evaluation/${enc(route.incidentId)}${route.runId ? '/' + enc(route.runId) : ''}`
+    case 'detection': return `/detection/${enc(route.incidentId)}`
   }
 }
 

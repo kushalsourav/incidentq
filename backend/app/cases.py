@@ -5,10 +5,22 @@ This module deliberately reads just `incident_id`, `title`, `kind` and `evidence
 """
 from __future__ import annotations
 import json
+import logging
 from pathlib import Path
 from .benchmark_dir import benchmark_dir
 from .ingestion import insert_incident, parse_evidence
 from .store import get_incident
+
+log = logging.getLogger("incidentiq.cases")
+
+
+def auto_detect(incident_id: str) -> None:
+    """Run detection after ingestion. A detection failure must never block ingestion."""
+    try:
+        from .detection.service import run_detection
+        run_detection(incident_id, actor="system")
+    except Exception as exc:  # noqa: BLE001
+        log.warning("automatic detection failed for %s: %s", incident_id, type(exc).__name__)
 
 PUBLIC_FIELDS = ("incident_id", "title", "kind", "evidence_file")
 
@@ -30,4 +42,5 @@ def seed_controlled_cases() -> list[str]:
         records = parse_evidence(case["evidence_path"].read_bytes(), case["evidence_path"].name)
         insert_incident(case["title"], case["kind"], records, case["incident_id"])
         seeded.append(case["incident_id"])
+        auto_detect(case["incident_id"])
     return seeded

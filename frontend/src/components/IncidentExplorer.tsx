@@ -44,17 +44,17 @@ export function IncidentExplorer({ incidents, activeId, onError, onUploaded }: P
       <div className="panel incidents"><div className="panel-title"><h2>Incident queue</h2><small>{incidents.length} saved</small></div>
         {incidents.length === 0 && <p className="empty">No incidents yet. Start the backend to load the controlled samples, or upload your own logs.</p>}
         {incidents.map(i => <Link key={i.id} href={hrefFor({ screen: 'incidents', incidentId: i.id })} className={'incident ' + (i.id === activeId ? 'active' : '')}>
-          <span className="badgeline"><span className={i.severity === 'high' ? 'severity high' : 'severity'}>{i.severity}</span><small>{i.source_kind === 'controlled-synthetic' ? 'CONTROLLED SAMPLE' : 'USER UPLOAD'}</small></span>
+          <span className="badgeline"><span className={i.severity === 'high' || i.severity === 'critical' ? 'severity high' : 'severity'}>{i.severity} · {i.status}</span><small>{i.source_kind === 'controlled-synthetic' ? 'CONTROLLED SAMPLE' : 'USER UPLOAD'}</small></span>
           <b>{i.title}</b><span className="incident-foot">{i.event_count} evidence events <ArrowRight size={15} /></span></Link>)}
       </div>
       <div className="panel details"><div className="panel-title"><div><h2>Evidence explorer</h2><small>{active?.title || 'Select an incident'}</small></div>
-        {active ? <Link className="primary linkbtn" href={hrefFor({ screen: 'investigate', incidentId: active.id })}>Investigate →</Link> : <span className="pill">READ ONLY</span>}</div>
+        {active ? <span className="actions"><Link className="ghost no-underline" href={hrefFor({ screen: 'detection', incidentId: active.id })}>Detection</Link><Link className="primary linkbtn" href={hrefFor({ screen: 'investigate', incidentId: active.id })}>Investigate →</Link></span> : <span className="pill">READ ONLY</span>}</div>
         {active && <><div className="search"><Search size={15} /><input aria-label="Search evidence" placeholder="Filter by message or service..." value={query} onChange={e => setQuery(e.target.value)} /></div>
           <div className="events">{evidence.length ? evidence.map(ev => <div key={ev.id} className="event"><div className="event-top"><span className={'level ' + ev.level.toLowerCase()}>{ev.level}</span><b>{ev.service}</b><small>{ev.timestamp || 'No timestamp'}</small></div><div className="event-message">{ev.message}</div><div className="event-meta">{ev.id} · {ev.source_file}:{ev.source_line}</div></div>) : <p className="empty">No evidence matches the filter.</p>}</div></>}
         {!active && <p className="empty">Select an incident to inspect its original evidence.</p>}
       </div>
     </section>
-    <section className="panel upload"><div className="panel-title"><div><h2><UploadCloud size={18} /> Import an incident</h2><small>Supports UTF-8 JSONL, JSON, LOG and TXT • 2 MiB maximum</small></div><span className="pill">LOCAL DEVELOPMENT</span></div>
+    <section className="panel upload"><div className="panel-title"><div><h2><UploadCloud size={18} /> Import an incident</h2><small>Supports UTF-8 JSONL, JSON, LOG and TXT • logs and metric records ({'{"metric", "value"}'}) • 2 MiB maximum • detection runs automatically</small></div><span className="pill">LOCAL DEVELOPMENT</span></div>
       <form onSubmit={e => void upload(e)} className="upload-form"><label>Incident title<input value={title} onChange={e => setTitle(e.target.value)} maxLength={200} required /></label>
         <label>Evidence file<input id="upload-file" type="file" accept=".json,.jsonl,.log,.txt" onChange={e => setFile(e.target.files?.[0] || null)} required /></label>
         <button disabled={!file || busy} className="primary" type="submit"><FileText size={15} />{busy ? 'Importing...' : 'Import evidence'}</button></form>

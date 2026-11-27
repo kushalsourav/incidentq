@@ -6,11 +6,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any
 
+from .incidents_mgmt import add_event
 from .store import connect
 
 MAX_BYTES = 2 * 1024 * 1024
@@ -25,6 +27,22 @@ class InvalidEvidence(ValueError):
 
 def redact(text: str) -> str:
     return BEARER_PATTERN.sub(r"\1[REDACTED]", SECRET_PATTERN.sub(r"\1[REDACTED]", text))
+
+
+METRIC_NAME = re.compile(r"^[A-Za-z0-9_.:/-]{1,100}$")
+
+
+def _metric_message(item: dict, number: int) -> tuple[str, dict[str, Any]]:
+    """Validate a metric record: {"metric": name, "value": finite number, "unit": optional}."""
+    name = item.get("metric")
+    if not isinstance(name, str) or not METRIC_NAME.match(name):
+        raise InvalidEvidence(f"Line {number}: metric must be a name of 1-100 letters, digits or _.:/-")
+    value = item.get("value")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise InvalidEvidence(f"Line {number}: metric '{name}' needs a finite numeric value")
+    unit = str(item.get("unit", ""))[:20]
+    shown = str(int(value)) if float(value).is_integer() and abs(value) < 1e15 else repr(float(value))
+    return f"{name}={shown}{unit}", {"metric": name, "value": value, "unit": unit}
 
 
 def normalize_timestamp(stamp: str | None) -> tuple[str | None, bool]:
@@ -50,7 +68,13 @@ def normalize_line(raw: str, filename: str, number: int) -> dict[str, Any] | Non
             raise InvalidEvidence(f"Invalid JSON at line {number}: {exc.msg}") from exc
         if not isinstance(item, dict):
             raise InvalidEvidence(f"Line {number} must be a JSON object")
-        message = str(item.get("message", "")).strip()
+        kind = "log"
+        metric_attrs: dict[str, Any] = {}
+        if "metric" in item:
+            message, metric_attrs = _metric_message(item, number)
+            kind = "metric"
+        else:
+            message = str(item.get("message", "")).strip()
         if not message:
             raise InvalidEvidence(f"Line {number} must have a non-empty message")
         stamp = item.get("timestamp")
@@ -58,6 +82,8 @@ def normalize_line(raw: str, filename: str, number: int) -> dict[str, Any] | Non
         service = str(item.get("service") or item.get("source") or "unknown")
     else:
         item = {}
+        kind = "log"
+        metric_attrs = {}
         message = raw
         stamp = None
         level = "ERROR" if "error" in raw.lower() else "WARN" if "warn" in raw.lower() else "INFO"
@@ -70,14 +96,14 @@ def normalize_line(raw: str, filename: str, number: int) -> dict[str, Any] | Non
         except ValueError as exc:
             raise InvalidEvidence(f"Invalid timestamp at line {number}") from exc
     extra = {k: v for k, v in item.items() if k not in {"message", "timestamp", "level", "severity", "service", "source"}}
-    attributes = dict(extra)
+    attributes = {**extra, **metric_attrs}
     ts_utc, tz_assumed = normalize_timestamp(stamp)
     if tz_assumed:
         attributes = {**attributes, "tz_assumed": "UTC"}
     attr_json = redact(json.dumps(attributes, ensure_ascii=False, default=str))
     if len(attr_json) > 2000:
         attr_json = json.dumps({"truncated": True})
-    return {"timestamp": stamp, "ts_utc": ts_utc, "service": service[:100], "level": level[:20], "message": redact(message)[:4000], "kind": "log", "attributes": attr_json, "source_file": filename, "source_line": number}
+    return {"timestamp": stamp, "ts_utc": ts_utc, "service": service[:100], "level": level[:20], "message": redact(message)[:4000], "kind": kind, "attributes": attr_json, "source_file": filename, "source_line": number}
 
 
 def parse_evidence(content: bytes, filename: str) -> list[dict]:
@@ -133,4 +159,6 @@ def insert_incident(title: str, source_kind: str, records: list[dict], incident_
             evidence_id = "ev_" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:20]
             content_hash = hashlib.sha256(f"{item['service']}|{item['level']}|{item['message']}".encode("utf-8")).hexdigest()
             conn.execute("INSERT INTO evidence (id, incident_id, timestamp, ts_utc, service, level, message, kind, attributes, source_alias, content_hash, source_file, source_line) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", (evidence_id, incident_id, item["timestamp"], item["ts_utc"], item["service"], item["level"], item["message"], item["kind"], item["attributes"], alias, content_hash, item["source_file"], item["source_line"]))
+    with connect() as conn:
+        add_event(conn, incident_id, "created", "system", {"source_kind": source_kind, "event_count": len(records)})
     return {"id": incident_id, "title": title[:200], "status": "detected" if severe_count else "imported", "severity": severity, "event_count": len(records), "source_kind": source_kind, "created_at": created_at}

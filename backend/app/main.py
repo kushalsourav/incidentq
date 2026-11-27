@@ -7,8 +7,9 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from .envfile import load_env_file
+from .api_incidents import router as incidents_router
 from .api_investigations import health_payload, provider_source, router as investigations_router
-from .cases import seed_controlled_cases
+from .cases import auto_detect, seed_controlled_cases
 from .ingestion import InvalidEvidence, insert_incident, parse_evidence, MAX_BYTES
 from .runs_store import recover_interrupted
 from .store import get_incident, initialize, list_evidence, list_incidents
@@ -29,6 +30,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000", "http
 
 
 app.include_router(investigations_router)
+app.include_router(incidents_router)
 
 
 @app.get("/health")
@@ -63,7 +65,9 @@ async def upload(file: UploadFile = File(...), title: str = Form("Imported incid
     try:
         contents = await file.read(MAX_BYTES + 1)
         records = parse_evidence(contents, file.filename or "")
-        return insert_incident(title.strip(), "user-upload", records)
+        created = insert_incident(title.strip(), "user-upload", records)
+        auto_detect(created["id"])
+        return get_incident(created["id"])
     except InvalidEvidence as exc:
         raise HTTPException(422, str(exc)) from exc
     finally:

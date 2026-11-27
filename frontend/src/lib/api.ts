@@ -58,3 +58,40 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const TERMINAL: RunStatus[] = ['succeeded', 'failed', 'timed_out', 'limit_reached', 'cancelled']
 export const isActive = (s: RunStatus) => !TERMINAL.includes(s)
+
+// ---------- M2: detection, correlation, management, time series ----------
+export type Anomaly = {
+  id: string; rule_id: string; category: string; severity: 'low' | 'medium' | 'high'; service: string | null
+  window_start: string | null; window_end: string | null; score: number; summary: string; basis: 'threshold' | 'baseline'
+  details: Record<string, unknown>; evidence_ids: string[]; evidence_total: number
+}
+export type CorrelationGroup = {
+  id: string; anomaly_ids: string[]; services: string[]; window_start: string | null; window_end: string | null; basis: string[]
+  earliest_signal_anomaly_id: string | null; preceding_change_anomaly_ids: string[]; statement: string
+  timeline: { at: string | null; anomaly_id: string; rule_id: string; category: string; service: string | null; summary: string; evidence_ids: string[] }[]
+}
+export type DetectionResult = {
+  detector_version: string; note: string; counts: { evidence: number; logs: number; metrics: number; timed: number; untimed: number }
+  anomalies: Anomaly[]; correlations: CorrelationGroup[]; uncorrelated_anomaly_ids: string[]
+  skipped: { rule_id: string; reason: string; observed: number; required: number; unit?: string; scope?: string }[]
+}
+export type DetectionRunSummary = { id: string; created_at: string; detector_version: string; config_version: string; config_hash: string; included_incident_ids: string[]; evidence_count: number; anomaly_count: number }
+export type DetectionRun = DetectionRunSummary & { incident_id: string; result: DetectionResult }
+export type TimeSeries = {
+  bucket_seconds: number; start: string | null; end: string | null; included_incident_ids: string[]
+  buckets: { start: string; total: number; errors: number; warnings: number }[]
+  services: { service: string; total: number[]; errors: number[] }[]
+  metrics: { service: string; metric: string; unit: string; points: { at: string; value: number; evidence_id: string }[] }[]
+  untimed_log_events: number; untimed_metric_points: number
+}
+export type IncidentDetail = Incident & { affected_services: string[]; merged_into: string | null }
+export type HistoryEvent = { id: number; at: string; kind: string; actor: string; data: Record<string, unknown> }
+
+export const STATUS_TRANSITIONS: Record<string, string[]> = {
+  imported: ['detected', 'investigating'], detected: ['investigating'], investigating: ['diagnosed'],
+  diagnosed: ['reviewed', 'investigating'], reviewed: ['resolved', 'investigating'], resolved: ['investigating'], merged: [],
+}
+export const SEVERITIES = ['unknown', 'low', 'medium', 'high', 'critical'] as const
+
+export const postJson = <T,>(path: string, body: unknown) =>
+  api<T>(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })

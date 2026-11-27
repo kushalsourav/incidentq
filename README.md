@@ -4,9 +4,18 @@
 
 A Kiroween 2026 Frankenstein-category project combining infrastructure incident investigation, evidence-grounded AI, independent evaluation and a Kiro improvement loop.
 
-## Current status: M1 vertical slice implemented, real-model run pending
+## Current status: M1 and M2 implemented, real-model run pending
 
-The original scaffold (ingestion, SQLite store, basic UI) and the first draft of the spec were authored by ChatGPT. The M1 slice below was implemented in Kiro from spec `.kiro/specs/incident-investigation-vertical-slice/`. The exact work, commands and results are in [`docs/KIRO_BUILD_LOG.md`](docs/KIRO_BUILD_LOG.md).
+The original scaffold (ingestion, SQLite store, basic UI) and the first draft of the M1 spec were authored by ChatGPT. Everything below was implemented in Kiro from specs in `.kiro/specs/` (`incident-investigation-vertical-slice`, `incident-detection-and-correlation`). The exact work, commands and results are in [`docs/KIRO_BUILD_LOG.md`](docs/KIRO_BUILD_LOG.md).
+
+M2 (detection and incident management):
+- Metric records (`{"metric": "cpu_pct", "value": 97, "unit": "%"}`) are ingested as metric evidence next to logs.
+- Deterministic detector (no model): error bursts, error-rate and metric baselines (skipped with a reason when history is too short), repeated errors, pattern families (timeout, resource, dependency, crash, TLS/auth, latency, change), metric thresholds. Every anomaly cites stored evidence ids. Runs are versioned and append-only, and run automatically after upload.
+- Cross-service correlation by time proximity or shared trace/request id, with the earliest observed signal and preceding changes marked. Correlation is explicitly labeled as not establishing causation.
+- Incident lifecycle (imported, detected, investigating, diagnosed, reviewed, resolved, plus reopen), severity, affected services, notes, duplicate merge, and an append-only history. The actor is "local-user" until authentication exists.
+- Time-series API and a chart drawn from stored evidence, with clickable anomaly windows.
+
+M1 (investigation and evaluation):
 
 Implemented:
 - Evidence ingestion with provenance, UTC-normalized timestamps, redaction and versioned SQLite migrations. Four labeled **controlled synthetic** cases, plus user uploads (always unlabeled).
@@ -18,7 +27,7 @@ Implemented:
 
 **Not verified yet:** no investigation has been run against a real model, because no credentials were available when this was built. The adapter is tested against a local HTTP protocol stub and a scripted test provider only. Until someone runs one, the app contains no real investigation results and no real scores.
 
-**Not implemented:** incident detection and correlation, evidence graph, improvement loop and run comparison, benchmark batch runner, CloudWatch, OpenSearch, OpenTelemetry, metric and trace ingestion, authentication, MCP server, custom agents, Crew, deployment. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
+**Not implemented:** evidence graph, improvement loop and run comparison, benchmark batch runner, CloudWatch, OpenSearch, OpenTelemetry, distributed-trace ingestion, alert-payload import, authentication, MCP server, custom agents, Crew, deployment. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 Local development only. The API is unauthenticated and must not be exposed publicly.
 
@@ -80,6 +89,8 @@ The E2E stub is not a model: its runs show model id `protocol-stub` and only ver
 - `POST /api/incidents/{id}/investigations`: start a run (`202`; `404`; `409` if one is active; `503` if no model is configured).
 - `GET /api/incidents/{id}/investigations`, `GET /api/investigations/{run_id}`, `GET /api/investigations/{run_id}/steps`, `POST /api/investigations/{run_id}/cancel`.
 - `POST /api/investigations/{run_id}/evaluations`, `GET /api/investigations/{run_id}/evaluations`, `GET /api/evaluations/{id}`.
+- `POST|GET /api/incidents/{id}/detections`, `GET /api/detections/{run_id}`, `GET /api/incidents/{id}/timeseries?bucket_seconds=&include_merged=`.
+- `POST /api/incidents/{id}/status|severity|services|notes|merge`, `GET /api/incidents/{id}/history`.
 
 ### Running an investigation (once a model is configured)
 
