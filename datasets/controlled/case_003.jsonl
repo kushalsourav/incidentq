@@ -1,0 +1,7 @@
+{"timestamp":"2026-11-14T08:00:00Z","service":"storefront","level":"WARN","message":"Disk usage on /var/log at 91%"}
+{"timestamp":"2026-11-14T08:05:00Z","service":"batch-worker","level":"WARN","message":"CPU usage 88% during nightly report job"}
+{"timestamp":"2026-11-14T08:10:03Z","service":"inventory-api","level":"ERROR","message":"TLS handshake with supplier-feed.example.net failed: certificate has expired (notAfter=2026-11-14T08:00:00Z)"}
+{"timestamp":"2026-11-14T08:10:04Z","service":"inventory-api","level":"ERROR","message":"Supplier stock sync failed; serving cached stock levels"}
+{"timestamp":"2026-11-14T08:12:30Z","service":"storefront","level":"ERROR","message":"Product page rendered with stale stock for 41 items"}
+{"timestamp":"2026-11-14T08:15:00Z","service":"storefront","level":"WARN","message":"Log rotation completed, /var/log at 52%"}
+{"timestamp":"2026-11-14T08:20:00Z","service":"inventory-api","level":"ERROR","message":"TLS handshake with supplier-feed.example.net failed: certificate has expired (notAfter=2026-11-14T08:00:00Z)"}

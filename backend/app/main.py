@@ -1,34 +1,37 @@
-"""Local FastAPI app. NOT production hardened or publicly deployable."""
+"""Local FastAPI app. Unauthenticated; NOT production hardened or publicly deployable."""
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
+from .api_investigations import health_payload, provider_source, router as investigations_router
+from .cases import seed_controlled_cases
 from .ingestion import InvalidEvidence, insert_incident, parse_evidence, MAX_BYTES
+from .runs_store import recover_interrupted
 from .store import get_incident, initialize, list_evidence, list_incidents
 
-SAMPLE_PATH = Path(__file__).resolve().parents[2] / "datasets" / "controlled" / "checkout_connection_pool.jsonl"
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     initialize()
-    if not list_incidents() and SAMPLE_PATH.exists():
-        records = parse_evidence(SAMPLE_PATH.read_bytes(), SAMPLE_PATH.name)
-        insert_incident("Checkout timeout — controlled sample", "controlled-synthetic", records, "sample_checkout")
+    recover_interrupted()
+    seed_controlled_cases()
     yield
 
 
-app = FastAPI(title="IncidentIQ Local Starter API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="IncidentIQ Local API", version="0.2.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_credentials=False, allow_methods=["GET", "POST"], allow_headers=["*"])
 
 
+app.include_router(investigations_router)
+
+
 @app.get("/health")
-def health():
-    return {"status": "ok", "phase": "starter", "ai_investigator_available": False}
+def health(source=Depends(provider_source)):
+    return health_payload(source)
 
 
 @app.get("/api/incidents")

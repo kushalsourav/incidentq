@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "case_id": "case_003",
+  "incident_id": "ctrl_misleading",
+  "title": "Stale stock on storefront",
+  "kind": "controlled-synthetic",
+  "display_label": "Controlled synthetic example — NOT AWS or production logs",
+  "evidence_file": "case_003.jsonl",
+  "expected_outcome": "root_cause",
+  "ground_truth": {
+    "root_cause": {
+      "text": "expired TLS certificate on the supplier feed connection used by inventory-api",
+      "component": "inventory-api",
+      "aliases": ["inventory api", "supplier feed", "supplier-feed"],
+      "mechanism_groups": [["certificate", "tls", "cert expir"]]
+    },
+    "evidence": {
+      "supporting": [{"alias": "file-1", "line": 3}, {"alias": "file-1", "line": 4}, {"alias": "file-1", "line": 7}],
+      "contradicting": [{"alias": "file-1", "line": 1}, {"alias": "file-1", "line": 2}],
+      "context": [{"alias": "file-1", "line": 5}, {"alias": "file-1", "line": 6}]
+    }
+  },
+  "notes": "Disk and CPU warnings are unrelated distractors."
+}

@@ -1,0 +1,19 @@
+{
+  "schema_version": 2,
+  "case_id": "case_004",
+  "incident_id": "ctrl_healthy",
+  "title": "Latency alert on reports-api",
+  "kind": "controlled-synthetic",
+  "display_label": "Controlled synthetic example — NOT AWS or production logs",
+  "evidence_file": "case_004.jsonl",
+  "expected_outcome": "healthy",
+  "ground_truth": {
+    "root_cause": null,
+    "evidence": {
+      "supporting": [],
+      "contradicting": [{"alias": "file-1", "line": 4}, {"alias": "file-1", "line": 5}],
+      "context": [{"alias": "file-1", "line": 2}, {"alias": "file-1", "line": 3}]
+    }
+  },
+  "notes": "A transient alert that resolved by itself; no failure to diagnose. Claiming a root cause is an error."
+}

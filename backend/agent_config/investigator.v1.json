@@ -1,0 +1,13 @@
+{
+  "version": "v1",
+  "system_prompt_file": "investigator.v1.system.md",
+  "temperature": 0.0,
+  "limits": {
+    "max_steps": 8,
+    "max_tool_calls": 12,
+    "model_call_timeout_s": 30,
+    "total_timeout_s": 120,
+    "max_output_tokens": 2000
+  },
+  "tools": ["search_evidence", "get_evidence", "list_services", "service_summary"]
+}

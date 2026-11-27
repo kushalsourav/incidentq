@@ -1,12 +1,11 @@
-"""SQLite incident/evidence storage for local-first development.
-
-This is NOT yet a multi-tenant production storage layer.
+"""SQLite storage with ordered, idempotent migrations (local-first development).
+This is NOT a multi-tenant production storage layer.
 """
 from __future__ import annotations
-
 import os
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
@@ -21,9 +20,10 @@ def db_path() -> Path:
 def connect() -> Iterator[sqlite3.Connection]:
     path = db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(path)
+    connection = sqlite3.connect(path, timeout=10)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
+    connection.execute("PRAGMA busy_timeout = 10000")
     try:
         yield connection
         connection.commit()
@@ -34,33 +34,104 @@ def connect() -> Iterator[sqlite3.Connection]:
         connection.close()
 
 
+MIGRATION_001 = """
+CREATE TABLE IF NOT EXISTS incidents (
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, source_kind TEXT NOT NULL, status TEXT NOT NULL,
+  severity TEXT NOT NULL, created_at TEXT NOT NULL, event_count INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS evidence (
+  id TEXT PRIMARY KEY,
+  incident_id TEXT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+  timestamp TEXT, service TEXT NOT NULL, level TEXT NOT NULL, message TEXT NOT NULL,
+  source_file TEXT NOT NULL, source_line INTEGER NOT NULL,
+  UNIQUE(incident_id, source_file, source_line)
+);
+CREATE INDEX IF NOT EXISTS idx_evidence_incident ON evidence(incident_id);
+"""
+
+MIGRATION_002 = """
+ALTER TABLE evidence ADD COLUMN kind TEXT NOT NULL DEFAULT 'log';
+ALTER TABLE evidence ADD COLUMN attributes TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE evidence ADD COLUMN ts_utc TEXT;
+ALTER TABLE evidence ADD COLUMN source_alias TEXT;
+ALTER TABLE evidence ADD COLUMN content_hash TEXT;
+UPDATE evidence SET source_alias = 'file-1' WHERE source_alias IS NULL;
+CREATE INDEX IF NOT EXISTS idx_evidence_ts ON evidence(incident_id, ts_utc);
+
+CREATE TABLE investigation_runs (
+  id TEXT PRIMARY KEY,
+  incident_id TEXT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('queued','running','succeeded','failed','timed_out','limit_reached','cancelled')),
+  failure_reason TEXT,
+  created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT,
+  agent_config_version TEXT NOT NULL, agent_config_hash TEXT NOT NULL,
+  provider TEXT NOT NULL, model_id TEXT NOT NULL, temperature REAL,
+  limits_json TEXT NOT NULL, prompt_hash TEXT NOT NULL,
+  tokens_in INTEGER, tokens_out INTEGER,
+  answer_json TEXT,
+  citation_errors_json TEXT NOT NULL DEFAULT '[]',
+  content_hash TEXT
+);
+CREATE UNIQUE INDEX one_active_run ON investigation_runs(incident_id) WHERE status IN ('queued','running');
+
+CREATE TABLE investigation_steps (
+  run_id TEXT NOT NULL REFERENCES investigation_runs(id) ON DELETE CASCADE,
+  ordinal INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('model_turn','tool_call','tool_result','error')),
+  tool_name TEXT, arguments_json TEXT, arguments_hash TEXT,
+  result_json TEXT, result_truncated INTEGER NOT NULL DEFAULT 0,
+  returned_evidence_ids TEXT NOT NULL DEFAULT '[]',
+  started_at TEXT NOT NULL, finished_at TEXT, error TEXT,
+  PRIMARY KEY (run_id, ordinal)
+);
+
+CREATE TABLE investigation_citations (
+  run_id TEXT NOT NULL REFERENCES investigation_runs(id) ON DELETE CASCADE,
+  ref TEXT NOT NULL,
+  evidence_id TEXT NOT NULL,
+  valid INTEGER NOT NULL,
+  PRIMARY KEY (run_id, ref, evidence_id)
+);
+CREATE INDEX idx_citations_evidence ON investigation_citations(evidence_id);
+
+CREATE TABLE evaluations (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES investigation_runs(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  evaluator_version TEXT NOT NULL,
+  scoring_config_version TEXT NOT NULL, scoring_config_hash TEXT NOT NULL,
+  run_content_hash TEXT NOT NULL,
+  verification_status TEXT NOT NULL CHECK (verification_status IN ('verified','unverified','partially_verified')),
+  label_hash TEXT,
+  overall_score REAL,
+  score_cap_applied INTEGER NOT NULL DEFAULT 0,
+  metrics_json TEXT NOT NULL,
+  failures_json TEXT NOT NULL
+);
+CREATE INDEX idx_eval_run ON evaluations(run_id, created_at DESC);
+
+CREATE TRIGGER steps_no_update BEFORE UPDATE ON investigation_steps
+  BEGIN SELECT RAISE(ABORT, 'investigation_steps are append-only'); END;
+CREATE TRIGGER evaluations_no_update BEFORE UPDATE ON evaluations
+  BEGIN SELECT RAISE(ABORT, 'evaluations are append-only'); END;
+"""
+
+MIGRATIONS: list[tuple[int, str]] = [(1, MIGRATION_001), (2, MIGRATION_002)]
+
+
 def initialize() -> None:
+    """Apply pending migrations in order. Safe to call repeatedly and on a pre-migration database."""
     with connect() as conn:
-        conn.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS incidents (
-              id TEXT PRIMARY KEY,
-              title TEXT NOT NULL,
-              source_kind TEXT NOT NULL,
-              status TEXT NOT NULL,
-              severity TEXT NOT NULL,
-              created_at TEXT NOT NULL,
-              event_count INTEGER NOT NULL DEFAULT 0
-            );
-            CREATE TABLE IF NOT EXISTS evidence (
-              id TEXT PRIMARY KEY,
-              incident_id TEXT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
-              timestamp TEXT,
-              service TEXT NOT NULL,
-              level TEXT NOT NULL,
-              message TEXT NOT NULL,
-              source_file TEXT NOT NULL,
-              source_line INTEGER NOT NULL,
-              UNIQUE(incident_id, source_file, source_line)
-            );
-            CREATE INDEX IF NOT EXISTS idx_evidence_incident ON evidence(incident_id);
-            """
-        )
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.execute("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
+        applied = {row["version"] for row in conn.execute("SELECT version FROM schema_migrations")}
+        for version, script in MIGRATIONS:
+            if version in applied:
+                continue
+            # executescript commits implicitly; each migration is its own unit.
+            conn.executescript(script)
+            conn.execute("INSERT INTO schema_migrations (version, applied_at) VALUES (?,?)", (version, datetime.now(timezone.utc).isoformat()))
+            conn.commit()
 
 
 def list_incidents() -> list[dict]:
@@ -75,16 +146,24 @@ def get_incident(incident_id: str) -> dict | None:
         return dict(row) if row else None
 
 
+PUBLIC_EVIDENCE_COLUMNS = "id, incident_id, timestamp, ts_utc, service, level, message, kind, attributes, source_alias, source_file, source_line"
+
+
 def list_evidence(incident_id: str, query: str | None = None, limit: int = 200) -> list[dict]:
-    sql = "SELECT * FROM evidence WHERE incident_id = ?"
+    sql = f"SELECT {PUBLIC_EVIDENCE_COLUMNS} FROM evidence WHERE incident_id = ?"
     params: list = [incident_id]
     if query:
-        sql += " AND (message LIKE ? OR service LIKE ?)"
         escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        sql = sql.replace("LIKE ?", "LIKE ? ESCAPE '\\'")
+        sql += " AND (message LIKE ? ESCAPE '\\' OR service LIKE ? ESCAPE '\\')"
         params.extend([f"%{escaped}%", f"%{escaped}%"])
     sql += " ORDER BY source_line, source_file LIMIT ?"
     params.append(min(limit, 500))
     with connect() as conn:
         rows = conn.execute(sql, params).fetchall()
         return [dict(row) for row in rows]
+
+
+def get_evidence(evidence_id: str) -> dict | None:
+    with connect() as conn:
+        row = conn.execute(f"SELECT {PUBLIC_EVIDENCE_COLUMNS} FROM evidence WHERE id = ?", (evidence_id,)).fetchone()
+        return dict(row) if row else None

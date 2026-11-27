@@ -1,0 +1,6 @@
+{"timestamp":"2026-11-13T14:20:00Z","service":"gateway","level":"INFO","message":"Request rate 120 req/s, p95 latency 180ms"}
+{"timestamp":"2026-11-13T14:22:10Z","service":"gateway","level":"ERROR","message":"GET /orders/884 returned 502 from orders-api"}
+{"timestamp":"2026-11-13T14:22:12Z","service":"gateway","level":"ERROR","message":"GET /orders/901 returned 502 from orders-api"}
+{"timestamp":"2026-11-13T14:22:40Z","service":"gateway","level":"WARN","message":"orders-api upstream health check failed twice"}
+{"timestamp":"2026-11-13T14:23:30Z","service":"gateway","level":"INFO","message":"orders-api upstream health check passed"}
+{"timestamp":"2026-11-13T14:24:00Z","service":"gateway","level":"INFO","message":"Request rate 118 req/s, p95 latency 190ms"}

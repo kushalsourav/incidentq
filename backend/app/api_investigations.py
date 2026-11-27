@@ -1,0 +1,121 @@
+"""Investigation and evaluation endpoints. Local development only: unauthenticated, not for public exposure."""
+from __future__ import annotations
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from . import runs_store as rs
+from .evaluation import service as evaluation_service
+from .evaluation.scoring import EVALUATOR_VERSION
+from .investigator.config import load_config
+from .investigator.provider import ModelProvider, ProviderUnavailable, get_provider, provider_status
+from .investigator.runner import execute_run
+from .store import get_evidence, get_incident
+
+router = APIRouter()
+
+
+class EnvProviderSource:
+    """Default provider source: reads backend environment variables. Tests override this dependency."""
+
+    def status(self) -> tuple[bool, str | None]:
+        return provider_status()
+
+    def get(self) -> ModelProvider:
+        return get_provider()
+
+
+def provider_source() -> EnvProviderSource:
+    return EnvProviderSource()
+
+
+EVAL_STATUS = {"run_not_found": 404, "run_not_terminal": 409, "run_integrity": 422, "label_invalid": 500, "label_unresolvable": 500}
+
+
+@router.post("/api/incidents/{incident_id}/investigations", status_code=202)
+def start_investigation(incident_id: str, background: BackgroundTasks, source=Depends(provider_source)):
+    if not get_incident(incident_id):
+        raise HTTPException(404, "Incident not found")
+    try:
+        provider = source.get()
+    except ProviderUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    config = load_config()
+    try:
+        run = rs.create_run(incident_id, agent_config_version=config.version, agent_config_hash=config.config_hash, provider=provider.name,
+                            model_id=provider.model_id, temperature=config.temperature, limits=config.limits.as_dict(), prompt_hash=config.prompt_hash)
+    except rs.ActiveRunExists as exc:
+        raise HTTPException(409, "An investigation is already queued or running for this incident") from exc
+    background.add_task(execute_run, run["id"], provider, config)
+    return run
+
+
+@router.get("/api/incidents/{incident_id}/investigations")
+def list_investigations(incident_id: str):
+    if not get_incident(incident_id):
+        raise HTTPException(404, "Incident not found")
+    items = rs.list_runs(incident_id)
+    for item in items:
+        item["latest_evaluation"] = evaluation_service.latest_summary(item["id"])
+    return {"items": items}
+
+
+def _run_or_404(run_id: str) -> dict:
+    run = rs.get_run(run_id)
+    if not run:
+        raise HTTPException(404, "Investigation not found")
+    return run
+
+
+@router.get("/api/investigations/{run_id}")
+def get_investigation(run_id: str):
+    run = _run_or_404(run_id)
+    run["citations"] = rs.list_citations(run_id)
+    return run
+
+
+@router.get("/api/investigations/{run_id}/steps")
+def get_steps(run_id: str):
+    _run_or_404(run_id)
+    return {"items": rs.list_steps(run_id)}
+
+
+@router.post("/api/investigations/{run_id}/cancel", status_code=202)
+def cancel_investigation(run_id: str):
+    _run_or_404(run_id)
+    try:
+        return {"state": rs.request_cancel(run_id)}
+    except rs.RunNotActive as exc:
+        raise HTTPException(409, "Investigation already finished") from exc
+
+
+@router.post("/api/investigations/{run_id}/evaluations", status_code=201)
+def evaluate(run_id: str):
+    try:
+        return evaluation_service.evaluate_run(run_id)
+    except evaluation_service.EvaluationError as exc:
+        raise HTTPException(EVAL_STATUS.get(exc.code, 500), str(exc)) from exc
+
+
+@router.get("/api/investigations/{run_id}/evaluations")
+def list_evaluations(run_id: str):
+    _run_or_404(run_id)
+    return {"items": evaluation_service.list_evaluations(run_id)}
+
+
+@router.get("/api/evaluations/{evaluation_id}")
+def get_evaluation(evaluation_id: str):
+    result = evaluation_service.get_evaluation(evaluation_id, include_ground_truth=True)
+    if not result:
+        raise HTTPException(404, "Evaluation not found")
+    return result
+
+
+@router.get("/api/evidence/{evidence_id}")
+def evidence_by_id(evidence_id: str):
+    row = get_evidence(evidence_id)
+    if not row:
+        raise HTTPException(404, "Evidence not found")
+    return row
+
+
+def health_payload(source) -> dict:
+    ok, reason = source.status()
+    return {"status": "ok", "phase": "m1-vertical-slice", "ai_investigator_available": ok, "ai_investigator_reason": reason, "evaluator_version": EVALUATOR_VERSION}

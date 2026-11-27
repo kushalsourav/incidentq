@@ -27,6 +27,17 @@ def redact(text: str) -> str:
     return BEARER_PATTERN.sub(r"\1[REDACTED]", SECRET_PATTERN.sub(r"\1[REDACTED]", text))
 
 
+def normalize_timestamp(stamp: str | None) -> tuple[str | None, bool]:
+    """Return (UTC ISO string or None, tz_assumed). Naive timestamps are assumed UTC and flagged."""
+    if not stamp:
+        return None, False
+    parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    assumed = parsed.tzinfo is None
+    if assumed:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"), assumed
+
+
 def normalize_line(raw: str, filename: str, number: int) -> dict[str, Any] | None:
     raw = raw.strip()
     if not raw:
@@ -58,7 +69,15 @@ def normalize_line(raw: str, filename: str, number: int) -> dict[str, Any] | Non
             datetime.fromisoformat(stamp.replace("Z", "+00:00"))
         except ValueError as exc:
             raise InvalidEvidence(f"Invalid timestamp at line {number}") from exc
-    return {"timestamp": stamp, "service": service[:100], "level": level[:20], "message": redact(message)[:4000], "source_file": filename, "source_line": number}
+    extra = {k: v for k, v in item.items() if k not in {"message", "timestamp", "level", "severity", "service", "source"}}
+    attributes = dict(extra)
+    ts_utc, tz_assumed = normalize_timestamp(stamp)
+    if tz_assumed:
+        attributes = {**attributes, "tz_assumed": "UTC"}
+    attr_json = redact(json.dumps(attributes, ensure_ascii=False, default=str))
+    if len(attr_json) > 2000:
+        attr_json = json.dumps({"truncated": True})
+    return {"timestamp": stamp, "ts_utc": ts_utc, "service": service[:100], "level": level[:20], "message": redact(message)[:4000], "kind": "log", "attributes": attr_json, "source_file": filename, "source_line": number}
 
 
 def parse_evidence(content: bytes, filename: str) -> list[dict]:
@@ -107,8 +126,11 @@ def insert_incident(title: str, source_kind: str, records: list[dict], incident_
     created_at = datetime.now(timezone.utc).isoformat()
     with connect() as conn:
         conn.execute("INSERT INTO incidents (id, title, source_kind, status, severity, created_at, event_count) VALUES (?,?,?,?,?,?,?)", (incident_id, title[:200], source_kind, "detected" if severe_count else "imported", severity, created_at, len(records)))
+        aliases: dict[str, str] = {}
         for item in records:
+            alias = aliases.setdefault(item["source_file"], f"file-{len(aliases) + 1}")
             key = f"{incident_id}|{item['source_file']}|{item['source_line']}|{item['message']}"
             evidence_id = "ev_" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:20]
-            conn.execute("INSERT INTO evidence (id, incident_id, timestamp, service, level, message, source_file, source_line) VALUES (?,?,?,?,?,?,?,?)", (evidence_id, incident_id, item["timestamp"], item["service"], item["level"], item["message"], item["source_file"], item["source_line"]))
+            content_hash = hashlib.sha256(f"{item['service']}|{item['level']}|{item['message']}".encode("utf-8")).hexdigest()
+            conn.execute("INSERT INTO evidence (id, incident_id, timestamp, ts_utc, service, level, message, kind, attributes, source_alias, content_hash, source_file, source_line) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", (evidence_id, incident_id, item["timestamp"], item["ts_utc"], item["service"], item["level"], item["message"], item["kind"], item["attributes"], alias, content_hash, item["source_file"], item["source_line"]))
     return {"id": incident_id, "title": title[:200], "status": "detected" if severe_count else "imported", "severity": severity, "event_count": len(records), "source_kind": source_kind, "created_at": created_at}

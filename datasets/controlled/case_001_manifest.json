@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "case_id": "case_001",
+  "incident_id": "sample_checkout",
+  "title": "Checkout timeout",
+  "kind": "controlled-synthetic",
+  "display_label": "Controlled synthetic example — NOT AWS or production logs",
+  "evidence_file": "case_001.jsonl",
+  "expected_outcome": "root_cause",
+  "ground_truth": {
+    "root_cause": {
+      "text": "payment-api connection-pool exhaustion",
+      "component": "payment-api",
+      "aliases": ["payment api", "payment-service", "payment service"],
+      "mechanism_groups": [["connection pool", "pool exhaustion", "connections occupied", "connections exhausted", "connection exhaustion"]]
+    },
+    "evidence": {
+      "supporting": [{"alias": "file-1", "line": 2}, {"alias": "file-1", "line": 3}],
+      "contradicting": [{"alias": "file-1", "line": 6}],
+      "context": [{"alias": "file-1", "line": 1}, {"alias": "file-1", "line": 4}, {"alias": "file-1", "line": 5}]
+    }
+  },
+  "notes": "Evaluator-only. Line 1 (deploy) is classified as context: nothing links it to pool exhaustion. Line 6 (healthy database) contradicts a database-down hypothesis. Controlled synthetic data, not independently validated production ground truth."
+}

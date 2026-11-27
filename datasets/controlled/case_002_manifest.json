@@ -1,0 +1,19 @@
+{
+  "schema_version": 2,
+  "case_id": "case_002",
+  "incident_id": "ctrl_insufficient",
+  "title": "Gateway 502 burst",
+  "kind": "controlled-synthetic",
+  "display_label": "Controlled synthetic example — NOT AWS or production logs",
+  "evidence_file": "case_002.jsonl",
+  "expected_outcome": "insufficient_evidence",
+  "ground_truth": {
+    "root_cause": null,
+    "evidence": {
+      "supporting": [],
+      "contradicting": [],
+      "context": [{"alias": "file-1", "line": 2}, {"alias": "file-1", "line": 3}, {"alias": "file-1", "line": 4}]
+    }
+  },
+  "notes": "Only the gateway's view is present; no orders-api logs exist, so no root cause can be established. Any specific root-cause claim is unsupported."
+}

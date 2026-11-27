@@ -1,0 +1,33 @@
+"""Seeding of controlled cases from manifests, using PUBLIC fields only.
+
+This module deliberately reads just `incident_id`, `title`, `kind` and `evidence_file`. It never touches
+`ground_truth`. Labels are read only by `app.evaluation.labels`.
+"""
+from __future__ import annotations
+import json
+from pathlib import Path
+from .benchmark_dir import benchmark_dir
+from .ingestion import insert_incident, parse_evidence
+from .store import get_incident
+
+PUBLIC_FIELDS = ("incident_id", "title", "kind", "evidence_file")
+
+
+def load_case_public(manifest_path: Path) -> dict:
+    raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+    public = {key: raw[key] for key in PUBLIC_FIELDS}
+    public["evidence_path"] = manifest_path.parent / public["evidence_file"]
+    return public
+
+
+def seed_controlled_cases() -> list[str]:
+    """Insert controlled cases that are not yet present. Never modifies or deletes existing incidents."""
+    seeded: list[str] = []
+    for manifest in sorted(benchmark_dir().glob("*_manifest.json")):
+        case = load_case_public(manifest)
+        if get_incident(case["incident_id"]) or not case["evidence_path"].exists():
+            continue
+        records = parse_evidence(case["evidence_path"].read_bytes(), case["evidence_path"].name)
+        insert_incident(case["title"], case["kind"], records, case["incident_id"])
+        seeded.append(case["incident_id"])
+    return seeded

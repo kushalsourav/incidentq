@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "weights": {
+    "root_cause_accuracy": 3,
+    "citation_integrity": 2,
+    "evidence_support": 2,
+    "unsupported_claim_rate": 2,
+    "loop_detection": 1,
+    "tool_use_correctness": 1,
+    "insufficient_evidence_handling": 3
+  },
+  "critical_failures": ["WRONG_ROOT_CAUSE", "UNSUPPORTED_DIAGNOSIS", "INSUFFICIENT_EVIDENCE"],
+  "score_cap_on_critical": 40,
+  "evidence_support_min_recall": 0.5
+}

@@ -42,6 +42,7 @@ def test_api_roundtrip(tmp_path: Path, monkeypatch):
         health = client.get("/health")
         assert health.status_code == 200
         assert health.json()["ai_investigator_available"] is False
+        assert "INCIDENTIQ_MODEL" in health.json()["ai_investigator_reason"]
         result = client.post("/api/incidents/upload", data={"title": "Imported"}, files={"file": ("source.jsonl", b'{"service":"orders","level":"ERROR","message":"503"}\n', "application/x-ndjson")})
         assert result.status_code == 201, result.text
         incident_id = result.json()["id"]

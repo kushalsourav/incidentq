@@ -1,0 +1,6 @@
+{"timestamp":"2026-11-15T02:00:00Z","service":"backup-agent","level":"INFO","message":"Nightly backup started"}
+{"timestamp":"2026-11-15T02:03:11Z","service":"reports-api","level":"WARN","message":"Single request took 2400ms (threshold 1000ms) while backup running"}
+{"timestamp":"2026-11-15T02:03:12Z","service":"monitoring","level":"WARN","message":"Alert fired: reports-api latency high"}
+{"timestamp":"2026-11-15T02:04:00Z","service":"reports-api","level":"INFO","message":"p95 latency 210ms, error rate 0.0%"}
+{"timestamp":"2026-11-15T02:05:00Z","service":"monitoring","level":"INFO","message":"Alert resolved: reports-api latency high"}
+{"timestamp":"2026-11-15T02:20:00Z","service":"backup-agent","level":"INFO","message":"Nightly backup completed successfully"}
