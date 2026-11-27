@@ -12,3 +12,4 @@ dist/
 *.sqlite
 .DS_Store
 coverage/
+*.tsbuildinfo

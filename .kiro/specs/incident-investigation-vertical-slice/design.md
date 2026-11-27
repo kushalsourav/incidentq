@@ -214,3 +214,16 @@ Integration (TestClient, scripted provider from `tests/fakes.py`)
 Frontend (Vitest) as in section 8, plus `npm run build` as a gate.
 
 Real-model smoke (manual, not CI): one run per controlled case with a real key, results saved and recorded in `KIRO_BUILD_LOG.md` only as observed.
+
+## 11. Implementation notes and deviations from this design (recorded after implementation)
+- **One step row per tool call.** A tool call and its result are stored in one `tool_call` step (arguments, result, returned ids, error). The `tool_result` kind exists in the schema but is unused. Model turns are `model_turn` rows, failures `error` rows.
+- **Cancellation of a running run** uses an in-process flag checked between steps, which is valid for the single-process local deployment. Queued runs are cancelled immediately in the database.
+- **`service_summary` ids do not count as retrieved.** The tool lists severe evidence ids, but they only count as citable after `get_evidence` or `search_evidence` returned the row.
+- **Uncited diagnosis**: a `diagnosed` answer with no valid root-cause citation ends `failed` with reason `uncited_diagnosis`. The answer and citations are kept for inspection and still evaluated (as `UNSUPPORTED_DIAGNOSIS`).
+- **Label access split.** `app/cases.py` seeds controlled incidents by reading only the public manifest fields (`incident_id`, `title`, `kind`, `evidence_file`). `app/evaluation/labels.py` is the only module that reads `ground_truth`. A test asserts the investigator package imports neither module.
+- **Source aliases** are `file-N`, assigned per incident by file order, for every incident, not only benchmark cases.
+- **Evaluator integrity check.** The evaluator recomputes the run content hash and refuses a run whose stored answer or steps no longer match (`run_integrity`).
+- **`INSUFFICIENT_EVIDENCE` is a capped critical failure** (see `docs/EVALUATION.md`). Rev 2 only capped `WRONG_ROOT_CAUSE` and `UNSUPPORTED_DIAGNOSIS`.
+- **Runs with no answer are not scored** (overall `null`), even if their tool calls were clean, so a run that failed early cannot look good on process metrics.
+- **Provider injection for tests** uses a FastAPI dependency (`provider_source`) instead of a module-level override. The scripted provider is only in `backend/tests/`. The real adapter is additionally exercised over HTTP against a local protocol stub in `test_http_adapter_integration.py`.
+- **Not done:** real-model run (no credentials available); evidence-ID stability for databases created before the `case_001.jsonl` rename (evidence ids hash the file name, so ids of a pre-rename `sample_checkout` row would differ from newly seeded ones; no such database existed in this workspace).

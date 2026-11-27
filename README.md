@@ -4,19 +4,25 @@
 
 A Kiroween 2026 Frankenstein-category project combining infrastructure incident investigation, evidence-grounded AI, independent evaluation and a Kiro improvement loop.
 
-## Current status (starter, NOT finished application)
+## Current status: M1 vertical slice implemented, real-model run pending
 
-This is a **ChatGPT-authored initial scaffold**. Kiro has **not** yet executed or implemented the supplied spec. Do not claim Kiro built the scaffold or that the full product works. This starter implements:
+The original scaffold (ingestion, SQLite store, basic UI) and the first draft of the spec were authored by ChatGPT. The M1 slice below was implemented in Kiro from spec `.kiro/specs/incident-investigation-vertical-slice/`. The exact work, commands and results are in [`docs/KIRO_BUILD_LOG.md`](docs/KIRO_BUILD_LOG.md).
 
-- FastAPI with an SQLite-backed incident/evidence database.
-- A controlled, clearly labeled sample incident loaded on first start.
-- JSONL, JSON, and text log upload, with a 2 MiB upload limit, basic secret masking, permanent event IDs, and provenance fields.
-- Incident/evidence read endpoints and a basic React UI for viewing incidents, searching evidence and uploading logs.
-- Automated backend tests.
+Implemented:
+- Evidence ingestion with provenance, UTC-normalized timestamps, redaction and versioned SQLite migrations. Four labeled **controlled synthetic** cases, plus user uploads (always unlabeled).
+- Evidence-grounded investigator: configurable OpenAI-compatible model adapter, four read-only bounded tools, a typed answer, citation validation (a cited id must exist in the incident and must have been returned by a tool in the same run), run limits, cancellation, restart recovery.
+- Durable, append-only run, step, citation and evaluation records.
+- Independent deterministic evaluator (no model calls): labeled vs unlabeled behavior, citation integrity, unsupported claims, loop detection, tool use, insufficient-evidence handling, a transparent score with a critical-failure cap. See [`docs/EVALUATION.md`](docs/EVALUATION.md).
+- React screens: Incident Explorer, AI Investigation Studio (polling, report, tool trace, clickable citations), Evaluation Lab (scorecard and history).
+- Backend pytest and frontend Vitest suites.
 
-**Not implemented yet:** AI investigation, verification scoring, improvement loop, production-ready auth, CloudWatch, OpenSearch, OpenTelemetry, live monitoring, custom Kiro MCP server, Crew and deployment. The project is not ready for public deployment. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
+**Not verified yet:** no investigation has been run against a real model, because no credentials were available when this was built. The adapter is tested against a local HTTP protocol stub and a scripted test provider only. Until someone runs one, the app contains no real investigation results and no real scores.
 
-## Quick start (local development)
+**Not implemented:** incident detection and correlation, evidence graph, improvement loop and run comparison, benchmark batch runner, CloudWatch, OpenSearch, OpenTelemetry, metric and trace ingestion, authentication, MCP server, custom agents, Crew, deployment. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
+
+Local development only. The API is unauthenticated and must not be exposed publicly.
+
+## Quick start (local)
 
 Requirements: Python 3.12+, Node.js 20.19+ or 22.12+, Kiro IDE.
 
@@ -28,10 +34,17 @@ python -m venv .venv
 # Windows PowerShell: .venv\Scripts\Activate.ps1
 # macOS/Linux: source .venv/bin/activate
 python -m pip install -r requirements.txt
+
+# Optional: enable the AI investigator. Backend environment only; see backend/.env.example.
+export INCIDENTIQ_MODEL_PROVIDER=openai_compatible
+export INCIDENTIQ_MODEL_ID=<model name>
+export INCIDENTIQ_MODEL_API_KEY=<key>
+export INCIDENTIQ_MODEL_BASE_URL=https://api.openai.com/v1   # or another OpenAI-compatible endpoint
+
 uvicorn app.main:app --reload --port 8000
 ```
 
-Open http://localhost:8000/docs. A controlled demo scenario will be seeded on first start.
+Open http://localhost:8000/docs. Four controlled cases are seeded on first start; existing incidents are never modified. Without the model variables the app still works for browsing, and starting an investigation returns `503` naming the missing variables.
 
 ### Frontend (separate terminal)
 
@@ -41,37 +54,39 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. The frontend uses `http://localhost:8000` by default. To change it, copy `.env.example` to `.env` and edit `VITE_API_URL`.
+Open http://localhost:5173. The frontend uses `http://localhost:8000` by default; copy `.env.example` to `.env` and edit `VITE_API_URL` to change it.
 
 ### Tests
 
 ```bash
-cd backend
-python -m pytest -q
+cd backend && python -m pytest -q
+cd frontend && npm test && npm run build
 ```
 
 ## API quick reference
 
-- `GET /health` — health check.
-- `GET /api/incidents` — list incidents.
-- `GET /api/incidents/{incident_id}` — incident details.
-- `GET /api/incidents/{incident_id}/evidence?query=...` — evidence rows.
-- `POST /api/incidents/upload` — multipart upload (`file` plus optional `title`) for log evidence.
+- `GET /health`: status, `ai_investigator_available`, reason, evaluator version.
+- `GET /api/incidents`, `GET /api/incidents/{id}`, `GET /api/incidents/{id}/evidence?query=...`, `POST /api/incidents/upload`.
+- `GET /api/evidence/{evidence_id}`: one evidence row (used by citation links).
+- `POST /api/incidents/{id}/investigations`: start a run (`202`; `404`; `409` if one is active; `503` if no model is configured).
+- `GET /api/incidents/{id}/investigations`, `GET /api/investigations/{run_id}`, `GET /api/investigations/{run_id}/steps`, `POST /api/investigations/{run_id}/cancel`.
+- `POST /api/investigations/{run_id}/evaluations`, `GET /api/investigations/{run_id}/evaluations`, `GET /api/evaluations/{id}`.
 
-Do not expose this unauthenticated development API publicly. It is a local scaffold only.
+### Running an investigation (once a model is configured)
 
-## First real Kiro task
+```bash
+curl -X POST http://localhost:8000/api/incidents/sample_checkout/investigations   # returns the run id
+curl http://localhost:8000/api/investigations/<run_id>                            # status, answer, citations
+curl http://localhost:8000/api/investigations/<run_id>/steps                      # tool trace
+curl -X POST http://localhost:8000/api/investigations/<run_id>/evaluations        # independent evaluation
+```
 
-1. Open this folder in Kiro IDE.
-2. Read `docs/product-vision.md` and `.kiro/specs/incident-investigation-vertical-slice/`.
-3. In Kiro Spec mode, ask Kiro to **review and improve** the supplied requirements/design/tasks. Ensure that Kiro performs meaningful work and record that work accurately.
-4. Have Kiro implement the investigator and independent evaluator under the tasks, with tests. See `docs/FIRST_KIRO_PROMPT.md` for a copyable prompt.
-5. Commit `.kiro/` with Git. Never add it to `.gitignore`.
+The same flow is available in the AI Investigation and Evaluation Lab screens.
 
-## Integrity & provenance
+## Integrity and provenance
 
-The built-in incident is **synthetic/controlled**, not AWS production data. Its ground truth is in `datasets/controlled/checkout_manifest.json`. Real benchmark cases will be added later with attribution and permissions. No evaluation scores are precomputed or fabricated.
+The built-in incidents are **synthetic and controlled**, not AWS or production data. Their labels live in `datasets/controlled/*_manifest.json` and are read only by the evaluator. The investigator sees neutral source aliases (`file-1:3`), never file names, titles that state the answer, or labels. Real benchmark cases come later with attribution and permissions. No evaluation score is precomputed or hardcoded.
 
 ## Hackathon checklist
 
-Submit before December 4, 2026 at 2:00 PM Pacific. Submission needs a public GitHub repository including source and visible open-source license, the root `.kiro/` folder, functional application/test URL, public YouTube demo under 3 minutes, and a truthful Kiro-usage writeup. An MIT LICENSE file is included with generic contributor attribution; review it before publication.
+Submit before December 4, 2026 at 2:00 PM Pacific. Submission needs a public GitHub repository including source and a visible open-source license, the root `.kiro/` folder, a functional application or test URL, a public YouTube demo under 3 minutes, and a truthful Kiro-usage writeup. An MIT LICENSE file is included with generic contributor attribution; review it before publication.
