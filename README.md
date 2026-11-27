@@ -35,7 +35,9 @@ python -m venv .venv
 # macOS/Linux: source .venv/bin/activate
 python -m pip install -r requirements.txt
 
-# Optional: enable the AI investigator. Backend environment only; see backend/.env.example.
+# Optional: enable the AI investigator. Either export the variables below, or copy backend/.env.example to
+# backend/.env (git-ignored; run chmod 600 on it). The backend loads backend/.env at start-up and real
+# environment variables take precedence. Only INCIDENTIQ_* names are read. The browser never sees them.
 export INCIDENTIQ_MODEL_PROVIDER=openai_compatible
 export INCIDENTIQ_MODEL_ID=<model name>
 export INCIDENTIQ_MODEL_API_KEY=<key>

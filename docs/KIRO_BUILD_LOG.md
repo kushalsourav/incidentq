@@ -102,3 +102,25 @@ All routes returned 200 (`/` redirected 307 to `/incidents`, unknown paths 404);
 
 ### What the E2E suite does and does not prove
 The model provider in E2E is a **protocol stub** (`frontend/e2e/stub-model.mjs`, model id `protocol-stub`, fixed tool call and fixed answer). The runs and the 100.0 score it produces verify UI workflow, persistence and wiring only. They are not investigation results and say nothing about model quality.
+
+---
+
+## 2026-11-27: Phase 2, M1 real-model verification (environment hardening done; **real-model runs pending**)
+- **Credentials:** none available. `INCIDENTIQ_MODEL_*`, common provider key variables and `backend/.env` were checked (names only; no files outside the repository were searched). **No fresh AI investigation was run on any of the four controlled cases, so no real run was evaluated, inspected or persisted.** Tasks 8.2 and 8.3 stay open and the README says so.
+- **Variable names:** a repository-wide search found no `INCIDENTQ_` spelling in code, docs or examples. The typo existed only in an earlier chat message of mine. The prefix `INCIDENTIQ_` is the one the implementation supports. `test_env_var_prefix_is_standardized_everywhere` now fails on any other `INCIDENT?_` spelling (mutation-checked with a temporary file containing `INCIDENTQ_MODEL_ID`). `test_example_files_only_document_variables_the_code_reads` checks both `.env.example` files against the code.
+- **Environment loading (new):** `app/envfile.py` loads `backend/.env` at start-up (only `INCIDENTIQ_*`, real environment wins, values never logged, warning about permissive file modes). `.env.example` rewritten to match. `OpenAICompatibleProvider.__repr__` excludes the key.
+- **Secrecy checks (automated):** key absent from `/health`, API responses, stored rows, logs and `repr`; the env-file warning contains names only.
+
+### Verification with the protocol stub (not a model)
+`backend/tests/test_real_process_recovery.py` starts a real `uvicorn` subprocess and a local stub that can hold a request open. Run A completes and is evaluated. Run B is left mid-model-call and the server is SIGKILLed. After restart: run B is `failed` / `interrupted_by_restart` with its earlier steps intact; run A and its evaluation are unchanged; re-evaluating A gives identical metrics, failures and score (plus a new history row); B can be evaluated (no answer, no score); a new run is allowed; cancelling a running run ends `cancelled`, with 409 on a second cancel. The Playwright suite gained a UI cancellation test (9 E2E tests now).
+These runs and their scores come from canned stub replies. They verify persistence, recovery and wiring only, not model behavior.
+
+### Results
+| Check | Result |
+|---|---|
+| `python -m pytest -q` (backend) | **114 passed** (105 + 8 env tests + 1 real-process recovery test) |
+| `npm test` / `npm run typecheck` (frontend) | 58 passed / clean |
+| `npm run e2e` | **9 passed** |
+
+### Still pending (needs a model key)
+Fresh investigations on `sample_checkout`, `ctrl_insufficient`, `ctrl_misleading`, `ctrl_healthy`; inspection of their citations and traces; evaluation; restart and re-evaluation of those saved rows; observing insufficient-evidence behavior and error states with a real provider.

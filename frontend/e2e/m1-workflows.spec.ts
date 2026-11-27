@@ -97,6 +97,24 @@ test('an investigation of an uploaded incident fails truthfully and evaluates as
   await expect(page.getByText(/Ground truth/)).toHaveCount(0)
 })
 
+test('cancels a running investigation from the UI', async () => {
+  await page.goto('/incidents')
+  await page.getByLabel('Incident title').fill('SLOW cancel target')
+  await page.locator('#upload-file').setInputFiles({ name: 'slow.jsonl', mimeType: 'application/x-ndjson', buffer: Buffer.from('{"service":"a","level":"ERROR","message":"slow case line"}\n') })
+  await page.getByRole('button', { name: 'Import evidence' }).click()
+  await expect(page).toHaveURL(/\/incidents\/inc_[0-9a-f]+$/)
+  const id = page.url().split('/').pop()!
+  await page.goto(`/investigate/${id}`)
+  await page.getByRole('button', { name: /Run investigation/ }).click()
+  await expect(page.getByRole('button', { name: /Cancel/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Run investigation/ })).toBeDisabled()  // one active run per incident
+  await page.getByRole('button', { name: /Cancel/ }).click()
+  await expect(page.getByText('Cancelled').first()).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText(/cancelled by user/)).toBeVisible()
+  await expect(page.getByText(/This run produced no diagnosis/)).toBeVisible()
+  await expect(page.getByRole('button', { name: /Run investigation/ })).toBeEnabled()
+})
+
 test('unknown run and bad routes show error or not-found UI instead of crashing', async () => {
   await page.goto('/investigate/sample_checkout/run_missing')
   await expect(page.getByRole('alert').filter({ hasText: 'Investigation not found' })).toBeVisible()

@@ -13,6 +13,7 @@ UNLABELED_FIXTURE = b'{"timestamp":"2026-11-20T10:00:00Z","service":"orders","le
 
 @pytest.fixture(autouse=True)
 def isolated_env(tmp_path, monkeypatch):
+    monkeypatch.setenv("INCIDENTIQ_ENV_FILE", str(tmp_path / "no-such.env"))  # never read a developer's real backend/.env in tests
     monkeypatch.setenv("INCIDENTIQ_DB_PATH", str(tmp_path / "test.sqlite"))
     for name in ("INCIDENTIQ_MODEL_PROVIDER", "INCIDENTIQ_MODEL_ID", "INCIDENTIQ_MODEL_API_KEY", "INCIDENTIQ_MODEL_BASE_URL", "INCIDENTIQ_BENCHMARK_DIR"):
         monkeypatch.delenv(name, raising=False)

@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
+from .envfile import load_env_file
 from .api_investigations import health_payload, provider_source, router as investigations_router
 from .cases import seed_controlled_cases
 from .ingestion import InvalidEvidence, insert_incident, parse_evidence, MAX_BYTES
@@ -16,6 +17,7 @@ from .store import get_incident, initialize, list_evidence, list_incidents
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    load_env_file()  # optional backend/.env; real environment variables win
     initialize()
     recover_interrupted()
     seed_controlled_cases()

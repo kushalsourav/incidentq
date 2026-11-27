@@ -17,6 +17,8 @@ http.createServer(async (req, res) => {
   for await (const c of req) chunks.push(c)
   let body = {}
   try { body = JSON.parse(Buffer.concat(chunks).toString() || '{}') } catch { /* ignore */ }
+  const userText = (body.messages ?? []).filter(m => m.role === 'user').map(m => m.content).join(' ')
+  if (userText.includes('SLOW')) await new Promise(r => setTimeout(r, 4000))  // lets the E2E test cancel a running investigation
   const hasToolResult = (body.messages ?? []).some(m => m.role === 'tool')
   let message
   if (!hasToolResult) {

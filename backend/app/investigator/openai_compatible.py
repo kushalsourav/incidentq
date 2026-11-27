@@ -13,6 +13,9 @@ class OpenAICompatibleProvider:
         self._api_key = api_key
         self._base_url = base_url.rstrip("/")
 
+    def __repr__(self) -> str:
+        return f"OpenAICompatibleProvider(model_id={self.model_id!r}, base_url={self._base_url!r})"  # never includes the key
+
     def complete(self, messages, tools, *, temperature, max_tokens, timeout):
         body = {
             "model": self.model_id, "messages": messages, "temperature": temperature, "max_tokens": max_tokens,
