@@ -7,7 +7,7 @@ export const API = ''
 export type Provenance = { dataset?: string; authentic?: boolean; upstream?: string; commit?: string; path?: string; license?: string; terms?: string; citation?: string | string[]; labels?: string; labels_excluded?: string; untimed_records?: number; location?: string; split?: string; live_source_id?: string }
 export type Incident = { id: string; title: string; source_kind: string; status: string; severity: string; event_count: number; created_at: string; provenance?: Provenance }
 export type Evidence = { id: string; timestamp: string | null; ts_utc?: string | null; service: string; level: string; message: string; source_file: string; source_line: number; source_alias?: string }
-export type Health = { status: string; phase: string; ai_investigator_available: boolean; ai_investigator_reason: string | null; evaluator_version: string }
+export type Health = { status: string; phase: string; ai_investigator_available: boolean; ai_investigator_reason: string | null; evaluator_version: string; read_only?: boolean }
 
 export type Hypothesis = { statement: string; stance: 'supported' | 'rejected' | 'unresolved'; evidence_ids: string[] }
 export type Claim = { text: string; evidence_ids: string[] }

@@ -4,7 +4,7 @@
 
 A Kiroween 2026 Frankenstein-category project combining infrastructure incident investigation, evidence-grounded AI, independent evaluation and a Kiro improvement loop.
 
-## Current status: M1 to M4 implemented, real-model runs pending
+## Current status: M1 to M5 implemented; real-model runs and live-service verification pending
 
 The original scaffold (ingestion, SQLite store, basic UI) and the first draft of the M1 spec were authored by ChatGPT. Everything below was implemented in Kiro from specs in `.kiro/specs/` (`incident-investigation-vertical-slice`, `incident-detection-and-correlation`). The exact work, commands and results are in [`docs/KIRO_BUILD_LOG.md`](docs/KIRO_BUILD_LOG.md).
 
@@ -14,6 +14,19 @@ M2 (detection and incident management):
 - Cross-service correlation by time proximity or shared trace/request id, with the earliest observed signal and preceding changes marked. Correlation is explicitly labeled as not establishing causation.
 - Incident lifecycle (imported, detected, investigating, diagnosed, reviewed, resolved, plus reopen), severity, affected services, notes, duplicate merge, and an append-only history. The actor is "local-user" until authentication exists.
 - Time-series API and a chart drawn from stored evidence, with clickable anomaly windows.
+
+M5 (real observability data and integrations, spec `observability-data-and-integrations`):
+- **Public datasets with provenance.**
+  - Amazon PetShop RCA (CC-BY-4.0): metrics plus the dataset's original root-cause labels. The labels are evaluator-only, and the dataset's train and test splits become dev and held-out benchmark suites.
+  - Loghub samples (Apache, BGL, HDFS, Linux, OpenSSH): no incident labels, so evaluations stay unverified. BGL's alert-label column is removed from the evidence.
+  - Pinned fetch scripts: `scripts/datasets/fetch_petshop.py`, `scripts/datasets/fetch_loghub.py`. Only a 3-issue PetShop subset is committed, as test fixtures.
+- **Uploads:** CSV, and OTLP/JSON traces and metrics (span parent links become observed dependencies in the graph).
+- **Read-only connectors:**
+  - AWS CloudWatch Logs (`FilterLogEvents`, default AWS credential chain).
+  - OpenSearch (`_search` with `search_after`). The host must be allowlisted, and the password is read from an `INCIDENTIQ_OPENSEARCH_*` environment variable.
+  - Both are tested against documented API shapes only. **Live verification is pending: no AWS account or cluster was available.**
+- **Monitoring:** sources, bounded syncs with deduplication, freshness (never shown healthy without a successful sync), append-only sync history, persistent notifications, and optional bounded automatic investigation. The scheduler is off by default.
+- **Public-demo mode** (`INCIDENTIQ_PUBLIC_DEMO=on`): read-only at both the backend and the proxy. Docker files are prepared. See [`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md), [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) and [`docs/DEMO_PLAN.md`](docs/DEMO_PLAN.md). **Nothing is deployed.**
 
 M4 (Kiro integration and improvement loop, spec `kiro-improvement-loop`):
 - Investigator versions are files in `backend/agent_config/` (`investigator.vN.json` plus `.system.md`). The active version is persisted, used for new runs, and changed only through a guarded activation that needs two completed benchmarks and no regressions (or a stated reason / forced override, both recorded). Rollback is one click and is recorded.
@@ -45,7 +58,7 @@ Implemented:
 
 **Not verified yet:** no investigation has been run against a real model, because no credentials were available when this was built. The adapter is tested against a local HTTP protocol stub and a scripted test provider only. Until someone runs one, the app contains no real investigation results and no real scores.
 
-**Not implemented:** real public benchmark datasets, CloudWatch, OpenSearch, OpenTelemetry file import (span fields in uploaded JSON are read), alert-payload import, live monitoring and notifications, authentication and roles, Crew, deployment. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
+**Not implemented:** authentication and roles (required before any writable public deployment), alert-payload import, CloudWatch Metrics and X-Ray, OTLP protobuf and gRPC endpoints, Crew, hosted deployment. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 Local development only. The API is unauthenticated and must not be exposed publicly.
 
@@ -112,7 +125,10 @@ The E2E stub is not a model: its runs show model id `protocol-stub` and only ver
 - `GET /api/incidents/{id}/graph?run_id=&detection_run_id=&service=&min_level=&since=&until=&max_nodes=`, `GET /api/incidents/{id}/timeline?limit=`.
 - `GET /api/agent-versions`, `POST /api/agent-versions/{v}/activate`, `POST /api/agent-versions/rollback`.
 - `POST /api/evaluations/{id}/proposals`, `GET /api/proposals[/{id}[/kiro-task]]`, `POST /api/proposals/{id}/status`.
-- `POST|GET /api/benchmarks`, `GET /api/benchmarks/{id}`, `GET /api/benchmarks/compare?baseline=&candidate=`, `GET /api/regressions`.
+- `POST|GET /api/benchmarks` (`suite`: controlled or petshop; `split`: dev or heldout), `GET /api/benchmarks/{id}`, `GET /api/benchmarks/compare?baseline=&candidate=`, `GET /api/regressions`.
+- `GET /api/datasets`, `POST /api/datasets/petshop/import`, `POST /api/datasets/loghub/import`.
+- `GET|POST /api/sources`, `GET /api/sources/{id}`, `POST /api/sources/{id}/sync|enabled`, `GET /api/sources/{id}/syncs`.
+- `GET /api/notifications`, `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all`.
 
 ### Running an investigation (once a model is configured)
 
@@ -124,6 +140,16 @@ curl -X POST http://localhost:8000/api/investigations/<run_id>/evaluations      
 ```
 
 The same flow is available in the AI Investigation and Evaluation Lab screens.
+
+## Public datasets (optional)
+
+```bash
+python3 scripts/datasets/fetch_petshop.py        # 68 issues + graphs at a pinned commit: 140 files, 2.3 MB (--include-normal adds ~16 MB)
+python3 scripts/datasets/fetch_loghub.py         # 5 Loghub 2k samples
+# then import from the Data Sources screen, or:
+curl -X POST localhost:8000/api/datasets/petshop/import -H 'content-type: application/json' -d '{}'
+```
+Licenses and citations: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 ## Integrity and provenance
 

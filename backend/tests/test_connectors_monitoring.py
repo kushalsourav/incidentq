@@ -94,11 +94,11 @@ def test_cloudwatch_connector_only_calls_read_api():
 @pytest.fixture
 def os_allowed(monkeypatch):
     monkeypatch.setenv("INCIDENTIQ_OPENSEARCH_ALLOWED_HOSTS", "search.internal,localhost")
-    monkeypatch.setenv("INCIDENTIQ_OS_PASSWORD", "s3cret-pw")
+    monkeypatch.setenv("INCIDENTIQ_OPENSEARCH_PASSWORD", "s3cret-pw")
 
 
 OS_CFG = {"url": "https://search.internal:9200", "index": "logs-*", "time_field": "@timestamp", "tiebreaker_field": "event.id", "service_field": "service.name",
-          "level_field": "log.level", "username": "reader", "password_env": "INCIDENTIQ_OS_PASSWORD"}
+          "level_field": "log.level", "username": "reader", "password_env": "INCIDENTIQ_OPENSEARCH_PASSWORD"}
 
 
 def hit(i, ts, msg, level="ERROR", svc="checkout"):
@@ -149,7 +149,7 @@ def test_opensearch_malformed_and_unreachable(os_allowed):
 
 
 def test_opensearch_missing_password_is_reported(os_allowed, monkeypatch):
-    monkeypatch.delenv("INCIDENTIQ_OS_PASSWORD")
+    monkeypatch.delenv("INCIDENTIQ_OPENSEARCH_PASSWORD")
     with pytest.raises(SourceError) as exc:
         OpenSearchConnector(OS_CFG, httpx.MockTransport(lambda r: httpx.Response(200, json={"hits": {"hits": []}}))).fetch(0, 1, 10)
     assert exc.value.code == "no_credentials"

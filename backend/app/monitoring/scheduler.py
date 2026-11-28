@@ -9,7 +9,8 @@ TICK_SECONDS = 15
 
 
 def enabled() -> bool:
-    return os.environ.get("INCIDENTIQ_SCHEDULER", "off").lower() == "on"
+    from ..readonly import enabled as read_only
+    return os.environ.get("INCIDENTIQ_SCHEDULER", "off").lower() == "on" and not read_only()  # never syncs on a read-only instance
 
 
 async def run_forever(provider_source_factory, tick: float = TICK_SECONDS) -> None:

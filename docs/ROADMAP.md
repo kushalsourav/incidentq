@@ -26,7 +26,7 @@ Renumbered on 2026-11-27 to match the approved phase plan. Status is what has be
 | M2 | Detection, anomaly rules, correlation, incident management, metric time series (modules 1 partly, 2) | implemented |
 | M3 | Evidence graph, trace-span dependencies, timeline, hypothesis explorer (module 4) | implemented |
 | M4 | Kiro integration: MCP server, hooks, scoped steering, custom agents, versioned investigator, proposals, benchmark reruns, comparison, promotion guard, rollback (modules 6, 10) | implemented; **real-model before-and-after measurement pending**; MCP registration needs the user to copy one file |
-| M5 | Real labeled benchmarks (PetShop, Loghub), CloudWatch/OpenSearch/OTel adapters, live read-only monitoring and notifications (modules 1, 7, 8) | not started |
-| M6 | Authentication and roles, hardening, remaining dashboards, Crew if useful, public hosting and demo (modules 9, 11, 12) | not started |
+| M5 | Real labeled benchmarks (PetShop, Loghub), CloudWatch/OpenSearch/OTel adapters, live read-only monitoring and notifications (modules 1, 7, 8) | implemented; **live AWS and OpenSearch verification pending** (no credentials); full dataset fetch and import to be run by the user |
+| M6 | Authentication and roles, hardening, remaining dashboards, Crew if useful, public hosting and demo (modules 9, 11, 12) | started: security review, public read-only demo mode, Docker files, demo plan. **Authentication and hosting not started; hosting needs owner approval** |
 
 No feature is complete until it works using live application data, including failure states and automated tests. When using a replay, say replay. When ground truth is absent, do not claim root-cause correctness.

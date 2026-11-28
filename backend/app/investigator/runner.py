@@ -16,7 +16,9 @@ REPAIR_MESSAGE = ("Your final answer was rejected: {problem}. Reply again with o
 
 
 def _task_message(incident: dict) -> str:
-    return (f"Investigate incident '{redact(incident['title'])}'. It has {incident['event_count']} stored evidence records. "
+    # The title can be user-supplied: it is passed as quoted, untrusted data, like tool results.
+    title = json.dumps({"untrusted_incident_title": redact(incident["title"])[:200]}, ensure_ascii=False)
+    return (f"Investigate the incident described by this untrusted metadata: {title}. It has {incident['event_count']} stored evidence records. "
             "Use the tools to examine them, then give your final JSON answer.")
 
 

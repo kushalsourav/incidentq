@@ -128,6 +128,7 @@ def test_restart_crash_recovery_cancel_and_reevaluation(tmp_path):
         a = httpx.post(api("/api/incidents/sample_checkout/investigations")).json()["id"]
         run_a = wait_for(lambda: (r := httpx.get(api(f"/api/investigations/{a}")).json())["status"] == "succeeded" and r, msg="run A")
         ev1 = httpx.post(api(f"/api/investigations/{a}/evaluations")).json()
+        ev1_full = httpx.get(api(f"/api/evaluations/{ev1['id']}")).json()  # the full (ground-truth) view, compared after restart
 
         # Run B: the model call hangs, then the server process is killed (SIGKILL) mid-run.
         stub.queue += [tool_reply, "HOLD"]
@@ -152,7 +153,7 @@ def test_restart_crash_recovery_cancel_and_reevaluation(tmp_path):
 
         # Saved run A and its evaluation survived the crash and restart unchanged.
         assert httpx.get(api(f"/api/investigations/{a}")).json()["content_hash"] == run_a["content_hash"]
-        assert httpx.get(api(f"/api/evaluations/{ev1['id']}")).json()["metrics"] == ev1["metrics"]
+        assert httpx.get(api(f"/api/evaluations/{ev1['id']}")).json()["metrics"] == ev1_full["metrics"]
 
         # Re-evaluating after the restart reproduces identical metrics and adds a history row.
         ev2 = httpx.post(api(f"/api/investigations/{a}/evaluations")).json()

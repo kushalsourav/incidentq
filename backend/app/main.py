@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from .envfile import load_env_file
@@ -15,6 +15,8 @@ from .api_investigations import health_payload, provider_source, router as inves
 from .cases import auto_detect, seed_controlled_cases
 from .ingestion import InvalidEvidence, insert_incident, parse_evidence, MAX_BYTES
 from .improvement.benchmark import recover_interrupted as recover_benchmarks
+from .bodylimit import BodyLimitMiddleware
+from .readonly import ReadOnlyMiddleware
 from .runs_store import recover_interrupted
 from .store import get_incident, initialize, list_evidence, list_incidents
 
@@ -41,6 +43,8 @@ app = FastAPI(title="IncidentIQ Local API", version="0.2.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"], allow_credentials=False, allow_methods=["GET", "POST"], allow_headers=["*"])
 
 
+app.add_middleware(ReadOnlyMiddleware)
+app.add_middleware(BodyLimitMiddleware)  # outermost: runs before read-only and before any body parsing
 app.include_router(investigations_router)
 app.include_router(incidents_router)
 app.include_router(graph_router)
@@ -67,7 +71,7 @@ def incident(incident_id: str):
 
 
 @app.get("/api/incidents/{incident_id}/evidence")
-def evidence(incident_id: str, query: str | None = None):
+def evidence(incident_id: str, query: str | None = Query(None, max_length=200)):
     if not get_incident(incident_id):
         raise HTTPException(404, "Incident not found")
     return {"items": list_evidence(incident_id, query)}
@@ -80,7 +84,8 @@ async def upload(file: UploadFile = File(...), title: str = Form("Imported incid
     try:
         contents = await file.read(MAX_BYTES + 1)
         records = parse_evidence(contents, file.filename or "")
-        created = insert_incident(title.strip(), "user-upload", records)
+        from .ingestion import redact as _redact
+        created = insert_incident(_redact(title.strip()), "user-upload", records)
         auto_detect(created["id"])
         return get_incident(created["id"])
     except InvalidEvidence as exc:

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { apiPathFromSegments, forward, PROXY_TIMEOUT_MS } from './backend-proxy'
+import { apiPathFromSegments, forward, maxBodyBytes, PROXY_TIMEOUT_MS, readOnly } from './backend-proxy'
+
+const _limitDefault = maxBodyBytes({})
 
 const req = (url: string, init?: RequestInit) => new Request(`http://localhost:3000${url}`, init)
 
@@ -67,5 +69,31 @@ describe('forward', () => {
     vi.unstubAllEnvs()
   })
 
-  it('has a bounded timeout', () => { expect(PROXY_TIMEOUT_MS).toBeLessThanOrEqual(120_000) })
+  it('has a bounded timeout and a default 3 MiB body limit', () => { expect(PROXY_TIMEOUT_MS).toBeLessThanOrEqual(120_000); expect(_limitDefault).toBe(3 * 1024 * 1024) })
+})
+
+describe('read-only and body limit at the proxy (second layer)', () => {
+  it.each([['on', true], ['true', true], ['typo', true], ['off', false], ['', false], [undefined, false]])('INCIDENTIQ_READ_ONLY=%s -> %s', (value, expected) => {
+    expect(readOnly({ INCIDENTIQ_READ_ONLY: value as string | undefined })).toBe(expected)
+  })
+  it('public demo forces read-only', () => { expect(readOnly({ INCIDENTIQ_READ_ONLY: 'off', INCIDENTIQ_PUBLIC_DEMO: 'on' })).toBe(true) })
+
+  it('refuses POST without calling the backend when read-only, but still serves GET', async () => {
+    vi.stubEnv('INCIDENTIQ_READ_ONLY', 'on')
+    const f = vi.fn(async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }))
+    const post = await forward(req('/api/incidents/upload', { method: 'POST', body: 'x' }), '/api/incidents/upload', f as unknown as typeof fetch)
+    expect(post.status).toBe(403)
+    expect(f).not.toHaveBeenCalled()
+    expect((await forward(req('/api/incidents'), '/api/incidents', f as unknown as typeof fetch)).status).toBe(200)
+    vi.unstubAllEnvs()
+  })
+
+  it('rejects a declared body above the limit before forwarding', async () => {
+    vi.stubEnv('INCIDENTIQ_MAX_BODY_BYTES', '2048')
+    const f = vi.fn(async () => new Response('{}'))
+    const r = await forward(req('/api/incidents/upload', { method: 'POST', body: 'a'.repeat(5000), headers: { 'content-length': '5000' } }), '/api/incidents/upload', f as unknown as typeof fetch)
+    expect(r.status).toBe(413)
+    expect(f).not.toHaveBeenCalled()
+    vi.unstubAllEnvs()
+  })
 })

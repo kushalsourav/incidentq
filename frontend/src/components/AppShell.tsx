@@ -53,6 +53,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <button type="button" className="ghost" onClick={() => { void reload(); refreshStats(); refreshNotifications() }}><RefreshCw size={15} /> Refresh</button>
         </div>
       </header>
+      {health?.read_only && <div className="warn-box mb-4" role="note">Read-only demo: you can browse saved incidents, evidence, investigations, evaluations and benchmarks. Uploads, new runs and other changes are disabled.</div>}
       {error && <div className="error" role="alert"><AlertTriangle size={16} />{error}</div>}
       <div className="mb-5 grid grid-cols-3 gap-3.5 max-[680px]:gap-2" aria-label="Summary">
         <div className={stat}><span className="text-xs text-[#9dafbf]">Incidents</span><strong className="font-display text-3xl tracking-tighter">{incidents.length}</strong><small className="text-[11px] text-[#70889d]">From local SQLite</small></div>

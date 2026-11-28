@@ -43,12 +43,13 @@ def validate_config(cfg: dict) -> dict:
     out = {"url": url, "index": index, "time_field": str(cfg.get("time_field", "@timestamp")), "tiebreaker_field": cfg.get("tiebreaker_field") or None,
            "message_field": str(cfg.get("message_field", "message")), "service_field": cfg.get("service_field") or None, "level_field": cfg.get("level_field") or None,
            "query": str(cfg.get("query", ""))[:1000], "username": cfg.get("username") or None, "password_env": cfg.get("password_env") or None,
-           "verify_tls": bool(cfg.get("verify_tls", True))}
+           "verify_tls": True}  # not configurable through the API: certificate verification is always on
     for key in ("time_field", "message_field", "service_field", "level_field", "tiebreaker_field"):
         if out[key] is not None and not FIELD_RE.match(out[key]):
             raise SourceError("invalid_config", f"{key} is not a valid field name")
-    if out["password_env"] is not None and not re.match(r"^INCIDENTIQ_[A-Z0-9_]{1,60}$", out["password_env"]):
-        raise SourceError("invalid_config", "password_env must name an INCIDENTIQ_* environment variable")
+    if out["password_env"] is not None and not re.match(r"^INCIDENTIQ_OPENSEARCH_[A-Z0-9_]{1,50}$", out["password_env"]):
+        # a dedicated prefix: a source can never be pointed at the model key or any other backend secret
+        raise SourceError("invalid_config", "password_env must name an INCIDENTIQ_OPENSEARCH_* environment variable")
     return out
 
 

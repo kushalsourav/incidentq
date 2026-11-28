@@ -1,6 +1,7 @@
 """Loads a saved run, its incident evidence and (if any) the private label; computes and stores an evaluation."""
 from __future__ import annotations
 import json
+import os
 import uuid
 from .. import runs_store as rs
 from ..store import connect
@@ -109,13 +110,32 @@ def get_evaluation(evaluation_id: str, include_ground_truth: bool = False) -> di
         run_row = conn.execute("SELECT incident_id, agent_config_version FROM investigation_runs WHERE id=?", (row["run_id"],)).fetchone()
     d = _row(row)
     d["incident_id"], d["agent_config_version"] = run_row["incident_id"], run_row["agent_config_version"]
-    if include_ground_truth and d["verification_status"] == "verified":
-        label = load_label(d["incident_id"])
-        if label:
-            d["ground_truth"] = {"case_id": label.case_id, "kind": label.kind, "suite": label.suite, "split": label.split,
+    label = load_label(d["incident_id"]) if include_ground_truth and d["verification_status"] == "verified" else None
+    if label and label.split == "heldout" and _hide_heldout():
+        d["ground_truth_withheld"] = "Held-out benchmark label withheld on this instance (it would reveal the answer for an unseen case)."
+        label = None
+    if label is None:
+        return strip_label_details(d)
+    d["ground_truth"] = {"case_id": label.case_id, "kind": label.kind, "suite": label.suite, "split": label.split,
                                  "dataset": label.provenance.get("dataset"), "expected_outcome": label.expected_outcome,
                                  "root_cause": label.root_cause.text if label.root_cause else None, "label_hash": label.digest,
                                  "note": "Controlled synthetic label; not independently validated production ground truth." if label.kind == "controlled-synthetic" else None}
+    return d
+
+
+def _hide_heldout() -> bool:
+    from ..readonly import enabled as read_only
+    return read_only() or os.environ.get("INCIDENTIQ_HIDE_HELDOUT_LABELS", "off").lower() in ("on", "1", "true", "yes")
+
+
+def strip_label_details(d: dict) -> dict:
+    """Remove label-derived text (expected outcome, the label's wording in failure messages) from an evaluation that
+    is returned without its ground truth. Metric statuses, values and evidence references are kept."""
+    for m in d.get("metrics", []):
+        m["details"] = {k: v for k, v in (m.get("details") or {}).items() if k not in ("expected", "claimed", "mechanism_groups_missing")}
+    for f in d.get("failures", []):
+        if f.get("code") == "INSUFFICIENT_EVIDENCE":
+            f["message"] = "Run claimed a root cause where the labeled case expects none."
     return d
 
 

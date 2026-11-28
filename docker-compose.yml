@@ -1,0 +1,41 @@
+# Local / demo composition. NOT a deployment: nothing here publishes a port beyond 127.0.0.1.
+# The backend is reachable only from the frontend over the internal network; the browser talks to Next.js.
+# Public read-only demo: set INCIDENTIQ_READ_ONLY=on and review docs/SECURITY_REVIEW.md first.
+services:
+  backend:
+    build: { context: ., dockerfile: backend/Dockerfile }
+    environment:
+      INCIDENTIQ_READ_ONLY: ${INCIDENTIQ_READ_ONLY:-off}
+      INCIDENTIQ_PUBLIC_DEMO: ${INCIDENTIQ_PUBLIC_DEMO:-off}
+      INCIDENTIQ_SCHEDULER: ${INCIDENTIQ_SCHEDULER:-off}
+      INCIDENTIQ_OPENSEARCH_ALLOWED_HOSTS: ${INCIDENTIQ_OPENSEARCH_ALLOWED_HOSTS:-}
+    # Model credentials (optional) come from a git-ignored file mounted as a secret, never from this file.
+    secrets: [incidentiq.env]
+    volumes: [incidentiq-data:/data]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    networks: [internal]
+    restart: unless-stopped
+  frontend:
+    build: { context: ., dockerfile: frontend/Dockerfile }
+    environment:
+      INCIDENTIQ_API_URL: http://backend:8000
+      INCIDENTIQ_READ_ONLY: ${INCIDENTIQ_READ_ONLY:-off}   # second layer: the proxy refuses writes too
+      INCIDENTIQ_PUBLIC_DEMO: ${INCIDENTIQ_PUBLIC_DEMO:-off}
+    ports: ["127.0.0.1:${INCIDENTIQ_WEB_PORT:-3000}:3000"]
+    depends_on: [backend]
+    networks: [internal]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    restart: unless-stopped
+secrets:
+  incidentiq.env:
+    file: ./backend/.env.compose   # create from backend/.env.example (chmod 600); may be empty
+volumes:
+  incidentiq-data: {}
+networks:
+  internal: {}

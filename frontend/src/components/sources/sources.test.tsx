@@ -84,14 +84,14 @@ const src = (over: Partial<Source> = {}): Source => ({ id: 'src_1', kind: 'cloud
 describe('SourcesScreen', () => {
   it('never shows an unsynced source as healthy, and reports a failing one', async () => {
     mockApi({ 'GET /api/datasets': () => ({ body: { items: [] } }),
-      'GET /api/sources': () => ({ body: { items: [src(), src({ id: 'src_2', name: 'search', kind: 'opensearch', config: { url: 'https://s', index: 'logs-*', password_env: 'INCIDENTIQ_OS_PW', password_env_set: false }, freshness: 'failing', last_success_at: '2026-11-27T09:00:00Z' })], scheduler: false } }) })
+      'GET /api/sources': () => ({ body: { items: [src(), src({ id: 'src_2', name: 'search', kind: 'opensearch', config: { url: 'https://s', index: 'logs-*', password_env: 'INCIDENTIQ_OPENSEARCH_PW', password_env_set: false }, freshness: 'failing', last_success_at: '2026-11-27T09:00:00Z' })], scheduler: false } }) })
     render(<AppProvider><SourcesScreen /></AppProvider>)
     const a = await screen.findByLabelText('Source payments prod')
     expect(a).toHaveTextContent('never synced (status unknown)')
     expect(a).not.toHaveTextContent('fresh')
     const b = screen.getByLabelText('Source search')
     expect(b).toHaveTextContent('failing')
-    expect(b).toHaveTextContent('INCIDENTIQ_OS_PW NOT set')
+    expect(b).toHaveTextContent('INCIDENTIQ_OPENSEARCH_PW NOT set')
     expect(screen.getByText('SCHEDULER OFF · SYNC MANUALLY')).toBeInTheDocument()
   })
   it('syncs on demand and shows the stored result, including errors', async () => {

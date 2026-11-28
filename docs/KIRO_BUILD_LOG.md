@@ -284,3 +284,46 @@ No `INCIDENTIQ_MODEL_*` variables are set and `backend/.env` does not exist (che
 | `tsc --noEmit` | clean |
 | Playwright (includes `next build`) | **27 passed** |
 | `scripts/hooks/check.sh evaluator` (run because the hook asked) | 100 passed, PASS |
+
+---
+
+## 2026-11-27: Part B, M5 real observability data and integrations
+- **Spec first:** `.kiro/specs/observability-data-and-integrations/` (R1 to R9). Formats were taken from primary sources fetched in this session:
+  - The PetShop repository tree and real files at commit `2e96f93`: a wide `metrics.csv` with microservice, metric and statistic header rows, and `target.json` with `target`, `root_cause` and `metadata.reproducibility`. The tree has 68 issues (48 test, 20 train), matching the README.
+  - Loghub `*_2k.log_structured.csv` column layouts at commit `dd61d09`.
+  - The AWS `FilterLogEvents` API reference (milliseconds, `nextToken`, empty pages do not end pagination).
+  - OpenSearch pagination docs (`search_after` with a unique tiebreaker).
+  - OTLP/JSON encoding rules (hex ids, integer enums, ignore unknown fields).
+- **Implemented:**
+  - Migration 006 (provenance, external ids, sources, syncs, notifications).
+  - Multi-directory manifests with suite and split, and the `component_only` matching policy (evaluator 1.1.0; `evidence_support` is not applicable when a label has no supporting evidence).
+  - PetShop and Loghub importers and pinned fetch scripts, and CSV and OTLP/JSON importers.
+  - CloudWatch Logs (boto3) and OpenSearch connectors.
+  - The monitoring service, sync and scheduler, and the API.
+  - Next.js Data Sources and Notifications screens, a notifications bell, provenance badges and details, the scorecard naming the label source, and the benchmark suite and split selector.
+- **Real data checks run in this session:**
+  - The PetShop importer created incidents from the committed upstream subset. `high_traffic/test/issue_0` gave 1,216 metric records, one per non-empty cell, verified against the CSV.
+  - The Loghub parser read all 2,000 lines of each real sample from a temporary download (not committed). BGL's 143 alert tags were absent from the evidence, and Linux and OpenSSH have no year in the source, so they are untimed.
+- **Honest limits:**
+  - The connectors were tested only with botocore's `Stubber` (which validates requests and responses against the AWS service model) and with a fake OpenSearch server. **Live CloudWatch and OpenSearch verification is pending (no credentials).**
+  - The full PetShop and Loghub fetch and import were not run in the repository (data is git-ignored).
+- **Bugs found by tests:**
+  - The OpenSearch epoch heuristic multiplied numeric milliseconds by 1000. It now treats numbers as epoch_millis, OpenSearch's default.
+  - A source without a level field stored every event as INFO, so nothing was detected. Found by Playwright. Added service and level field mapping plus a UI note.
+  - A second sync re-fetches the boundary event, which is deduplicated. The test now expects "fetched 1, stored 0".
+  - Three Vitest assertions were chained with `&&`, so the second assertion never ran. They are split.
+- **Results:** backend 284 → **337** passed (with Part C); Vitest **111** passed; Playwright **35** passed; `tsc` clean.
+
+## 2026-11-27: Part C, quality and deployment preparation
+- **Security review** by the `reliability-reviewer` agent (read-only; it reported its tools as read_file, grep_search, list_directory and file_search). Verdicts: the public read-only demo was not ready (2 blockers) and a writable deployment was not ready.
+- **Fixed with tests (40 new tests in `test_security_hardening.py`, plus proxy tests):**
+  - The read-only flag now fails closed, and `INCIDENTIQ_PUBLIC_DEMO` forces it on. The proxy enforces it as a second layer, and the scheduler is off in read-only mode.
+  - Redaction is broadened and applied by key name on every ingest path. Titles and service names are redacted.
+  - The ASGI body limit (413) runs before parsing. Deeply nested JSON returns 422.
+  - `password_env` must use the `INCIDENTIQ_OPENSEARCH_` prefix, and TLS verification is forced on.
+  - Label details are stripped outside the evaluation report, and held-out labels are withheld in demo mode.
+  - The incident title is passed to the model as quoted untrusted data.
+- **Open:** authentication and roles (blocks a writable deployment), connector index and log-group allowlists, Host and CSRF validation for local use, a strict CSP, digest pinning.
+- **Docker:** compose validated, both images built, and a smoke test run in public-demo mode (details in `docs/DEPLOYMENT.md`), including one real problem found: the permissions of the mounted secret file. **Not deployed and not published.**
+- **Audits:** `npm audit --omit=dev` found 0 vulnerabilities. `pip-audit -r backend/requirements.txt` found no known vulnerabilities.
+- **Docs added:** `docs/SECURITY_REVIEW.md`, `docs/DEPLOYMENT.md`, `docs/DEMO_PLAN.md`, `THIRD_PARTY_NOTICES.md`. The MIT `LICENSE` is unchanged.

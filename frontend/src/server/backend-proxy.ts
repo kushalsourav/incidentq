@@ -19,6 +19,19 @@ export function resolveApiOrigin(env: Record<string, string | undefined> = proce
 }
 
 export const PROXY_TIMEOUT_MS = 60_000
+const OFF = new Set(['', 'off', '0', 'false', 'no'])
+const ON = new Set(['on', '1', 'true', 'yes'])
+
+/** Same fail-closed rule as the backend: any value other than an explicit off enables read-only mode. */
+export function readOnly(env: Record<string, string | undefined> = process.env): boolean {
+  if (ON.has((env.INCIDENTIQ_PUBLIC_DEMO ?? '').trim().toLowerCase())) return true
+  return !OFF.has((env.INCIDENTIQ_READ_ONLY ?? 'off').trim().toLowerCase())
+}
+
+export function maxBodyBytes(env: Record<string, string | undefined> = process.env): number {
+  const n = Number(env.INCIDENTIQ_MAX_BODY_BYTES ?? 3 * 1024 * 1024)
+  return Number.isFinite(n) && n >= 1024 ? n : 3 * 1024 * 1024
+}
 const FORWARDED_REQUEST_HEADERS = ['content-type', 'accept']
 
 /** Build the backend path for an /api/* request. Rejects traversal and empty segments. */
@@ -41,6 +54,11 @@ export async function forward(request: Request, backendPath: string, fetchImpl: 
   }
   const method = request.method.toUpperCase()
   if (method !== 'GET' && method !== 'POST') return Response.json({ detail: 'Method not allowed' }, { status: 405, headers: { Allow: 'GET, POST' } })
+  if (method === 'POST') {
+    if (readOnly()) return Response.json({ detail: 'This IncidentIQ instance is read-only (public demo). Changes are disabled.' }, { status: 403 })
+    const declared = Number(request.headers.get('content-length') ?? '0')
+    if (!Number.isFinite(declared) || declared > maxBodyBytes()) return Response.json({ detail: `Request body exceeds ${maxBodyBytes()} bytes` }, { status: 413 })
+  }
   const headers = new Headers()
   for (const name of FORWARDED_REQUEST_HEADERS) { const v = request.headers.get(name); if (v) headers.set(name, v) }
   const init: RequestInit & { duplex?: 'half' } = { method, headers, redirect: 'manual', signal: AbortSignal.timeout(PROXY_TIMEOUT_MS), cache: 'no-store' }

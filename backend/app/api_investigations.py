@@ -121,4 +121,6 @@ def evidence_by_id(evidence_id: str):
 
 def health_payload(source) -> dict:
     ok, reason = source.status()
-    return {"status": "ok", "phase": "m1-vertical-slice", "ai_investigator_available": ok, "ai_investigator_reason": reason, "evaluator_version": EVALUATOR_VERSION}
+    from .readonly import enabled as read_only
+    return {"status": "ok", "phase": "m5", "ai_investigator_available": ok and not read_only(), "ai_investigator_reason": "Read-only demo instance" if read_only() else reason,
+            "evaluator_version": EVALUATOR_VERSION, "read_only": read_only()}

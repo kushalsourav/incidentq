@@ -17,8 +17,24 @@ from .store import connect
 
 MAX_BYTES = 2 * 1024 * 1024
 SUPPORTED_SUFFIXES = (".jsonl", ".json", ".log", ".txt", ".csv")
-SECRET_PATTERN = re.compile(r"(?i)(\b(?:api[_-]?key|password|secret|token)\s*[:=]\s*)[^\s,}\"']+")
+# Best-effort redaction (regexes cannot find every secret). Applied to every text field before storage and before
+# model input; structured attributes are additionally redacted by key name (redact_obj).
+SECRET_NAME = r"[A-Za-z0-9_.-]*(?:api[_-]?key|password|passwd|pwd|secret|token|credential|private[_-]?key|access[_-]?key|session[_-]?id|cookie)[A-Za-z0-9_.-]*"
+SECRET_NAME_RE = re.compile(rf"(?i)^{SECRET_NAME}$")
+SECRET_PATTERN = re.compile(rf"""(?i)((?<![A-Za-z0-9])["']?{SECRET_NAME}["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;&}}\]"']+)""")
+AUTH_HEADER = re.compile(r"""(?i)(\b(?:proxy-)?authorization["']?\s*[:=]\s*["']?)(?:(?:basic|bearer|digest|token|negotiate)\s+)?[A-Za-z0-9._~+/=-]+""")
 BEARER_PATTERN = re.compile(r"(?i)(\bBearer\s+)[A-Za-z0-9._~+\/-]+")
+URL_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://[^/\s:@]+:)[^@\s/]+@")
+AWS_KEY_ID = re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")
+JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")
+PRIVATE_KEY = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)")
+
+
+def _secret_value(m: re.Match) -> str:
+    value = m.group(2)
+    if value[:1] in "\"'" and value[-1:] == value[:1] and len(value) >= 2:
+        return f"{m.group(1)}{value[0]}[REDACTED]{value[0]}"  # keep quotes so JSON text stays valid
+    return f"{m.group(1)}[REDACTED]"
 
 
 class InvalidEvidence(ValueError):
@@ -26,7 +42,26 @@ class InvalidEvidence(ValueError):
 
 
 def redact(text: str) -> str:
-    return BEARER_PATTERN.sub(r"\1[REDACTED]", SECRET_PATTERN.sub(r"\1[REDACTED]", text))
+    text = PRIVATE_KEY.sub("[REDACTED_PRIVATE_KEY]", text)
+    text = AUTH_HEADER.sub(r"\1[REDACTED]", text)
+    text = BEARER_PATTERN.sub(r"\1[REDACTED]", text)
+    text = SECRET_PATTERN.sub(_secret_value, text)
+    text = URL_USERINFO.sub(r"\1[REDACTED]@", text)
+    text = AWS_KEY_ID.sub("[REDACTED_AWS_KEY_ID]", text)
+    return JWT.sub("[REDACTED_JWT]", text)
+
+
+def redact_obj(obj, depth: int = 0):
+    """Redact a parsed structure: values under secret-looking keys are replaced; strings are text-redacted."""
+    if depth > 20:
+        return "[TRUNCATED]"
+    if isinstance(obj, dict):
+        return {k: ("[REDACTED]" if isinstance(k, str) and SECRET_NAME_RE.match(k) and v not in (None, "") else redact_obj(v, depth + 1)) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [redact_obj(v, depth + 1) for v in obj]
+    if isinstance(obj, str):
+        return redact(obj)
+    return obj
 
 
 METRIC_NAME = re.compile(r"^[A-Za-z0-9_.:/-]{1,100}$")
@@ -64,6 +99,8 @@ def normalize_line(raw: str, filename: str, number: int) -> dict[str, Any] | Non
     if filename.endswith((".jsonl", ".json")):
         try:
             item = json.loads(raw)
+        except RecursionError as exc:
+            raise InvalidEvidence(f"Line {number}: JSON nesting is too deep") from exc
         except json.JSONDecodeError as exc:
             raise InvalidEvidence(f"Invalid JSON at line {number}: {exc.msg}") from exc
         if not isinstance(item, dict):
@@ -100,10 +137,10 @@ def normalize_line(raw: str, filename: str, number: int) -> dict[str, Any] | Non
     ts_utc, tz_assumed = normalize_timestamp(stamp)
     if tz_assumed:
         attributes = {**attributes, "tz_assumed": "UTC"}
-    attr_json = redact(json.dumps(attributes, ensure_ascii=False, default=str))
+    attr_json = json.dumps(redact_obj(attributes), ensure_ascii=False, default=str)
     if len(attr_json) > 2000:
         attr_json = json.dumps({"truncated": True})
-    return {"timestamp": stamp, "ts_utc": ts_utc, "service": service[:100], "level": level[:20], "message": redact(message)[:4000], "kind": kind, "attributes": attr_json, "source_file": filename, "source_line": number}
+    return {"timestamp": stamp, "ts_utc": ts_utc, "service": redact(service)[:100], "level": level[:20], "message": redact(message)[:4000], "kind": kind, "attributes": attr_json, "source_file": filename, "source_line": number}
 
 
 def parse_evidence(content: bytes, filename: str) -> list[dict]:
@@ -127,6 +164,8 @@ def parse_evidence(content: bytes, filename: str) -> list[dict]:
             root = json.loads(decoded)
         except json.JSONDecodeError as exc:
             raise InvalidEvidence(f"Invalid JSON file: {exc.msg}") from exc
+        except RecursionError as exc:
+            raise InvalidEvidence("JSON nesting is too deep") from exc
         from .importers.otlp import OTLPError, is_otlp, parse_otlp
         if is_otlp(root):
             try:
@@ -222,9 +261,9 @@ def make_record(*, message: str, service: str = "unknown", level: str = "INFO", 
     attrs = dict(attributes or {})
     if assumed:
         attrs["tz_assumed"] = "UTC"
-    attr_json = redact(json.dumps(attrs, ensure_ascii=False, default=str))
+    attr_json = json.dumps(redact_obj(attrs), ensure_ascii=False, default=str)
     if len(attr_json) > 2000:
         attr_json = json.dumps({"truncated": True})
-    return {"timestamp": timestamp, "ts_utc": ts_utc, "service": (service or "unknown")[:100], "level": (level or "INFO").upper()[:20],
+    return {"timestamp": timestamp, "ts_utc": ts_utc, "service": redact(service or "unknown")[:100], "level": (level or "INFO").upper()[:20],
             "message": redact(str(message))[:4000] or "(empty)", "kind": kind, "attributes": attr_json, "source_file": source_file[:200],
             "source_line": source_line, "external_id": external_id}

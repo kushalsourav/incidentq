@@ -102,7 +102,7 @@ def list_sources():
 def _public(s: dict) -> dict:
     """Source config never holds secrets; for OpenSearch report only whether the password variable is set."""
     cfg = dict(s["config"])
-    if cfg.get("password_env"):
+    if cfg.get("password_env") and str(cfg["password_env"]).startswith("INCIDENTIQ_OPENSEARCH_"):
         cfg["password_env_set"] = bool(os.environ.get(cfg["password_env"]))
     return {**s, "config": cfg}
 
