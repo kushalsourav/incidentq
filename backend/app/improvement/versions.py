@@ -117,6 +117,14 @@ def check_promotion(active: str, candidate: str, baseline: dict | None, cand_bm:
         reasons.append("stub_benchmark")  # a test double ignores the prompt: no evidence about the version
     if len(models) > 1:
         reasons.append("model_mismatch")
+    if any(isinstance(m, str) and m.lower().startswith("openrouter/") for m in models):
+        reasons.append("router_model")  # a router picks a different model per request: not a fixed-model comparison
+    served = set(baseline.get("served_models") or []) | set(cand_bm.get("served_models") or [])  # type: ignore[union-attr]
+    if len(served) > 1:
+        reasons.append("served_model_mismatch")
+    snaps = [tuple(b.get("model_endpoints") or []) for b in (baseline, cand_bm)]  # type: ignore[union-attr]
+    if all(snaps) and snaps[0] != snaps[1]:
+        reasons.append("model_snapshot_mismatch")  # the catalog listed a different dated snapshot for one of the runs
     cases_a = {c["incident_id"] for c in baseline.get("cases", [])}  # type: ignore[union-attr]
     cases_b = {c["incident_id"] for c in cand_bm.get("cases", [])}  # type: ignore[union-attr]
     if cases_a != cases_b:

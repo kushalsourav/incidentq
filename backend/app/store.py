@@ -196,7 +196,26 @@ CREATE TRIGGER notifications_content_immutable BEFORE UPDATE ON notifications
   BEGIN SELECT RAISE(ABORT, 'notification content is immutable; only read_at may change'); END;
 """
 
-MIGRATIONS: list[tuple[int, str]] = [(1, MIGRATION_001), (2, MIGRATION_002), (3, MIGRATION_003), (4, MIGRATION_004), (5, MIGRATION_005), (6, MIGRATION_006)]
+MIGRATION_007 = """
+CREATE TABLE model_verifications (id TEXT PRIMARY KEY, model_id TEXT NOT NULL, host TEXT NOT NULL, verified_at TEXT NOT NULL,
+  ok INTEGER NOT NULL, checks_json TEXT NOT NULL, problems_json TEXT NOT NULL, details_json TEXT NOT NULL);
+CREATE INDEX idx_model_verifications ON model_verifications(model_id, host, verified_at DESC);
+CREATE TRIGGER model_verifications_no_update BEFORE UPDATE ON model_verifications
+  BEGIN SELECT RAISE(ABORT, 'model_verifications are append-only'); END;
+ALTER TABLE investigation_runs ADD COLUMN served_models_json TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE investigation_runs ADD COLUMN upstream_providers_json TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE investigation_runs ADD COLUMN cost_total REAL;
+ALTER TABLE evaluations ADD COLUMN provider TEXT;
+ALTER TABLE evaluations ADD COLUMN model_id TEXT;
+"""
+
+MIGRATION_008 = """
+ALTER TABLE benchmark_runs ADD COLUMN model_verification_id TEXT;
+ALTER TABLE benchmark_runs ADD COLUMN model_endpoints_json TEXT NOT NULL DEFAULT '[]';
+"""
+
+MIGRATIONS: list[tuple[int, str]] = [(1, MIGRATION_001), (2, MIGRATION_002), (3, MIGRATION_003), (4, MIGRATION_004), (5, MIGRATION_005), (6, MIGRATION_006),
+                                     (7, MIGRATION_007), (8, MIGRATION_008)]
 
 
 def initialize() -> None:

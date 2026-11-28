@@ -22,6 +22,7 @@ export type Run = {
   id: string; incident_id: string; status: RunStatus; failure_reason: string | null; created_at: string; started_at: string | null; finished_at: string | null
   agent_config_version: string; agent_config_hash: string; provider: string; model_id: string; temperature: number | null
   limits: Record<string, number>; prompt_hash: string; tokens_in: number | null; tokens_out: number | null
+  served_models?: string[]; upstream_providers?: string[]; cost_total?: number | null
   answer: Answer | null; citation_errors: CitationError[]; content_hash: string | null
   citations?: { ref: string; evidence_id: string; valid: number }[]; latest_evaluation?: EvalSummary | null
 }

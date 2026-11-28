@@ -27,6 +27,9 @@ export function RunReport({ run }: { run: Run }) {
       {run.failure_reason && <span className="reason">reason: {run.failure_reason.replace(/_/g, ' ')}</span>}
       <small className="muted">{run.provider} / {run.model_id} · agent config {run.agent_config_version} ({run.agent_config_hash.slice(0, 8)}) · {seconds(run)}
         {run.tokens_in != null && <> · tokens {run.tokens_in}/{run.tokens_out}</>}</small>
+      {run.served_models && run.served_models.length > 0 && <small className="muted" aria-label="Served model">
+        served by {run.served_models.join(', ')}{run.upstream_providers && run.upstream_providers.length > 0 && <> via {run.upstream_providers.join(', ')}</>}
+        {run.cost_total != null && <> · reported cost {run.cost_total}</>}</small>}
     </div>
     {!a && <p className="empty">{active ? 'Investigation in progress. Steps appear below as they are saved.' : 'This run produced no diagnosis. Nothing has been inferred in its place.'}</p>}
     {a && <>

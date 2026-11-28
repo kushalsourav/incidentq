@@ -7,7 +7,8 @@ from ..ingestion import redact
 from .. import runs_store as rs
 from ..store import get_incident
 from .config import AgentConfig
-from .provider import ModelProvider, ModelResponse, ProviderError, ProviderTimeout
+from .model_policy import incident_problem
+from .provider import ModelProvider, ModelResponse, PolicyBreach, ProviderError, ProviderTimeout, RateLimited
 from .schema import Answer, AnswerInvalid, collect_citations, parse_answer
 from .tools import ToolError, ToolRegistry, arguments_hash
 
@@ -47,15 +48,24 @@ def execute_run(run_id: str, provider: ModelProvider, config: AgentConfig, repo:
     limits = config.limits
     tokens_in = tokens_out = 0
     saw_tokens = False
+    served_models: list[str] = []
+    upstream_providers: list[str] = []
+    costs: list[float] = []
 
     def finish(status: str, reason: str | None = None, **kwargs):
         rs.finish_run(run_id, status, failure_reason=reason, tokens_in=tokens_in if saw_tokens else None,
-                      tokens_out=tokens_out if saw_tokens else None, **kwargs)
+                      tokens_out=tokens_out if saw_tokens else None, served_models=served_models, upstream_providers=upstream_providers,
+                      cost_total=round(sum(costs), 8) if costs else None, **kwargs)
 
     try:
         incident = get_incident(run["incident_id"])
         if incident is None:
             finish("failed", "incident_missing")
+            return
+        blocked = incident_problem(provider, incident)
+        if blocked:  # defense in depth: the API refuses these before creating a run
+            rs.append_step(run_id, "error", error=blocked[:300])
+            finish("failed", "data_policy_blocked")
             return
         registry = ToolRegistry(run["incident_id"], repo, list(config.tools))
         messages: list[dict] = [{"role": "system", "content": config.system_prompt}, {"role": "user", "content": _task_message(incident)}]
@@ -84,6 +94,14 @@ def execute_run(run_id: str, provider: ModelProvider, config: AgentConfig, repo:
                 rs.append_step(run_id, "error", started_at=step_started, error=str(exc))
                 finish("timed_out", "model_timeout")
                 return
+            except PolicyBreach as exc:
+                rs.append_step(run_id, "error", started_at=step_started, error=redact(str(exc))[:300])
+                finish("failed", "policy_violation")
+                return
+            except RateLimited as exc:
+                rs.append_step(run_id, "error", started_at=step_started, error=redact(str(exc))[:300])
+                finish("failed", "rate_limited")
+                return
             except ProviderError as exc:
                 rs.append_step(run_id, "error", started_at=step_started, error=redact(str(exc))[:300])
                 finish("failed", "provider_error")
@@ -95,12 +113,22 @@ def execute_run(run_id: str, provider: ModelProvider, config: AgentConfig, repo:
             turn = {"content": redact(response.content or "")[:2000], "tool": response.tool_call.name if response.tool_call else None,
                     "tokens_in": response.tokens_in, "tokens_out": response.tokens_out}
             # Provider metadata is recorded only when the provider reported it (never fabricated).
-            for key in ("served_model", "generation_id", "finish_reason", "cost"):
+            for key in ("served_model", "upstream_provider", "generation_id", "finish_reason", "cost"):
                 value = getattr(response, key, None)
                 if value is not None:
                     turn[key] = redact(value)[:200] if isinstance(value, str) else value
             if getattr(response, "extra_tool_calls", 0):
                 turn["ignored_parallel_tool_calls"] = response.extra_tool_calls
+            if getattr(response, "retries", 0):
+                turn["rate_limit_retries"] = response.retries
+            if getattr(response, "waited_s", 0):
+                turn["waited_s"] = response.waited_s
+            if turn.get("served_model"):
+                served_models.append(turn["served_model"])
+            if turn.get("upstream_provider"):
+                upstream_providers.append(turn["upstream_provider"])
+            if turn.get("cost") is not None:
+                costs.append(turn["cost"])
             rs.append_step(run_id, "model_turn", started_at=step_started, result=turn)
             if response.tool_call is not None:
                 call = response.tool_call

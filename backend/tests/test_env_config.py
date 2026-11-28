@@ -42,10 +42,11 @@ def test_missing_file_is_fine_and_permissive_mode_warns_without_values(tmp_path,
 
 def test_app_startup_loads_env_file_and_health_never_shows_the_key(tmp_path, monkeypatch):
     f = tmp_path / "test.env"
-    f.write_text(f"INCIDENTIQ_MODEL_PROVIDER=openai_compatible\nINCIDENTIQ_MODEL_ID=file-model\nINCIDENTIQ_MODEL_API_KEY={KEY}\n")
+    f.write_text(f"INCIDENTIQ_MODEL_PROVIDER=openai_compatible\nINCIDENTIQ_MODEL_ID=file-model\nINCIDENTIQ_MODEL_API_KEY={KEY}\n"
+                 "INCIDENTIQ_MODEL_BASE_URL=http://127.0.0.1:9/v1\n")  # loopback test endpoint (free-only policy)
     f.chmod(0o600)
     monkeypatch.setenv("INCIDENTIQ_ENV_FILE", str(f))
-    for name in ("INCIDENTIQ_MODEL_PROVIDER", "INCIDENTIQ_MODEL_ID", "INCIDENTIQ_MODEL_API_KEY"):
+    for name in ("INCIDENTIQ_MODEL_PROVIDER", "INCIDENTIQ_MODEL_ID", "INCIDENTIQ_MODEL_API_KEY", "INCIDENTIQ_MODEL_BASE_URL"):
         monkeypatch.delenv(name, raising=False)
     try:
         with TestClient(app) as client:
@@ -53,7 +54,7 @@ def test_app_startup_loads_env_file_and_health_never_shows_the_key(tmp_path, mon
             assert r.json()["ai_investigator_available"] is True and r.json()["ai_investigator_reason"] is None
             assert KEY not in r.text and KEY not in client.get("/api/incidents").text
     finally:
-        for name in ("INCIDENTIQ_MODEL_PROVIDER", "INCIDENTIQ_MODEL_ID", "INCIDENTIQ_MODEL_API_KEY"):
+        for name in ("INCIDENTIQ_MODEL_PROVIDER", "INCIDENTIQ_MODEL_ID", "INCIDENTIQ_MODEL_API_KEY", "INCIDENTIQ_MODEL_BASE_URL"):
             os.environ.pop(name, None)
 
 

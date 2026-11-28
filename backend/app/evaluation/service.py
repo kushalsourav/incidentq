@@ -84,12 +84,14 @@ def evaluate_run(run_id: str, cfg: ScoringConfig | None = None) -> dict:
     result = compute_evaluation(run, incident_ids, resolved, cfg)
     eval_id = f"eval_{uuid.uuid4().hex[:16]}"
     verification = "verified" if label else "unverified"
+    stored = rs.get_run(run_id) or {}  # provider and exact model id are copied onto the evaluation record
     with connect() as conn:
         conn.execute(
-            "INSERT INTO evaluations (id, run_id, created_at, evaluator_version, scoring_config_version, scoring_config_hash, run_content_hash, verification_status, label_hash, overall_score, score_cap_applied, metrics_json, failures_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO evaluations (id, run_id, created_at, evaluator_version, scoring_config_version, scoring_config_hash, run_content_hash, verification_status, label_hash, overall_score, score_cap_applied, metrics_json, failures_json, provider, model_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (eval_id, run_id, rs.now(), EVALUATOR_VERSION, cfg.version, cfg.config_hash, run["content_hash"], verification, label.digest if label else None,
              result["score"]["overall_score"], 1 if result["score"]["score_cap_applied"] else 0,
-             json.dumps({"metrics": result["metrics"], "score": result["score"]}, sort_keys=True), json.dumps(result["failures"], sort_keys=True)))
+             json.dumps({"metrics": result["metrics"], "score": result["score"]}, sort_keys=True), json.dumps(result["failures"], sort_keys=True),
+             stored.get("provider"), stored.get("model_id")))
     return get_evaluation(eval_id)  # type: ignore[return-value]
 
 

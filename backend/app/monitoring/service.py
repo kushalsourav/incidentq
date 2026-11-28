@@ -194,7 +194,17 @@ def maybe_auto_investigate(source: dict, incident_id: str, provider_source, run_
         return None
     from ..improvement.versions import active_config
     from ..investigator.runner import execute_run
-    provider, config = provider_source.get(), active_config()
+    from ..investigator.provider import ProviderUnavailable
+    try:
+        provider = provider_source.get()
+    except ProviderUnavailable:
+        return None  # e.g. the model failed free-only verification; no fallback model is used
+    config = active_config()
+    from ..investigator.model_policy import incident_problem
+    from ..store import get_incident
+    incident = get_incident(incident_id)
+    if incident is None or incident_problem(provider, incident):
+        return None  # live connector data is never sent to a free remote endpoint
     try:
         run = rs.create_run(incident_id, agent_config_version=config.version, agent_config_hash=config.config_hash, provider=provider.name,
                             model_id=provider.model_id, temperature=config.temperature, limits=config.limits.as_dict(), prompt_hash=config.prompt_hash)

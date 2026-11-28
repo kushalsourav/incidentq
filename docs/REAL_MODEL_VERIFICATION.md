@@ -1,8 +1,32 @@
-# Real-model verification runbook (local, development only)
+# Real-model verification runbook (local, development only, $0 inference)
 
-Purpose: run the four controlled cases and the v1 vs v2 benchmark with a real model, which has not been done yet. Everything below uses endpoints that exist in `backend/app/main.py`, `api_investigations.py` and `api_improvement.py`. The API is unauthenticated: run it on localhost only.
+Purpose: run the controlled cases and the v1 vs v2 benchmark with a real model at zero inference cost. Everything below uses endpoints that exist in `backend/app/main.py`, `api_investigations.py`, `api_improvement.py` and `api_model.py`. The API is unauthenticated: run it on localhost only.
 
-Do not paste results into any document unless you ran the command. Stub-provider (`protocol-stub`) results show mechanics only.
+Do not paste results into any document unless you ran the command. Stub-provider (`protocol-stub`) results show mechanics only. Recorded real results are in `docs/KIRO_BUILD_LOG.md`.
+
+## Model strategy: OpenRouter free models only
+
+| Role | Model id | Checked on 2026-11-28 |
+|---|---|---|
+| Primary | `nvidia/nemotron-3.5-super-vl:free` | listed, all prices 0, `tools` supported, 1 endpoint (Nvidia) |
+| Comparison (optional) | `nvidia/nemotron-3-ultra-550b-a55b:free` | listed, all prices 0, `tools` supported, 1 endpoint (Nvidia) |
+| Comparison (optional) | `baidu/ernie-5.5-flash-preview:free` | listed, all prices 0, `tools` supported, 1 endpoint (Baidu) |
+
+The free-only policy (`backend/app/investigator/model_policy.py`) is enforced at these points:
+
+1. **Configuration** (no network): the base URL must be `https://openrouter.ai/api/v1` (loopback hosts are allowed for local test endpoints). The model id must be a single `vendor/model:free` variant. Paid ids, `openrouter/free`, `openrouter/auto` and any other `openrouter/*` router are rejected, because a router picks a different model per request and cannot give a fixed-model benchmark. An unknown `INCIDENTIQ_MODEL_POLICY` value fails closed.
+2. **Catalog verification** (public API, no key sent): before a provider is built, the model must be listed in `GET /models`, every price field of the model and of each serving endpoint in `GET /models/{id}/endpoints` must be 0, and `tools` must be supported. Results are stored append-only in `model_verifications`. A passing record is reused for 24 hours (`INCIDENTIQ_MODEL_VERIFY_TTL_HOURS`), then refreshed. A failed verification means no provider. There is no fallback model.
+3. **Request routing**: every request sends `provider.max_price` 0 (prompt, completion, request, image) and `allow_fallbacks: false`, and never a `models` fallback list. OpenRouter then refuses the request instead of routing it to a paid endpoint.
+4. **Response checks**: a reported `usage.cost` above 0, or a served `model` other than the pinned one (a dated snapshot of the same id is accepted), raises `PolicyBreach`. The run fails with `policy_violation`, and a benchmark stops at that case.
+5. **Data policy**: incidents from user uploads (`user-upload`) and live connectors (`live-cloudwatch`, `live-opensearch`) may hold customer or production data. They are refused with HTTP 403 and are never sent to a remote free endpoint. The runner checks again (`data_policy_blocked`), and monitoring auto-investigation skips them. Allowed sources: `controlled-synthetic` and `public-dataset` (PetShop CC-BY 4.0, Loghub research-use samples). Free endpoints may log prompts, so treat everything sent as public.
+
+### Rate limits
+
+OpenRouter's free variants allow 20 requests per minute. The daily cap is 50 requests on accounts that have bought less than 10 credits, and 1000 otherwise ([OpenRouter limits](https://openrouter.ai/docs/api/reference/limits)). The adapter handles these limits as follows:
+
+- **Pacing:** requests to a `:free` model are spaced 3.2 s apart (`INCIDENTIQ_MODEL_MIN_INTERVAL_S`).
+- **429 retries:** a 429 is retried at most 3 times (`INCIDENTIQ_MODEL_MAX_RETRIES`) within a 30 s wait budget per call (`INCIDENTIQ_MODEL_RETRY_MAX_WAIT_S`). The wait is `Retry-After` if present, otherwise `X-RateLimit-Reset`, otherwise exponential backoff with jitter. An exhausted daily limit (`X-RateLimit-Remaining: 0` with a distant reset) is not retried. The run fails with `rate_limited`, and a benchmark stops there.
+- **Benchmark capacity:** before a benchmark starts, the backend reads `free_model_daily_requests` from `GET /key`, which does not count against the free-model limit. It refuses with HTTP 429 unless the remaining requests cover the worst case plus a reserve of 10 (`INCIDENTIQ_FREE_REQUEST_RESERVE`). The worst case is cases × the version's `max_steps`. The reserve exists because the counter was observed to lag behind requests just sent. If the counter cannot be read, the benchmark does not start.
 
 ## 1. Configure `backend/.env`
 
@@ -12,131 +36,98 @@ cp .env.example .env        # skip if .env already exists
 chmod 600 .env
 ```
 
-Edit `.env` (placeholders; put the real values only in this git-ignored file):
+Set the key (placeholder shown; put the real value only in this git-ignored file):
 
 ```
 INCIDENTIQ_MODEL_PROVIDER=openai_compatible
-INCIDENTIQ_MODEL_ID=<model-id>
-INCIDENTIQ_MODEL_API_KEY=<api-key>
-INCIDENTIQ_MODEL_BASE_URL=<https://your-openai-compatible-endpoint/v1>   # optional
+INCIDENTIQ_MODEL_ID=nvidia/nemotron-3.5-super-vl:free
+INCIDENTIQ_MODEL_API_KEY=<openrouter-key>
+INCIDENTIQ_MODEL_BASE_URL=https://openrouter.ai/api/v1
 ```
-
-For OpenRouter, use `INCIDENTIQ_MODEL_BASE_URL=https://openrouter.ai/api/v1` and a model id that supports tool calling (OpenRouter lists this per model as "tools" in its supported parameters). Optional attribution headers: `INCIDENTIQ_APP_TITLE` (default `IncidentIQ`, sent as `X-Title`) and `INCIDENTIQ_APP_URL` (sent as `HTTP-Referer`).
 
 Never commit `.env`, never echo the key, never put it in the frontend or in `NEXT_PUBLIC_*`.
 
-### 1a. Tool-calling probe (one cheap request pair, no incident data)
+## 2. Probe (2 free requests, no incident data)
 
 ```bash
 cd backend
-.venv/bin/python -m app.model_probe      # exit 0 only if the model returned a valid tool call and then accepted the tool result
+.venv/bin/python -m app.model_probe --capacity-only     # verification + daily counter, 0 completion requests
+.venv/bin/python -m app.model_probe                     # tool call, tool result round trip, JSON answer parsed by the runner's parser
+.venv/bin/python -m app.model_probe --model baidu/ernie-5.5-flash-preview:free   # a comparison model
 ```
 
-The JSON report lists the requested and served model ids, finish reasons, tokens, cost (when the provider reports it) and latency. If it fails, do not start investigations: fix the model choice or configuration first.
+The exit code is 0 only if every check passed. The report shows requested and served model, upstream provider, finish reasons, tokens, cost, retries, latency and the daily counter. It never shows the key, the key label or the base URL.
 
-### OpenRouter behavior the adapter handles
-
-- Errors raised during generation can arrive with HTTP 200 (top-level `error` or `choices[0].error`). They become failed runs with `provider_error`; only the provider error code is recorded, never the message body.
-- The served model (response `model`) can differ from the requested id. Each `model_turn` step records `served_model`, `generation_id`, `finish_reason` and `cost` when the provider reports them. Check `served_model` in the steps before treating two benchmarks as the same model.
-- Requests send `parallel_tool_calls: false`. If a model still returns several calls, only the first is executed and the step records `ignored_parallel_tool_calls`.
-
-## 2. Start the backend
+## 3. Start the backend
 
 ```bash
 cd backend
-source .venv/bin/activate
-uvicorn app.main:app --port 8000          # no --reload: a reload during a run would interrupt it
+.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000     # no --reload: a reload during a run would interrupt it
 ```
-
-In another shell:
 
 ```bash
-export API=http://localhost:8000
-curl -s $API/health                       # expect the model provider reported as configured
-curl -s $API/api/agent-versions           # note active_version (expected v1) and that v2 is listed
-curl -s $API/api/incidents                # sample_checkout and the ctrl_* incidents should be present
+export API=http://127.0.0.1:8000
+curl -s $API/health                     # model.policy free_only, model.verified true
+curl -s $API/api/model/status           # latest catalog verification and checks
 ```
 
-If `/health` says the provider is unavailable, or `POST .../investigations` returns 503, fix `.env` before continuing.
+## 4. Investigations, one case at a time
 
-## 3. Fresh investigations on the four cases (active version)
-
-Only one active run per incident is allowed (409 otherwise). Start one, poll until the state is terminal, then continue.
+Start with one controlled case and check it before running the others:
 
 ```bash
-for INC in sample_checkout ctrl_insufficient ctrl_misleading ctrl_healthy; do
-  RUN=$(curl -s -X POST $API/api/incidents/$INC/investigations | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
-  echo "$INC $RUN"
-  until curl -s $API/api/investigations/$RUN | python3 -c 'import sys,json;s=json.load(sys.stdin)["status"];print(s);sys.exit(0 if s not in("queued","running") else 1)'; do sleep 3; done
-done
+python3 scripts/verify/investigate.py sample_checkout          # start, wait, evaluate, print the stored records
+python3 scripts/verify/investigate.py ctrl_insufficient
+python3 scripts/verify/investigate.py ctrl_misleading
+python3 scripts/verify/investigate.py ctrl_healthy
+python3 scripts/verify/investigate.py --run <run_id>           # re-print an existing run
 ```
 
-Inspect each run. Record run ids, model id, agent version/hash, errors and timings:
+Each run stores `provider` (`openrouter`), the exact `model_id`, `served_models`, `upstream_providers` and `cost_total`. Each model turn step stores the served model, generation id, finish reason, cost, retries and wait time. Each evaluation stores `provider` and `model_id`.
+
+## 5. Benchmarks (only with enough daily capacity)
 
 ```bash
-curl -s $API/api/investigations/<run_id>          # status, answer, citations, provider, model, version, hashes
-curl -s $API/api/investigations/<run_id>/steps    # tool calls, results, timings, errors
-curl -s $API/api/incidents/<incident_id>/investigations   # list, with latest_evaluation
+curl -s "$API/api/model/capacity?agent_versions=v1,v2"      # worst case, reserve, remaining, sufficient
 ```
 
-## 4. Evaluate each run
+Start a benchmark only when the capacity check passes for that version. On the 50-requests/day tier, the controlled suite needs v1 = 32 + 10 reserve and v2 = 40 + 10. Both fit only on separate UTC days, each starting with a full counter. On the 1000/day tier, both fit in one day. Use the same model id for both runs. The guard compares the served models and the dated endpoint snapshots, so a model change between the two days blocks promotion instead of passing silently. Run them one at a time:
 
 ```bash
-curl -s -X POST $API/api/investigations/<run_id>/evaluations      # 201; run must be terminal (409 otherwise)
-curl -s $API/api/investigations/<run_id>/evaluations
-curl -s $API/api/evaluations/<evaluation_id>                      # includes ground truth (evaluator view only)
+curl -s -X POST $API/api/benchmarks -H 'content-type: application/json' -d '{"agent_version":"v1"}'
+# wait for "completed" on GET /api/benchmarks/<id>, then
+curl -s -X POST $API/api/benchmarks -H 'content-type: application/json' -d '{"agent_version":"v2"}'
+curl -s "$API/api/benchmarks/compare?baseline=<v1_id>&candidate=<v2_id>"
 ```
 
-Record the evaluation ids, scores and failure categories. For the labeled cases, check whether an `insufficient_evidence` answer was produced where evidence is lacking and whether citations are real ids.
+An optional `"model_id"` pins a comparison model for both runs. It goes through the same policy and verification. Each benchmark records the verification id and the serving endpoint names, which carry the dated snapshot (for example `nvidia/nemotron-3.5-super-vl-20261015:free`).
 
-## 5. Benchmarks: v1, then v2 (one at a time)
+The promotion guard blocks on any of these:
 
-A second start while one is running returns 409. Wait for `completed` before starting the next.
+- `model_mismatch`: different requested ids.
+- `router_model`: a router id.
+- `served_model_mismatch`: more than one distinct served model across the two benchmarks.
+- `model_snapshot_mismatch`: different endpoint snapshots.
 
-```bash
-BM1=$(curl -s -X POST $API/api/benchmarks -H 'content-type: application/json' -d '{"agent_version":"v1"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
-until curl -s $API/api/benchmarks/$BM1 | python3 -c 'import sys,json;s=json.load(sys.stdin)["status"];print(s);sys.exit(0 if s!="running" else 1)'; do sleep 10; done
-
-BM2=$(curl -s -X POST $API/api/benchmarks -H 'content-type: application/json' -d '{"agent_version":"v2"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
-until curl -s $API/api/benchmarks/$BM2 | python3 -c 'import sys,json;s=json.load(sys.stdin)["status"];print(s);sys.exit(0 if s!="running" else 1)'; do sleep 10; done
-
-curl -s $API/api/benchmarks                                    # list
-curl -s "$API/api/benchmarks/compare?baseline=$BM1&candidate=$BM2"
-curl -s $API/api/regressions
-```
-
-Check that both benchmarks are `completed`, that no case is `skipped` or failed for infrastructure reasons (otherwise the comparison is partly incomparable), and that the provider is the real model, not `protocol-stub`.
+It also keeps the existing reasons (`stub_benchmark`, `regressions:N`, `incomparable:N`, `no_improvement_needs_reason` and others).
 
 ## 6. Guarded activation attempt (ask the owner first)
 
 ```bash
 curl -s -X POST $API/api/agent-versions/v2/activate -H 'content-type: application/json' \
-  -d "{\"baseline_benchmark_id\":\"$BM1\",\"candidate_benchmark_id\":\"$BM2\",\"reason\":\"<why, based on the comparison>\"}"
-curl -s $API/api/agent-versions
+  -d '{"baseline_benchmark_id":"<v1_id>","candidate_benchmark_id":"<v2_id>","reason":"<why, based on the comparison>"}'
 ```
 
-Expected: a 409 with `reasons` when the guard blocks (for example `regressions:N` or `no_improvement_needs_reason`). Do not use `"force": true` to get around a regression. If activation succeeds, `POST $API/api/agent-versions/rollback` is available to undo it.
+Do not use `"force": true` to get around a regression. `POST $API/api/agent-versions/rollback` undoes an activation.
 
 ## 7. Restart and determinism check
 
-Stop the backend, start it again (step 2), then:
-
-```bash
-curl -s -X POST $API/api/investigations/<run_id>/evaluations      # re-evaluate the saved run
-curl -s "$API/api/benchmarks/compare?baseline=$BM1&candidate=$BM2"
-curl -s $API/api/agent-versions
-```
-
-The new evaluation of an unchanged saved run should give the same score and findings as before the restart, and the comparison and version history should be unchanged. Note: model outputs are not deterministic across fresh runs; only re-evaluation of saved runs is expected to be identical.
+Stop the backend, start it again, re-evaluate saved runs (`POST /api/investigations/<run_id>/evaluations`) and compare with the earlier evaluation: metrics, failures, score and `run_content_hash` must be identical. Model outputs are not deterministic across fresh runs, even at temperature 0, so only re-evaluation of saved runs is expected to match.
 
 ## 8. What to record in `docs/KIRO_BUILD_LOG.md`
 
-Append an entry with the date and:
-
-- The exact commands run and the model provider/id used (never the key or base URL credentials).
-- Run ids, evaluation ids, benchmark ids, per-case scores and failure categories for both versions.
-- The comparison summary (improved, regressed, unchanged) and any regressions, stated as observed.
-- The activation attempt response, including guard reasons.
-- Pre/post-restart evaluation equality result.
-- Failures and errors (provider errors, timeouts, `uncited_diagnosis`, skipped cases), not only successes.
-- What remains unverified.
+- Date, model id, served model, endpoint snapshot, verification id (never the key).
+- Run ids, evaluation ids, benchmark ids, per-case scores and failure categories.
+- Requests used versus the daily counter, tokens, durations, retries, cost (expected 0).
+- The comparison and the activation attempt response, including guard reasons.
+- Failures and errors, not only successes, and what remains unverified.

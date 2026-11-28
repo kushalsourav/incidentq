@@ -84,6 +84,18 @@ describe('RunReport', () => {
     expect(screen.getByText(/model timeout/)).toBeInTheDocument()
     expect(screen.queryByText(/PROBABLE ROOT CAUSE/)).not.toBeInTheDocument()
   })
+  it('shows the served model, upstream provider and reported cost when the API returns them', () => {
+    render(<RunReport run={baseRun({ provider: 'openrouter', model_id: 'vendor/m:free', served_models: ['vendor/m:free'], upstream_providers: ['Vendor'], cost_total: 0 })} />)
+    expect(screen.getByLabelText('Served model')).toHaveTextContent('served by vendor/m:free via Vendor · reported cost 0')
+  })
+  it('omits the served-model line when the provider reported none', () => {
+    render(<RunReport run={baseRun({ served_models: [] })} />)
+    expect(screen.queryByLabelText('Served model')).not.toBeInTheDocument()
+  })
+  it('names a free-only policy failure as reported', () => {
+    render(<RunReport run={baseRun({ status: 'failed', failure_reason: 'policy_violation' })} />)
+    expect(screen.getByText(/policy violation/)).toBeInTheDocument()
+  })
 })
 
 describe('ScoreCard', () => {

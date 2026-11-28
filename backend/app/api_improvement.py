@@ -8,7 +8,7 @@ from .improvement import benchmark, proposals, versions
 from .investigator.provider import ProviderUnavailable
 
 router = APIRouter()
-CODES = {"not_found": 404, "invalid": 422, "conflict": 409}
+CODES = {"not_found": 404, "invalid": 422, "conflict": 409, "capacity": 429}
 
 
 class _In(BaseModel):
@@ -20,6 +20,8 @@ class BenchmarkIn(_In):
     suite: str = Field(default="controlled", max_length=20)
     split: str | None = Field(default=None, max_length=10)
     max_cases: int | None = Field(default=None, ge=1, le=100)
+    # Optional pinned model for comparison runs; it must pass the same free-only policy. Default: INCIDENTIQ_MODEL_ID.
+    model_id: str | None = Field(default=None, max_length=200)
 
 
 class ActivateIn(_In):
@@ -112,7 +114,7 @@ def proposal_status(pid: str, body: ProposalStatusIn):
 @router.post("/api/benchmarks", status_code=202)
 def start_benchmark(body: BenchmarkIn, background: BackgroundTasks, source=Depends(provider_source)):
     try:
-        provider = source.get()
+        provider = source.get(body.model_id) if body.model_id else source.get()
     except ProviderUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
     try:

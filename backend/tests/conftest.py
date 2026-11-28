@@ -15,8 +15,10 @@ UNLABELED_FIXTURE = b'{"timestamp":"2026-11-20T10:00:00Z","service":"orders","le
 def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setenv("INCIDENTIQ_ENV_FILE", str(tmp_path / "no-such.env"))  # never read a developer's real backend/.env in tests
     monkeypatch.setenv("INCIDENTIQ_DB_PATH", str(tmp_path / "test.sqlite"))
-    for name in ("INCIDENTIQ_MODEL_PROVIDER", "INCIDENTIQ_MODEL_ID", "INCIDENTIQ_MODEL_API_KEY", "INCIDENTIQ_MODEL_BASE_URL", "INCIDENTIQ_BENCHMARK_DIR"):
+    for name in ("INCIDENTIQ_MODEL_PROVIDER", "INCIDENTIQ_MODEL_ID", "INCIDENTIQ_MODEL_API_KEY", "INCIDENTIQ_MODEL_BASE_URL", "INCIDENTIQ_BENCHMARK_DIR",
+                 "INCIDENTIQ_MODEL_POLICY", "INCIDENTIQ_MODEL_MAX_RETRIES", "INCIDENTIQ_MODEL_RETRY_MAX_WAIT_S", "INCIDENTIQ_MODEL_VERIFY_TTL_HOURS"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("INCIDENTIQ_MODEL_MIN_INTERVAL_S", "0")  # no request pacing delays in tests (pacing has its own test)
     yield
     app.dependency_overrides.clear()
 

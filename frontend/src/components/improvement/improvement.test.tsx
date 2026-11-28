@@ -112,6 +112,20 @@ describe('ImprovementScreen', () => {
     expect(forced.body).toEqual({ baseline_benchmark_id: 'b1', candidate_benchmark_id: 'b2', reason: 'accepted risk for test', force: true })
   })
 
+  it('explains the model pinning guard reasons', async () => {
+    mockApi({
+      'POST /api/agent-versions/v2/activate': () => ({ status: 409, body: { detail: { message: 'Promotion blocked', reasons: ['router_model', 'served_model_mismatch', 'model_snapshot_mismatch'] } } }),
+    })
+    renderScreen()
+    await userEvent.selectOptions(await screen.findByLabelText('Baseline benchmark'), 'b1')
+    await userEvent.selectOptions(screen.getByLabelText('Candidate benchmark'), 'b2')
+    await userEvent.click(within(screen.getByRole('row', { name: 'Version v2' })).getByRole('button', { name: 'Activate…' }))
+    const blocked = await screen.findByRole('alert', { name: 'Promotion blocked' })
+    expect(blocked).toHaveTextContent('router model id')
+    expect(blocked).toHaveTextContent('more than one distinct model')
+    expect(blocked).toHaveTextContent('dated model snapshot')
+  })
+
   it('activates with a reason when nothing improved and reports what the server recorded (regression)', async () => {
     const calls = mockApi({
       'POST /api/agent-versions/v2/activate': init => {

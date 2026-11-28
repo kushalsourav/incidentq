@@ -5,6 +5,7 @@ from . import runs_store as rs
 from .evaluation import service as evaluation_service
 from .evaluation.scoring import EVALUATOR_VERSION
 from .improvement.versions import active_config
+from .investigator.model_policy import incident_problem
 from .investigator.provider import ModelProvider, ProviderUnavailable, get_provider, provider_status
 from .investigator.runner import execute_run
 from .store import get_evidence, get_incident
@@ -18,8 +19,8 @@ class EnvProviderSource:
     def status(self) -> tuple[bool, str | None]:
         return provider_status()
 
-    def get(self) -> ModelProvider:
-        return get_provider()
+    def get(self, model_id: str | None = None) -> ModelProvider:
+        return get_provider(model_id)
 
 
 def provider_source() -> EnvProviderSource:
@@ -40,6 +41,9 @@ def start_investigation(incident_id: str, background: BackgroundTasks, source=De
         provider = source.get()
     except ProviderUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
+    blocked = incident_problem(provider, incident)
+    if blocked:
+        raise HTTPException(403, blocked)
     config = active_config()
     try:
         run = rs.create_run(incident_id, agent_config_version=config.version, agent_config_hash=config.config_hash, provider=provider.name,
@@ -122,5 +126,8 @@ def evidence_by_id(evidence_id: str):
 def health_payload(source) -> dict:
     ok, reason = source.status()
     from .readonly import enabled as read_only
+    from .api_model import model_status
+    status = model_status()
     return {"status": "ok", "phase": "m5", "ai_investigator_available": ok and not read_only(), "ai_investigator_reason": "Read-only demo instance" if read_only() else reason,
-            "evaluator_version": EVALUATOR_VERSION, "read_only": read_only()}
+            "evaluator_version": EVALUATOR_VERSION, "read_only": read_only(),
+            "model": {k: status[k] for k in ("policy", "model_id", "endpoint")} | {"verified": bool(status["verification"] and status["verification"]["ok"] and status["verification"]["fresh"])}}

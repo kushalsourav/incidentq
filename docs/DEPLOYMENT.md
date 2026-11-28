@@ -37,3 +37,10 @@ docker compose down -v
    ```
 3. Follow the checklist in `SECURITY_REVIEW.md`.
 4. Pin the base images by digest and re-run the dependency audits.
+
+## Model policy in any deployment
+
+- Inference is limited to OpenRouter `:free` model variants (`INCIDENTIQ_MODEL_POLICY=free_only`, the only supported value). Put `INCIDENTIQ_MODEL_ID`, `INCIDENTIQ_MODEL_API_KEY` and `INCIDENTIQ_MODEL_BASE_URL=https://openrouter.ai/api/v1` in the secrets file, never in the image or the frontend. Details: `docs/REAL_MODEL_VERIFICATION.md`.
+- The backend container needs outbound HTTPS to `openrouter.ai` for catalog verification, the daily request counter and completions. Without it, investigations return 503 and nothing falls back to another model.
+- Free endpoints may log prompts. Uploads and live-connector incidents are refused for remote free models (HTTP 403), so a deployment that ingests real customer or production logs cannot investigate them with this configuration.
+- Free-model limits apply per account: 20 requests per minute, and 50 requests per day (1000 after buying at least 10 credits). One investigation used 6 to 7 requests on 2026-11-28. A judge-facing write workflow therefore needs its own daily cap below the account limit.

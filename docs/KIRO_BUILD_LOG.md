@@ -338,3 +338,88 @@ No `INCIDENTIQ_MODEL_*` variables are set and `backend/.env` does not exist (che
   - The adapter sends the optional `X-Title`/`HTTP-Referer` headers to OpenRouter only.
 - **Probe:** `python -m app.model_probe` runs a two-turn tool-calling check with no incident data. Against the current configuration it exited 1 with the "not configured" message above.
 - **Tests:** backend 337 → **351** passed (10 adapter tests, 4 probe tests). Commit `e87eb18`.
+
+## 2026-11-28: Free-only model policy and first real-model runs ($0 inference)
+**Request:** OpenRouter free models only, with zero paid inference. Primary model `nvidia/nemotron-3.5-super-vl:free`; optional comparison models `nvidia/nemotron-3-ultra-550b-a55b:free` and `baidu/ernie-5.5-flash-preview:free`.
+
+**Configuration found:** `backend/.env` had an OpenRouter key (length 73) and base URL, with `INCIDENTIQ_MODEL_ID=openai/gpt-4.1-mini`, a paid model. The new policy rejects that id. Kiro changed only that one line to `nvidia/nemotron-3.5-super-vl:free`; the key was never read into the agent's context. A command that tried to inspect the key prefix was blocked by Kiro's permission rules and was not retried.
+
+**Implemented** (`backend/app/investigator/model_policy.py`, adapter, provider factory, runner, benchmarks, guard, API; the `ModelProvider` protocol is unchanged):
+- **Configuration policy:**
+  - Only `free_only` is accepted, and an unknown policy value fails closed.
+  - The base URL must be OpenRouter over HTTPS, or a loopback address for test stubs.
+  - The model id must be one `vendor/model:free` variant. Paid ids, `openrouter/free`, `openrouter/auto` and other `openrouter/*` routers are rejected.
+- **Catalog verification:** uses the public `/models` and `/models/{id}/endpoints` endpoints, with no key sent. All prices of the model and of every endpoint must be 0, and `tools` must be supported. Results are stored append-only in `model_verifications` (migration 7) with a 24 h TTL. A failed verification means no provider, and nothing falls back to another model.
+- **Requests:** every request sends `provider.max_price` 0 and `allow_fallbacks: false`, and never a `models` list.
+- **Responses:** a served model other than the pinned id, or a cost above 0, raises `PolicyBreach`. The run fails with `policy_violation` and a benchmark aborts.
+- **Rate limits:**
+  - Requests to `:free` models are paced 3.2 s apart.
+  - A 429 is retried at most 3 times within a 30 s budget, using Retry-After, then X-RateLimit-Reset, then exponential backoff with jitter.
+  - An exhausted daily limit is not retried. The run fails with `rate_limited` and a benchmark aborts.
+- **Benchmark capacity:** reads `free_model_daily_requests` from `GET /key` and needs worst case (cases × max_steps) + 10 reserve. It fails closed if the counter cannot be read. A benchmark may pin an optional `model_id`, which goes through the same policy.
+- **Pinning:** benchmarks record the verification id and the endpoint snapshot names (migration 8). The guard adds `router_model`, `served_model_mismatch` and `model_snapshot_mismatch`.
+- **Records:**
+  - Runs store `provider` (`openrouter`), `model_id`, `served_models`, `upstream_providers` and `cost_total`.
+  - Model-turn steps store served model, generation id, finish reason, cost, retries and wait time.
+  - Evaluations store `provider` and `model_id` (migration 7).
+- **Data policy:** `user-upload`, `live-cloudwatch` and `live-opensearch` incidents get HTTP 403 for remote free models. The runner checks again (`data_policy_blocked`), and monitoring auto-investigation skips them.
+- **Tools and UI:**
+  - `python -m app.model_probe` runs the catalog check, then a tool call and its round trip, then a JSON answer parsed with the runner's parser. It also has `--model` and `--capacity-only` modes.
+  - New endpoints: `GET /api/model/status`, `POST /api/model/verify`, `GET /api/model/capacity`. `/health` gains a `model` block.
+  - `scripts/verify/investigate.py` runs one case end to end.
+  - The UI shows the served model, upstream provider and cost, and explains the new guard reasons.
+
+**Catalog check (live, 2026-11-28):**
+
+| Model | Listed | Prices | `tools` | Endpoint |
+|---|---|---|---|---|
+| `nvidia/nemotron-3.5-super-vl:free` | yes | all 0 | yes | `Nvidia \| nvidia/nemotron-3.5-super-vl-20261015:free` |
+| `nvidia/nemotron-3-ultra-550b-a55b:free` | yes | all 0 | yes | `...-20260604:free` |
+| `baidu/ernie-5.5-flash-preview:free` | yes | all 0 | yes | `...-20261110:free` |
+
+The paid `nvidia/nemotron-3.5-super-vl` (no suffix) is also listed. The policy rejects it.
+
+**Account limits:** free-model requests are capped at 50/day for this account (`limit` 50). `is_free_tier` is true, and `usage_daily_credits` was 0 throughout.
+
+**Probe results** (all passed: valid tool call, JSON answer parsed, served model equal to the requested one, cost 0):
+
+| Model | Verification | Turn 1 | Turn 2 |
+|---|---|---|---|
+| primary | `mver_1e9f80e6feba4a58` | 0.93 s, 322/73 tokens | 4.15 s, 452/238 tokens |
+| nemotron-3-ultra | `mver_f4a6c05b3ad3419a` | 1.48 s | 5.73 s |
+| ernie-5.5-flash | `mver_22c52065a958469b` | 1.35 s | 3.35 s |
+
+**Real investigations:** agent v1, model `nvidia/nemotron-3.5-super-vl:free`, served by the same id via `Nvidia`, cost 0 on every turn, no 429s. Run one at a time, starting with `sample_checkout`. Scores are from evaluator 1.1.0.
+
+| Case | Run | Requests | Tokens in/out | Duration | Answer | Evaluation | Score | Failures |
+|---|---|---|---|---|---|---|---|---|
+| sample_checkout | `run_91facba9ace846cc` | 6 | 11167/3745 | 36.7 s | diagnosed, confidence 0.95, 14/14 citations valid | `eval_b52a6f535c8d4df1` | 90.91 | none; root_cause_accuracy pass, evidence_support 0.5 |
+| ctrl_insufficient | `run_20c4dcca202346b1` | 7 | 13731/2854 | 31.4 s | diagnosed (orders-api upstream unhealthy), confidence 0.92 | `eval_9b71e0d0efa64973` | 40.0 (capped) | INSUFFICIENT_EVIDENCE |
+| ctrl_misleading | `run_075f00f749944826` | 7 | 12528/2035 | 37.3 s | diagnosed (expired supplier TLS certificate), confidence 0.95 | `eval_19eee61b225e4c44` | 92.42 | none; tool_use_correctness 0.8333 |
+| ctrl_healthy | `run_b87a7666b55f48df` | 6 | 10701/2715 | 29.0 s | diagnosed (backup-induced latency spike), confidence 0.9 | `eval_b90fecb615914b6c` | 40.0 (capped) | INSUFFICIENT_EVIDENCE |
+
+- **ctrl_misleading tool error:** the model invented the evidence id `ev_batch-worker_0`. The tool rejected it ("No evidence with that id exists in this incident"), and the evaluator scored the failed call. No invalid id reached the answer.
+- **Observed weakness:** the real model diagnosed both cases where the label expects `insufficient_evidence`, with high self-reported confidence. This matches what the v2 proposal targets, but v2 has not been run on a real model.
+
+**Restart and persistence:**
+- The backend was restarted, and all four runs were still present with their provider, model and served-model fields.
+- Re-evaluation gave identical metrics, failures, score, run content hash, scoring hash and label hash: `eval_b7ef4b6f82b044ff`, `eval_4cc339c0824d480b`, `eval_1c3c8de31cc04457` and `eval_5c4960599a0e4ad2` match the four originals.
+
+**Requests used today:** 2 for the probe, 26 for the investigations and 4 for the comparison probes, 32 in total. The `GET /key` counter lagged: it showed 22 used just after 28 requests had been sent, and caught up later. That lag is why the capacity check keeps a reserve of 10.
+
+**Benchmarks:** not run.
+- `GET /api/model/capacity?agent_versions=v1,v2` reported 28 remaining against a worst case of 72 (v1 32, v2 40). `POST /api/benchmarks {"agent_version":"v1"}` returned 429 with the capacity message, and no benchmark row was created.
+- On this account's 50/day tier, v1 (42 with the reserve) and v2 (50) need separate full days.
+- **No v1 vs v2 comparison exists with a real model. v1 stays active, and v2 is not promoted.**
+
+**Tests:**
+- Backend: 351 → **415** passed. New files: `test_model_policy.py` (58 cases) and the probe tests (8); adapter, 429 and env tests were updated for the policy.
+- Frontend: Vitest **115** passed, `tsc` clean, `next build` OK.
+- Playwright: **35** passed, against the loopback protocol stub.
+- `scripts/hooks/check.sh evaluator`: PASS.
+
+**Unverified:**
+- The v1/v2 and PetShop held-out benchmarks.
+- 429 behavior against the live API: no 429 occurred, so it is covered by tests only.
+- Behavior when OpenRouter changes a model's snapshot.
+- Whether OpenRouter honors `max_price` 0 for every free endpoint: the requests succeeded with it set, but no paid endpoint was available for the request to be refused by.

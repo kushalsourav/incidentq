@@ -70,6 +70,9 @@ def test_env_configuration(monkeypatch):
     monkeypatch.setenv("INCIDENTIQ_MODEL_PROVIDER", "openai_compatible")
     monkeypatch.setenv("INCIDENTIQ_MODEL_ID", "some-model")
     monkeypatch.setenv("INCIDENTIQ_MODEL_API_KEY", KEY)
+    ok, reason = provider_status()  # free-only policy: no base URL means no endpoint we can vouch for
+    assert ok is False and "INCIDENTIQ_MODEL_BASE_URL" in reason
+    monkeypatch.setenv("INCIDENTIQ_MODEL_BASE_URL", "http://127.0.0.1:9/v1")
     assert provider_status() == (True, None)
     p = get_provider()
     assert p.model_id == "some-model" and p.name == "openai_compatible"
@@ -99,13 +102,13 @@ def test_http_200_choice_error_is_a_failure(monkeypatch):
 
 
 def test_records_served_model_generation_cost_and_finish_reason(monkeypatch):
-    body = {"id": "gen-abc", "model": "vendor/model-b", "choices": [{"finish_reason": "tool_calls", "message": {"content": None, "tool_calls": [
+    body = {"id": "gen-abc", "model": "vendor/model-a-20261015", "provider": "Vendor", "choices": [{"finish_reason": "tool_calls", "message": {"content": None, "tool_calls": [
         {"id": "c1", "type": "function", "function": {"name": "search_evidence", "arguments": "{}"}},
         {"id": "c2", "type": "function", "function": {"name": "list_services", "arguments": "{}"}}]}}],
-        "usage": {"prompt_tokens": 5, "completion_tokens": 2, "cost": 0.00012}}
+        "usage": {"prompt_tokens": 5, "completion_tokens": 2, "cost": 0}}
     monkeypatch.setattr(httpx, "post", lambda *a, **k: response(200, body))
     r = call(openrouter())
-    assert (r.served_model, r.generation_id, r.finish_reason, r.cost) == ("vendor/model-b", "gen-abc", "tool_calls", 0.00012)
+    assert (r.served_model, r.generation_id, r.finish_reason, r.cost, r.upstream_provider) == ("vendor/model-a-20261015", "gen-abc", "tool_calls", 0, "Vendor")
     assert r.tool_call.id == "c1" and r.extra_tool_calls == 1
 
 

@@ -3,11 +3,14 @@
 Evaluator-side module: it lists labeled incidents but passes no label to the investigator.
 """
 from __future__ import annotations
+import json
+import os
 import sqlite3
 import uuid
 from datetime import datetime, timezone
 from .. import runs_store as rs
 from ..evaluation import service as evaluation_service
+from ..investigator import model_policy as mp
 from ..investigator.provider import ModelProvider
 from ..investigator.runner import execute_run
 from ..store import connect
@@ -41,11 +44,16 @@ def create(agent_version: str, provider: ModelProvider, suite: str = "controlled
         cases = cases[:max_cases]
     if not cases:
         raise BenchmarkError("invalid", f"No labeled cases are loaded for suite {suite}" + (f", split {split}" if split else "") + ". Import the dataset first.")
+    if mp.is_router_id(provider.model_id):
+        raise BenchmarkError("invalid", "Router model ids pick a different model per request and cannot be benchmarked; pin one model")
+    _check_capacity(provider, len(cases), cfg.limits.max_steps)
     bid = f"bench_{uuid.uuid4().hex[:16]}"
+    verification_id, endpoints = _pinned_snapshot(provider)
     try:
         with connect() as conn:
-            conn.execute("INSERT INTO benchmark_runs (id, created_at, agent_version, agent_config_hash, status, provider, model_id, suite, split) VALUES (?,?,?,?,?,?,?,?,?)",
-                         (bid, _now(), agent_version, cfg.config_hash, "running", provider.name, provider.model_id, suite, split))
+            conn.execute("INSERT INTO benchmark_runs (id, created_at, agent_version, agent_config_hash, status, provider, model_id, suite, split, model_verification_id, model_endpoints_json) "
+                         "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                         (bid, _now(), agent_version, cfg.config_hash, "running", provider.name, provider.model_id, suite, split, verification_id, json.dumps(endpoints)))
     except sqlite3.IntegrityError as exc:
         # Benchmarks run one at a time: concurrent ones would collide on the one-active-run-per-incident rule
         # and produce skipped, incomparable cases.
@@ -54,6 +62,44 @@ def create(agent_version: str, provider: ModelProvider, suite: str = "controlled
         for incident in cases:
             conn.execute("INSERT INTO benchmark_cases (benchmark_id, incident_id, status) VALUES (?,?,?)", (bid, incident, "pending"))
     return get(bid)  # type: ignore[return-value]
+
+
+def _pinned_snapshot(provider: ModelProvider) -> tuple[str | None, list[str]]:
+    """The catalog verification used for this provider and the serving endpoint names it listed. Endpoint names carry
+    the dated model snapshot (for example `...-20261015:free`), which the response `model` field does not."""
+    vid = getattr(provider, "verification_id", None)
+    if not vid:
+        return None, []
+    with connect() as conn:
+        row = conn.execute("SELECT details_json FROM model_verifications WHERE id=?", (vid,)).fetchone()
+    names = sorted({e.get("name", "") for e in (json.loads(row["details_json"]).get("endpoints") or [])}) if row else []
+    return vid, names
+
+
+def reserve_requests() -> int:
+    """Safety margin: OpenRouter's free-model counter lags behind requests just sent (observed 2026-11-28)."""
+    try:
+        return max(0, min(int(os.environ.get("INCIDENTIQ_FREE_REQUEST_RESERVE", "10")), 500))
+    except ValueError:
+        return 10
+
+
+def _check_capacity(provider: ModelProvider, case_count: int, max_steps: int) -> None:
+    """Remote free models: refuse to start unless today's remaining free-model requests cover the worst case.
+    Fails closed when the counter cannot be read. Local endpoints report no capacity and are not limited."""
+    if not mp.is_remote_free(provider):
+        return
+    needed = mp.estimate_requests(case_count, max_steps)
+    cap = provider.capacity() if hasattr(provider, "capacity") else {"available": False, "reason": "provider does not report capacity"}
+    if not cap.get("available"):
+        raise BenchmarkError("capacity", f"Free-model request capacity could not be checked ({cap.get('reason', 'unknown')}); benchmark not started")
+    remaining, reserve = cap["free_model_daily_requests"]["remaining"], reserve_requests()
+    if remaining < needed + reserve:
+        raise BenchmarkError("capacity", f"Not enough free-model requests left today: {remaining} remaining, up to {needed} needed "
+                                         f"({case_count} cases x {max_steps} steps) plus a reserve of {reserve}. Wait for the daily reset (00:00 UTC).")
+
+
+ABORT_REASONS = ("policy_violation", "rate_limited")
 
 
 def recover_interrupted() -> int:
@@ -91,6 +137,16 @@ def execute(bid: str, provider: ModelProvider) -> None:
                 _set_case(bid, incident, status="done", evaluation_id=ev["id"])
             except evaluation_service.EvaluationError as exc:
                 _set_case(bid, incident, status="error", error=str(exc)[:300])
+            reason = (rs.get_run(run["id"]) or {}).get("failure_reason")
+            if reason in ABORT_REASONS:
+                # Stop instead of spending more requests: a policy breach must not continue, and a persistent 429
+                # would make every remaining case fail for infrastructure reasons.
+                for later in bm["cases"]:
+                    if later["incident_id"] > incident:
+                        _set_case(bid, later["incident_id"], status="skipped", error=f"benchmark aborted after {reason}")
+                with connect() as conn:
+                    conn.execute("UPDATE benchmark_runs SET status='failed', finished_at=?, error=? WHERE id=?", (_now(), f"aborted: {reason} on {incident}", bid))
+                return
         with connect() as conn:
             conn.execute("UPDATE benchmark_runs SET status='completed', finished_at=? WHERE id=?", (_now(), bid))
     except Exception as exc:  # noqa: BLE001 - recorded on the benchmark
@@ -104,7 +160,11 @@ def get(bid: str) -> dict | None:
         if not r:
             return None
         cases = [dict(c) for c in conn.execute("SELECT * FROM benchmark_cases WHERE benchmark_id=? ORDER BY incident_id", (bid,))]
-    return {**dict(r), "cases": cases}
+        served = conn.execute("SELECT r.served_models_json FROM benchmark_cases c JOIN investigation_runs r ON r.id = c.run_id WHERE c.benchmark_id=?", (bid,)).fetchall()
+    served_models = sorted({m for row in served for m in json.loads(row["served_models_json"] or "[]")})
+    out = {**dict(r), "cases": cases, "served_models": served_models}
+    out["model_endpoints"] = json.loads(out.pop("model_endpoints_json", None) or "[]")
+    return out
 
 
 def list_benchmarks() -> list[dict]:

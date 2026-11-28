@@ -78,15 +78,18 @@ python -m pip install -r requirements.txt
 # Optional: enable the AI investigator. Either export the variables below, or copy backend/.env.example to
 # backend/.env (git-ignored; run chmod 600 on it). The backend loads backend/.env at start-up and real
 # environment variables take precedence. Only INCIDENTIQ_* names are read. The browser never sees them.
+# Model policy: OpenRouter free models only ($0 inference). Paid ids, router ids (openrouter/free, openrouter/auto)
+# and other hosts are rejected; the model is checked in the public OpenRouter catalog before investigations start.
 export INCIDENTIQ_MODEL_PROVIDER=openai_compatible
-export INCIDENTIQ_MODEL_ID=<model name>
-export INCIDENTIQ_MODEL_API_KEY=<key>
-export INCIDENTIQ_MODEL_BASE_URL=https://api.openai.com/v1   # or another OpenAI-compatible endpoint
+export INCIDENTIQ_MODEL_ID=nvidia/nemotron-3.5-super-vl:free
+export INCIDENTIQ_MODEL_API_KEY=<openrouter key>
+export INCIDENTIQ_MODEL_BASE_URL=https://openrouter.ai/api/v1
+python -m app.model_probe          # 2 free requests: tool calling and JSON answer check
 
 uvicorn app.main:app --reload --port 8000
 ```
 
-Open http://localhost:8000/docs. Four controlled cases are seeded on first start; existing incidents are never modified. Without the model variables the app still works for browsing, and starting an investigation returns `503` naming the missing variables.
+Open http://localhost:8000/docs. Four controlled cases are seeded on first start; existing incidents are never modified. Without the model variables the app still works for browsing, and starting an investigation returns `503` naming the missing variables. Uploaded and live-connector incidents are not sent to free remote models (HTTP 403), because free endpoints may log prompts. Free models are limited to 20 requests per minute and 50 or 1000 requests per day, depending on the account. See `docs/REAL_MODEL_VERIFICATION.md` for the policy, limits and runbook.
 
 ### Frontend (separate terminal)
 

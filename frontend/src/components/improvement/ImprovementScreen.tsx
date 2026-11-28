@@ -14,6 +14,9 @@ const REASON_TEXT: Record<string, string> = {
   candidate_version_mismatch: 'the candidate benchmark is for a different version', no_improvement_needs_reason: 'no case improved; give a reason to promote anyway',
   already_active: 'already active', stub_benchmark: 'a benchmark used the protocol stub, which ignores prompts; it is not evidence about a version',
   model_mismatch: 'the two benchmarks used different models', case_set_mismatch: 'the two benchmarks ran different cases',
+  router_model: 'a benchmark used a router model id, which picks a different model per request; pin one model',
+  served_model_mismatch: 'the provider served more than one distinct model across the two benchmarks',
+  model_snapshot_mismatch: 'the catalog listed a different dated model snapshot for one of the benchmarks',
   scoring_mismatch: 'the evaluations used different evaluator or scoring versions', comparison_missing: 'no comparison of completed benchmarks',
 }
 const reasonText = (r: string) => (r.startsWith('regressions:') ? `${r.split(':')[1]} case(s) regressed` : r.startsWith('incomparable:') ? `${r.split(':')[1]} case(s) could not be compared` : REASON_TEXT[r] ?? r)

@@ -120,9 +120,31 @@ def test_served_model_metadata_is_recorded_in_steps(client, evidence_ids, config
 
 
 def test_http_200_error_body_becomes_failed_run(client, configured):
-    configured([(200, {"error": {"code": 429, "message": f"rate limited {KEY}"}})])
+    configured([(200, {"error": {"code": 502, "message": f"upstream down {KEY}"}})])
     run_id = client.post("/api/incidents/sample_checkout/investigations").json()["id"]
     run = client.get(f"/api/investigations/{run_id}").json()
     steps = client.get(f"/api/investigations/{run_id}/steps").json()["items"]
     assert run["status"] == "failed" and run["failure_reason"] == "provider_error" and run["answer"] is None
-    assert "429" in steps[-1]["error"] and KEY not in json.dumps(steps) and KEY not in dump_tables()
+    assert "502" in steps[-1]["error"] and KEY not in json.dumps(steps) and KEY not in dump_tables()
+
+
+def test_persistent_429_is_retried_a_bounded_number_of_times(client, configured, monkeypatch):
+    monkeypatch.setenv("INCIDENTIQ_MODEL_MAX_RETRIES", "2")
+    monkeypatch.setenv("INCIDENTIQ_MODEL_RETRY_MAX_WAIT_S", "0")  # no real sleeping in tests
+    stub = configured([(429, {"error": {"code": 429, "message": "Rate limit exceeded"}}), (200, {"error": {"code": 429, "message": "x"}}),
+                       (429, {"error": {"code": 429}}), completion(content="unused")])
+    run_id = client.post("/api/incidents/sample_checkout/investigations").json()["id"]
+    run = client.get(f"/api/investigations/{run_id}").json()
+    steps = client.get(f"/api/investigations/{run_id}/steps").json()["items"]
+    assert run["status"] == "failed" and run["failure_reason"] == "rate_limited"
+    assert len(stub.seen) == 3 and "429" in steps[-1]["error"] and "2 retries" in steps[-1]["error"]
+
+
+def test_429_then_success_records_the_retry(client, evidence_ids, configured, monkeypatch):
+    monkeypatch.setenv("INCIDENTIQ_MODEL_RETRY_MAX_WAIT_S", "0")
+    final = json.dumps({"status": "insufficient_evidence", "summary": "s"})
+    configured([(429, {"error": {"code": 429}}), completion(content=final)])
+    run_id = client.post("/api/incidents/sample_checkout/investigations").json()["id"]
+    assert client.get(f"/api/investigations/{run_id}").json()["status"] == "succeeded"
+    turn = [json.loads(s["result_json"]) for s in client.get(f"/api/investigations/{run_id}/steps").json()["items"] if s["kind"] == "model_turn"][0]
+    assert turn["rate_limit_retries"] == 1
