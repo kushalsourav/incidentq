@@ -327,3 +327,14 @@ No `INCIDENTIQ_MODEL_*` variables are set and `backend/.env` does not exist (che
 - **Docker:** compose validated, both images built, and a smoke test run in public-demo mode (details in `docs/DEPLOYMENT.md`), including one real problem found: the permissions of the mounted secret file. **Not deployed and not published.**
 - **Audits:** `npm audit --omit=dev` found 0 vulnerabilities. `pip-audit -r backend/requirements.txt` found no known vulnerabilities.
 - **Docs added:** `docs/SECURITY_REVIEW.md`, `docs/DEPLOYMENT.md`, `docs/DEMO_PLAN.md`, `THIRD_PARTY_NOTICES.md`. The MIT `LICENSE` is unchanged.
+
+## 2026-11-28: Real-model verification, Task 1 (blocked on credentials)
+- **Configuration check** (variable names and value lengths only, no values printed): `backend/.env` has `INCIDENTIQ_MODEL_PROVIDER=openai_compatible`, but `INCIDENTIQ_MODEL_ID`, `INCIDENTIQ_MODEL_API_KEY` and `INCIDENTIQ_MODEL_BASE_URL` are empty. No `INCIDENTIQ_*` variable is set in the shell environment. `provider_status()` reports `Model not configured. Set: INCIDENTIQ_MODEL_ID, INCIDENTIQ_MODEL_API_KEY`.
+- **Not run:** no real-model investigation, evaluation, benchmark, comparison or activation attempt was made. No real-model results exist yet. v1 remains active and v2 is not promoted.
+- **Adapter hardening for OpenRouter** (from the OpenRouter API reference and error docs):
+  - HTTP-200 responses with a top-level `error` or `choices[0].error` become `provider_error` failed runs. Only the provider error code is recorded.
+  - Each `model_turn` step records `served_model`, `generation_id`, `finish_reason` and `cost`, but only when the provider reports them.
+  - Requests set `parallel_tool_calls: false`. If a model still returns extra calls, they are counted and recorded but not executed.
+  - The adapter sends the optional `X-Title`/`HTTP-Referer` headers to OpenRouter only.
+- **Probe:** `python -m app.model_probe` runs a two-turn tool-calling check with no incident data. Against the current configuration it exited 1 with the "not configured" message above.
+- **Tests:** backend 337 → **351** passed (10 adapter tests, 4 probe tests). Commit `e87eb18`.
