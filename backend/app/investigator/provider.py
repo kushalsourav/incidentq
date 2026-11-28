@@ -30,6 +30,12 @@ class ModelResponse:
     tool_call: ToolCallRequest | None = None
     tokens_in: int | None = None
     tokens_out: int | None = None
+    # Provider-reported metadata (optional; recorded per model turn for reproducibility).
+    served_model: str | None = None      # model that actually served the request (may differ under routing)
+    generation_id: str | None = None     # provider generation/response id
+    finish_reason: str | None = None
+    cost: float | None = None            # provider-reported cost when available (OpenRouter usage.cost)
+    extra_tool_calls: int = 0            # tool calls beyond the first, ignored because tools run one at a time
 
 
 class ModelProvider(Protocol):

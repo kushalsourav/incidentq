@@ -21,7 +21,24 @@ INCIDENTIQ_MODEL_API_KEY=<api-key>
 INCIDENTIQ_MODEL_BASE_URL=<https://your-openai-compatible-endpoint/v1>   # optional
 ```
 
+For OpenRouter, use `INCIDENTIQ_MODEL_BASE_URL=https://openrouter.ai/api/v1` and a model id that supports tool calling (OpenRouter lists this per model as "tools" in its supported parameters). Optional attribution headers: `INCIDENTIQ_APP_TITLE` (default `IncidentIQ`, sent as `X-Title`) and `INCIDENTIQ_APP_URL` (sent as `HTTP-Referer`).
+
 Never commit `.env`, never echo the key, never put it in the frontend or in `NEXT_PUBLIC_*`.
+
+### 1a. Tool-calling probe (one cheap request pair, no incident data)
+
+```bash
+cd backend
+.venv/bin/python -m app.model_probe      # exit 0 only if the model returned a valid tool call and then accepted the tool result
+```
+
+The JSON report lists the requested and served model ids, finish reasons, tokens, cost (when the provider reports it) and latency. If it fails, do not start investigations: fix the model choice or configuration first.
+
+### OpenRouter behavior the adapter handles
+
+- Errors raised during generation can arrive with HTTP 200 (top-level `error` or `choices[0].error`). They become failed runs with `provider_error`; only the provider error code is recorded, never the message body.
+- The served model (response `model`) can differ from the requested id. Each `model_turn` step records `served_model`, `generation_id`, `finish_reason` and `cost` when the provider reports them. Check `served_model` in the steps before treating two benchmarks as the same model.
+- Requests send `parallel_tool_calls: false`. If a model still returns several calls, only the first is executed and the step records `ignored_parallel_tool_calls`.
 
 ## 2. Start the backend
 

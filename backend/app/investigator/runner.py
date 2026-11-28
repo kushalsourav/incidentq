@@ -92,9 +92,16 @@ def execute_run(run_id: str, provider: ModelProvider, config: AgentConfig, repo:
                 saw_tokens = True
                 tokens_in += response.tokens_in or 0
                 tokens_out += response.tokens_out or 0
-            rs.append_step(run_id, "model_turn", started_at=step_started,
-                           result={"content": redact(response.content or "")[:2000], "tool": response.tool_call.name if response.tool_call else None,
-                                   "tokens_in": response.tokens_in, "tokens_out": response.tokens_out})
+            turn = {"content": redact(response.content or "")[:2000], "tool": response.tool_call.name if response.tool_call else None,
+                    "tokens_in": response.tokens_in, "tokens_out": response.tokens_out}
+            # Provider metadata is recorded only when the provider reported it (never fabricated).
+            for key in ("served_model", "generation_id", "finish_reason", "cost"):
+                value = getattr(response, key, None)
+                if value is not None:
+                    turn[key] = redact(value)[:200] if isinstance(value, str) else value
+            if getattr(response, "extra_tool_calls", 0):
+                turn["ignored_parallel_tool_calls"] = response.extra_tool_calls
+            rs.append_step(run_id, "model_turn", started_at=step_started, result=turn)
             if response.tool_call is not None:
                 call = response.tool_call
                 if tool_calls >= limits.max_tool_calls:

@@ -75,3 +75,72 @@ def test_env_configuration(monkeypatch):
     assert p.model_id == "some-model" and p.name == "openai_compatible"
     monkeypatch.setenv("INCIDENTIQ_MODEL_PROVIDER", "other")
     assert provider_status()[0] is False
+
+
+# --- OpenRouter-specific response handling ---------------------------------------------------------------------
+
+def openrouter():
+    return OpenAICompatibleProvider("vendor/model-a", KEY, "https://openrouter.ai/api/v1")
+
+
+def test_http_200_top_level_error_is_a_failure(monkeypatch):
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: response(200, {"error": {"code": 502, "message": f"upstream died {KEY}"}}))
+    with pytest.raises(ProviderError) as e:
+        call(openrouter())
+    assert "502" in str(e.value) and KEY not in str(e.value) and "upstream died" not in str(e.value)
+
+
+def test_http_200_choice_error_is_a_failure(monkeypatch):
+    body = {"id": "gen-1", "model": "vendor/model-a", "choices": [{"finish_reason": "error", "error": {"code": "server_error", "message": "mid-stream"}, "message": {"content": ""}}]}
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: response(200, body))
+    with pytest.raises(ProviderError) as e:
+        call(openrouter())
+    assert "server_error" in str(e.value)
+
+
+def test_records_served_model_generation_cost_and_finish_reason(monkeypatch):
+    body = {"id": "gen-abc", "model": "vendor/model-b", "choices": [{"finish_reason": "tool_calls", "message": {"content": None, "tool_calls": [
+        {"id": "c1", "type": "function", "function": {"name": "search_evidence", "arguments": "{}"}},
+        {"id": "c2", "type": "function", "function": {"name": "list_services", "arguments": "{}"}}]}}],
+        "usage": {"prompt_tokens": 5, "completion_tokens": 2, "cost": 0.00012}}
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: response(200, body))
+    r = call(openrouter())
+    assert (r.served_model, r.generation_id, r.finish_reason, r.cost) == ("vendor/model-b", "gen-abc", "tool_calls", 0.00012)
+    assert r.tool_call.id == "c1" and r.extra_tool_calls == 1
+
+
+def test_openrouter_headers_and_single_tool_call_request(monkeypatch):
+    seen = {}
+
+    def post(url, json, timeout, headers):
+        seen.update(body=json, headers=headers)
+        return response(200, {"choices": [{"message": {"content": "ok"}}]})
+    monkeypatch.setattr(httpx, "post", post)
+    monkeypatch.delenv("INCIDENTIQ_APP_URL", raising=False)
+    r = call(openrouter())
+    assert r.content == "ok" and r.served_model is None and r.cost is None
+    assert seen["headers"]["X-Title"] == "IncidentIQ" and "HTTP-Referer" not in seen["headers"]
+    assert seen["body"]["parallel_tool_calls"] is False and seen["body"]["model"] == "vendor/model-a"
+
+
+def test_non_openrouter_sends_no_attribution_headers(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(httpx, "post", lambda url, json, timeout, headers: seen.update(headers=headers) or response(200, {"choices": [{"message": {"content": "x"}}]}))
+    call(make())
+    assert set(seen["headers"]) == {"Authorization"}
+
+
+def test_content_parts_are_joined(monkeypatch):
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: response(200, {"choices": [{"message": {"content": [{"type": "text", "text": "a"}, {"type": "text", "text": "b"}]}}]}))
+    assert call(make()).content == "ab"
+
+
+def test_http_error_reports_provider_code_only(monkeypatch):
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: response(402, {"error": {"code": "insufficient_credits", "message": f"key {KEY} has no credits"}}))
+    with pytest.raises(ProviderError) as e:
+        call(openrouter())
+    assert "HTTP 402" in str(e.value) and "insufficient_credits" in str(e.value) and KEY not in str(e.value) and "no credits" not in str(e.value)
+
+
+def test_repr_never_contains_key():
+    assert KEY not in repr(openrouter())

@@ -101,3 +101,28 @@ def test_unreachable_endpoint_is_failed_not_fabricated(client, monkeypatch):
     run_id = client.post("/api/incidents/sample_checkout/investigations").json()["id"]
     run = client.get(f"/api/investigations/{run_id}").json()
     assert run["status"] == "failed" and run["answer"] is None
+
+
+def test_served_model_metadata_is_recorded_in_steps(client, evidence_ids, configured):
+    ids = evidence_ids("sample_checkout")
+    final = json.dumps({"status": "insufficient_evidence", "summary": "not enough data", "next_checks": ["db metrics"]})
+    code, first = completion(tool=("list_services", {}))
+    first.update(id="gen-111", model="vendor/served-model")
+    first["choices"][0]["finish_reason"] = "tool_calls"
+    first["usage"]["cost"] = 0.0004
+    configured([(code, first), completion(content=final)])
+    run_id = client.post("/api/incidents/sample_checkout/investigations").json()["id"]
+    assert client.get(f"/api/investigations/{run_id}").json()["status"] == "succeeded"
+    turns = [json.loads(s["result_json"]) for s in client.get(f"/api/investigations/{run_id}/steps").json()["items"] if s["kind"] == "model_turn"]
+    assert turns[0]["served_model"] == "vendor/served-model" and turns[0]["generation_id"] == "gen-111"
+    assert turns[0]["finish_reason"] == "tool_calls" and turns[0]["cost"] == 0.0004
+    assert "served_model" not in turns[1] and "cost" not in turns[1]  # not reported by the provider, so not recorded
+
+
+def test_http_200_error_body_becomes_failed_run(client, configured):
+    configured([(200, {"error": {"code": 429, "message": f"rate limited {KEY}"}})])
+    run_id = client.post("/api/incidents/sample_checkout/investigations").json()["id"]
+    run = client.get(f"/api/investigations/{run_id}").json()
+    steps = client.get(f"/api/investigations/{run_id}/steps").json()["items"]
+    assert run["status"] == "failed" and run["failure_reason"] == "provider_error" and run["answer"] is None
+    assert "429" in steps[-1]["error"] and KEY not in json.dumps(steps) and KEY not in dump_tables()
