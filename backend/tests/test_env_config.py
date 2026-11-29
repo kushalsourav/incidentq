@@ -58,6 +58,59 @@ def test_app_startup_loads_env_file_and_health_never_shows_the_key(tmp_path, mon
             os.environ.pop(name, None)
 
 
+def _unreadable_env_file(tmp_path, name="secret-model.env"):
+    """A real file with credentials-like content that this process cannot read (chmod 000). Skips when it can still be read (root)."""
+    f = tmp_path / "locked-dir" / name
+    f.parent.mkdir()
+    f.write_text(f"INCIDENTIQ_MODEL_PROVIDER=openai_compatible\nINCIDENTIQ_MODEL_ID=file-model\nINCIDENTIQ_MODEL_API_KEY={KEY}\n")
+    f.chmod(0o000)
+    try:
+        f.read_text()
+    except PermissionError:
+        return f
+    f.chmod(0o600)
+    pytest.skip("this process can read a chmod 000 file (running as root); the unreadable-secret case cannot be reproduced")
+
+
+def test_unreadable_env_file_logs_only_file_name_and_error_type(tmp_path, caplog):
+    """Requirement 15.3: an unreadable secrets file is reported by name and error type, never by content or directory."""
+    f = _unreadable_env_file(tmp_path)
+    try:
+        env: dict = {}
+        with caplog.at_level(logging.DEBUG, logger="incidentiq.env"):
+            assert load_env_file(f, env) == []
+        assert env == {}  # nothing was loaded
+        assert caplog.records, "an unreadable secrets file must be reported, not skipped silently"
+        text = caplog.text
+        assert f.name in text and "PermissionError" in text
+        for forbidden in (KEY, "INCIDENTIQ_MODEL_API_KEY", "file-model", "openai_compatible", str(f.parent), "locked-dir"):
+            assert forbidden not in text, f"log output leaked {forbidden!r}"
+        assert all(r.exc_info is None for r in caplog.records)  # no traceback (it would carry the full path)
+    finally:
+        f.chmod(0o600)
+
+
+def test_backend_starts_without_a_model_when_the_secrets_file_is_unreadable(tmp_path, monkeypatch, caplog):
+    f = _unreadable_env_file(tmp_path)
+    monkeypatch.setenv("INCIDENTIQ_ENV_FILE", str(f))
+    for name in ("INCIDENTIQ_MODEL_PROVIDER", "INCIDENTIQ_MODEL_ID", "INCIDENTIQ_MODEL_API_KEY", "INCIDENTIQ_MODEL_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    try:
+        with caplog.at_level(logging.WARNING, logger="incidentiq.env"):
+            with TestClient(app) as client:
+                health = client.get("/health")
+                assert health.status_code == 200
+                body = health.json()
+                assert body["ai_investigator_available"] is False and body["ai_investigator_reason"]
+                assert client.get("/api/incidents").status_code == 200  # the rest of the app works
+                assert client.post("/api/incidents/sample_checkout/investigations").status_code == 503  # no model: clear refusal
+                assert KEY not in health.text
+        assert "PermissionError" in caplog.text and f.name in caplog.text and KEY not in caplog.text
+        assert all(name not in os.environ for name in ("INCIDENTIQ_MODEL_API_KEY", "INCIDENTIQ_MODEL_ID"))
+    finally:
+        f.chmod(0o600)
+
+
 def test_provider_repr_does_not_include_the_key():
     p = OpenAICompatibleProvider("m", KEY, "http://x/v1")
     assert KEY not in repr(p) and KEY not in str(p)

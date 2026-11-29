@@ -208,3 +208,59 @@ def test_cannot_evaluate_unfinished_run(client):
     with pytest.raises(EvaluationError) as exc:
         evaluate_run(run["id"])
     assert exc.value.code == "run_not_terminal"
+# ---- outcome-leak text (task 6.1, failing-first; Requirements 10.4, 10.13, 12.1) ----
+# Shared phrase list and builders live in tests/leak_phrases.py. Metric `criteria` is static text and `claimed` is the run's own
+# answer text; both are exempt. Failure-code names, metric ids and numeric scores stay visible in the dev suite.
+from tests.leak_phrases import ANSWER_KINDS, OUTCOMES, STATIC_METRIC_TEXT, find_leaks, label_for, raw_evaluation, run_view
+from app.evaluation.service import strip_label_details
+_EXEMPT = (*STATIC_METRIC_TEXT, "claimed")
+def test_root_cause_accuracy_na_note_names_no_expected_outcome():
+    for outcome in ("healthy", "insufficient_evidence"):
+        for kind in ("diagnosed_match", "insufficient"):
+            m, _ = M.root_cause_accuracy(run_view(kind), label_for(outcome), INCIDENT, {"e1"})
+            assert m["status"] == "not_applicable"  # the status itself is unchanged by this task
+            assert find_leaks(m, _EXEMPT) == [], f"outcome={outcome} answer={kind} note={m['details']}"
+def test_insufficient_evidence_failure_message_and_details_name_no_expected_outcome():
+    for outcome in ("healthy", "insufficient_evidence"):
+        m, fails = M.insufficient_evidence_handling(run_view("diagnosed_match"), label_for(outcome), INCIDENT, {"e1"})
+        assert m["status"] == "fail" and m["value"] == 0.0
+        assert [(f["code"], f["severity"]) for f in fails] == [("INSUFFICIENT_EVIDENCE", "critical")]  # the code and severity stay visible
+        assert find_leaks([m, fails], _EXEMPT) == [], f"outcome={outcome} message={fails[0]['message']!r} details={m['details']}"
+        assert "expected" not in m["details"]  # the label-derived value belongs to the ground-truth path only
+        assert outcome not in m["details"].values()
+def test_no_metric_text_names_the_expected_outcome_for_any_label_and_answer():
+    """Wider than the two named strings: every note, detail and failure message of every metric, for every label outcome and answer shape."""
+    leaks = []
+    for outcome in OUTCOMES:
+        for kind in ANSWER_KINDS:
+            ev = raw_evaluation(outcome, kind)
+            leaks += [f"{outcome}/{kind} {hit}" for hit in find_leaks({"metrics": ev["metrics"], "failures": ev["failures"]}, _EXEMPT)]
+    assert leaks == []
+def test_strip_label_details_emits_no_expects_none_message():
+    for outcome in ("healthy", "insufficient_evidence"):
+        served = strip_label_details(raw_evaluation(outcome, "diagnosed_match"))
+        codes = [f["code"] for f in served["failures"]]
+        assert "INSUFFICIENT_EVIDENCE" in codes  # dev-suite output keeps the failure code
+        messages = [f["message"] for f in served["failures"]]
+        assert not any("expects none" in m for m in messages), messages
+        assert find_leaks(served["failures"]) == [], messages
+def test_served_metrics_after_strip_label_details_name_no_expected_outcome():
+    for outcome in ("healthy", "insufficient_evidence"):
+        for kind in ("diagnosed_match", "insufficient"):
+            served = strip_label_details(raw_evaluation(outcome, kind))
+            assert find_leaks(served["metrics"], _EXEMPT) == [], f"{outcome}/{kind}"
+def test_strip_label_details_withholds_outcome_specific_items_for_heldout_only():
+    for outcome, kind in (("healthy", "diagnosed_match"), ("root_cause", "diagnosed_wrong"), ("root_cause", "diagnosed_match")):
+        dev = strip_label_details(raw_evaluation(outcome, kind))
+        held = strip_label_details(raw_evaluation(outcome, kind), heldout=True)
+        assert {m["id"]: m["status"] for m in dev["metrics"]}["root_cause_accuracy"] != "withheld"  # dev output is unchanged
+        status = {m["id"]: m for m in held["metrics"]}
+        for mid in ("root_cause_accuracy", "evidence_support", "insufficient_evidence_handling"):
+            assert status[mid]["status"] == "withheld" and status[mid]["value"] is None and status[mid]["refs"] == {"steps": [], "evidence_ids": []}
+        assert status["citation_integrity"]["status"] != "withheld"  # metrics that exist for every outcome stay visible
+        assert not {f["code"] for f in held["failures"]} & {"INSUFFICIENT_EVIDENCE", "WRONG_ROOT_CAUSE", "MISSED_CRITICAL_EVIDENCE"}
+        assert held["overall_score"] == dev["overall_score"] and held["score_cap_applied"] == dev["score_cap_applied"]  # numeric score and cap flag stay
+        assert not {"root_cause_accuracy", "evidence_support", "insufficient_evidence_handling"} & set(held["score"]["scored_metrics"])
+        for code in ("INSUFFICIENT_EVIDENCE", "WRONG_ROOT_CAUSE", "MISSED_CRITICAL_EVIDENCE"):
+            assert code not in held["score"]["score_note"]
+        assert find_leaks({"metrics": held["metrics"], "failures": held["failures"], "score": held["score"]}, _EXEMPT) == [], (outcome, kind)

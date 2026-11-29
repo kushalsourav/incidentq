@@ -15,6 +15,8 @@ The submission deadline is **Friday 4 December 2026**. Work runs in this order:
 
 While a benchmark waits for the 00:00 UTC free-request reset, work continues on submission-blocker tasks that need no model requests (Requirement 26.3).
 
+**Revised 2026-11-29, after the Phase 1 report.** The owner decisions in Notes ("Owner decisions of 2026-11-29") change scope and order: v2 promotion was rejected, v3 candidate development is authorized, Task 8 is deferred, Tasks 15.5 and 15.6 move ahead of optional Phase 2, and new Tasks 17 to 19 (runtime repair, v3, v3 benchmarks) run before Task 11. Where the numbered list above disagrees with Notes ("Execution order"), Notes governs.
+
 ## Tasks
 
 - [x] 1. Verify the independent audit and set up test tooling
@@ -157,7 +159,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
   - Ensure all tests pass, ask the user if questions arise.
   - _Requirements: 7.4, 24.2, 24.7, 24.9, 24.10_
 
-- [-] 5. MANDATORY STOP-AND-REPORT GATE: send the Phase1_Report and wait for the User
+- [x] 5. MANDATORY STOP-AND-REPORT GATE: send the Phase1_Report and wait for the User
   - Send the Phase1_Report to the User. It contains the benchmark, run and evaluation ids, per-case outcomes, Abstention_Case and Preserved_Case results, guard reasons, requests used, model id, snapshot names, Evaluator version, scoring config hash and the reliability-reviewer verdict
   - State the outcome as measured, including no change and regressions. Describe v2 as better only when `v2_better` is true
   - If Phase 1 ended without a recorded comparison (capacity refusal, failed benchmark or a pair that is not comparable), list the steps that did not complete
@@ -172,8 +174,8 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
   - Ensure all tests pass, ask the user if questions arise.
   - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7, 6.8, 6.9, 6.10, 6.11, 6.12, 10.21, 10.22, 12.5_
 
-- [ ] 6. Submission blocker: fix outcome leaks in MCP, the read API and proposals
-  - [ ] 6.1 Write failing-first tests for the known outcome-leak strings
+- [x] 6. Submission blocker: fix outcome leaks in MCP, the read API and proposals
+  - [x] 6.1 Write failing-first tests for the known outcome-leak strings
     - In `backend/tests/test_evaluator.py`, assert that the `root_cause_accuracy` NA note (`backend/app/evaluation/metrics.py` near line 112) and the `insufficient_evidence_handling` FAIL message and `details.expected|claimed` (near line 239) contain no expected-outcome wording in investigator- or MCP-visible output
     - In the same file, assert that `strip_label_details` (`backend/app/evaluation/service.py`) emits no "expects none" message
     - In `backend/tests/test_mcp_server.py`, assert the same for `_strip_labels`. Also assert that for split `heldout` the `insufficient_evidence_handling` status and the `INSUFFICIENT_EVIDENCE` code are withheld
@@ -181,29 +183,29 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Confirm that each new test fails on the current code before any fix
     - _Requirements: 10.4, 10.13, 10.29, 12.1_
 
-  - [ ] 6.2 Make the metric text outcome-neutral in `metrics.py`
+  - [x] 6.2 Make the metric text outcome-neutral in `metrics.py`
     - Replace the outcome-naming text in metric `criteria`/`details` with fixed, outcome-neutral strings. Keep metric statuses, scores, weights and evidence refs unchanged, and keep label-derived values only in the ground-truth path
     - Leave `scoring.v1.json` unchanged. Run `scripts/hooks/check.sh evaluator` and confirm that metrics stay deterministic for identical inputs. Stored evaluations stay append-only and unmodified
     - _Requirements: 10.4, 10.13, 12.3, 12.4, 12.6_
 
-  - [ ] 6.3 Replace the "expects none" messages and withhold held-out outcome metrics
+  - [x] 6.3 Replace the "expects none" messages and withhold held-out outcome metrics
     - In `backend/app/evaluation/service.py` `strip_label_details` and `backend/mcp_server/server.py` `_strip_labels`, replace the message with fixed code-only text
     - For split `heldout`, withhold the `insufficient_evidence_handling` status and the `INSUFFICIENT_EVIDENCE` code, along with any other status or code that exists for only one expected outcome
     - Keep the MCP tool set read-only
     - _Requirements: 10.4, 10.13, 10.29, 18.4_
 
-  - [ ] 6.4 Reword the proposal template
+  - [x] 6.4 Reword the proposal template
     - In `backend/app/improvement/proposals.py`, reword `TEMPLATES["INSUFFICIENT_EVIDENCE"].weakness` so that it describes the failure code without naming the expected outcome
     - Keep `proposals.contains_label_text` passing and keep the template's link to the Stub_Derived_Proposal provenance intact
     - _Requirements: 10.6, 25.4_
 
-  - [ ] 6.5 Create a Real_Model_Proposal from a stored real-model evaluation
+  - [x] 6.5 Create a Real_Model_Proposal from a stored real-model evaluation
     - Create a proposal through the existing proposals endpoint from an evaluation of one of the real-model runs, such as an Abstention_Case. This makes no model request
     - Run the three Gate_Checks (`test_agent_config_and_prompt_contain_no_labels`, the `guard-label-leak` hook and `proposals.contains_label_text`) on it before using it anywhere
     - Record the proposal id, source run id, source evaluation id and model id in `docs/KIRO_BUILD_LOG.md`, kept separate from the Stub_Derived_Proposal `prop_4af6fa5772bd4e1b`
     - _Requirements: 10.6, 10.23, 10.26, 25.3, 25.4_
 
-  - [ ] 6.6 Write the required MCP indirect-leak tests
+  - [x] 6.6 Write the required MCP indirect-leak tests
     - In `backend/tests/test_mcp_server.py`, add tests for every tool and every case:
       - no output contains "expects", "expected", "expects none" or "should find no root cause"
       - "healthy", "transient" and "insufficient" appear only inside verbatim evidence content or Investigator answer text
@@ -219,18 +221,33 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - In `backend/tests/test_mcp_server.py`, use Hypothesis to generate Label_Fields and splits, call each tool, and assert phrase absence, fixed messages, invariance under label swap, and the held-out withholding of `insufficient_evidence_handling` and `INSUFFICIENT_EVIDENCE`. Use at least 100 examples. Skip when `mcp` is absent and run the equivalent assertions instead
     - **Validates: Requirements 10.13, 10.14, 10.15, 10.16, 10.17, 10.18, 10.19, 10.20, 10.29**
 
-- [ ] 7. Submission blocker: verify public-demo read-only mode in the backend and the frontend
-  - [ ] 7.1 Write the backend non-GET route enumeration test
+  - [x] 6.8 Write failing-first tests for read-time sanitization of historical evaluations
+    - Stored evaluations are append-only, so rows written before the 6.2 metric-text change keep their outcome-naming text. Sanitization therefore happens on read. Never modify a stored row, and never write to `backend/data/`
+    - Read the code that writes and serves evaluations (`backend/app/evaluation/metrics.py`, `backend/app/evaluation/service.py`, `backend/mcp_server/server.py`, `backend/app/improvement/proposals.py`) to derive the exact historical stored shape, as in `eval_7cec4e00a85a4092` and `eval_b52a6f535c8d4df1`: the `root_cause_accuracy` NA note, the `insufficient_evidence_handling` FAIL message with `details.expected` and `details.claimed`, and the "expects none" text. Insert a fixture row of that shape into a temporary database
+    - Assert that no outcome-implying phrasing appears for the fixture row when it is served through (a) MCP `get_evaluation`, `list_regression_failures`, `compare_benchmarks` and `get_proposal`, (b) the read API evaluation endpoints when ground truth is not included, and (c) proposals built from the row. Where the `mcp` package is absent, run the same assertions on the functions MCP wraps
+    - Assert that the critical failure codes, the score cap (for example the 40 cap where it applies) and the numeric scores stay visible, except for the held-out withholding of 6.3
+    - Confirm that each new test fails on the current code before 6.9 starts
+    - _Requirements: 10.4, 10.13, 10.14, 10.16, 10.29, 12.1, 12.6_
+
+  - [x] 6.9 Implement read-time sanitization and verify it on the real database read-only
+    - Add one shared sanitizing function in the evaluation service and use it from the MCP server, the read API evaluation endpoints (when ground truth is not included) and proposal construction. Keep stored rows, hashes and scores unchanged. Make the 6.8 tests pass
+    - Run `scripts/hooks/check.sh evaluator` and confirm that metrics stay deterministic for identical inputs
+    - Verify against the real database read-only (open `backend/data/incidentiq.sqlite` with a `mode=ro` URI, or use a copy made with the SQLite backup API): serve all 16 stored evaluations through every sanitized path and scan the output for "expects", "expected", "expects none", "should find no root cause" and for `healthy`, `transient` and `insufficient` outside verbatim evidence and Investigator answer text. Record the count of evaluations scanned and the matches (expected: none) in `docs/KIRO_BUILD_LOG.md`
+    - In the same check, confirm that the critical failure codes, the score cap and the numeric scores remain visible, so the evaluation stays useful
+    - _Requirements: 10.4, 10.13, 10.16, 12.2, 12.3, 12.6, 18.4_
+
+- [x] 7. Submission blocker: verify public-demo read-only mode in the backend and the frontend
+  - [x] 7.1 Write the backend non-GET route enumeration test
     - In `backend/tests/test_readonly.py`, enumerate every route in `app.routes` whose method is not GET, HEAD or OPTIONS. Assert HTTP 403 for each one while `INCIDENTIQ_PUBLIC_DEMO=on`
     - Assert that the monitoring scheduler stays off and that held-out Labels are withheld outside the evaluation report in this mode
     - _Requirements: 14.1, 14.3, 14.6_
 
-  - [ ] 7.2 Write the frontend proxy refusal test and search for `NEXT_PUBLIC_` variables
+  - [x] 7.2 Write the frontend proxy refusal test and search for `NEXT_PUBLIC_` variables
     - In `frontend/src/server/backend-proxy.test.ts`, assert that under public-demo mode `forward` refuses every `/api/*` method other than GET or HEAD before any backend fetch, and that the backend address comes only from `INCIDENTIQ_API_URL`
     - Search `frontend/` for `NEXT_PUBLIC_` and record that no such variable holds a backend address or secret
     - _Requirements: 14.2, 14.7_
 
-  - [ ] 7.3 Verify how saved runs display without model credentials
+  - [x] 7.3 Verify how saved runs display without model credentials
     - Add or extend a frontend test that renders saved incidents, evidence, investigations, evaluations, graphs and benchmarks with no model variables set
     - Assert that each saved real-model run shows its model id and wording that marks it as a saved run, not a live investigation
     - If the label is missing, write the failing test first, then add the label in the existing component
@@ -248,41 +265,46 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
 
 - [ ] 8. Submission blocker: fix Docker secret access
   - [ ] 8.1 Create the pre-Phase-3 tag and get the User's choice of fix
+    - **DEFERRED by owner decision (2026-11-29):** the public demo needs no model credentials. Do not ask for the fix choice, change secret-file permissions or change container identity without further authorization. If Phase 3 later resumes, the tag in the first bullet below must exist before 13.1
     - Create the Git tag for the commit before container changes (for example `pre-phase3-containers`). Block every container change until the tag exists
     - Ask the User to choose between aligning the host secret file owner to uid 10001 (`chown 10001 backend/.env.compose`) and running the backend service with `user: "<hostuid>:<hostgid>"`. Do not change secret-file permissions without approval
     - _Requirements: 15.2, 24.2, 24.5, 24.8_
 
-  - [ ] 8.2 Test the unreadable-secret fallback
+  - [x] 8.2 Test the unreadable-secret fallback
+    - Stays active under the owner decision of 2026-11-29: it is a test only and changes no permission, secret file or container identity
     - In `backend/tests/test_env_config.py`, assert that `envfile.load_env_file` given an unreadable file logs only the file name and error type (no content) and that the Backend starts without a model
     - If the test fails on the current code, fix it under Requirement 12
     - _Requirements: 15.3, 12.1_
 
   - [ ] 8.3 Apply the approved Compose fix
+    - **DEFERRED by owner decision (2026-11-29):** do not change `docker-compose.yml`, secret-file permissions or container identity without further authorization
     - Update `docker-compose.yml` according to the User's choice. Keep the host file not readable by group or other users, and keep the container non-root
     - Make the public-demo configuration start with an empty or absent secrets file and no model or connector credentials
     - Update `docs/DEPLOYMENT.md` to replace the recorded secret-access problem with the fix
     - _Requirements: 15.1, 15.2, 15.4_
 
   - [ ] 8.4 Verify the credentialed container reads its secret
+    - **DEFERRED by owner decision (2026-11-29):** depends on 8.3. Leave the checkbox unchecked and do not report Requirements 15.1 and 15.2 as passed
     - Start the backend container with credentials and confirm that it runs as uid 10001 (non-root), reads the mounted secret, and reports the model as configured in `/health`
     - Record the commands and results in `docs/KIRO_BUILD_LOG.md`, reporting variable names only
     - _Requirements: 15.1, 15.2, 2.2_
 
-- [ ] 9. Submission blocker: correct the documents and scan for secrets
-  - [ ] 9.1 Correct `README.md`, `docs/ROADMAP.md` and `docs/DEMO_PLAN.md`
+- [x] 9. Submission blocker: correct the documents and scan for secrets
+  - [x] 9.1 Correct `README.md`, `docs/ROADMAP.md` and `docs/DEMO_PLAN.md`
     - Replace the statements that no real-model investigation exists (`README.md` lines 7 and 59, `docs/ROADMAP.md` line 25, `docs/DEMO_PLAN.md` lines 3 and 17) with the fact that four real-model v1 investigations of the Controlled_Dev_Suite were run and evaluated on 2026-11-28
     - Keep real-model runs, Stub_Runs and benchmarks that have not run in separate, labeled statements. State the Phase 1 outcome exactly as the Phase1_Report records it, or state that it has not run
     - Describe `prop_4af6fa5772bd4e1b` as a Stub_Derived_Proposal from the deleted `/tmp/iq_m4demo` database, and v2 as written from it. Keep these statements separate from Real_Model_Proposal statements
     - Keep the recorded limits (live CloudWatch and OpenSearch unverified, no authentication, hosting not done). Keep all twelve modules and milestones M0 to M6 in `docs/ROADMAP.md`
     - _Requirements: 21.1, 21.2, 21.3, 21.4, 21.5, 25.1, 25.2, 25.4, 25.5_
 
-  - [ ] 9.2 Scan Git-tracked files for secrets
+  - [x] 9.2 Scan Git-tracked files for secrets
     - Scan the output of `git ls-files` for secret patterns (API-key formats, AWS keys, private keys, bearer tokens). Confirm that `backend/.env`, `.env.compose` files and SQLite databases are untracked, and that `.kiro/` is at the repository root and tracked
     - Record the result in `docs/KIRO_BUILD_LOG.md`, naming pattern categories only
     - _Requirements: 23.2, 23.3_
 
-- [ ] 10. Submission-blocker checkpoint: run the full suite and commit
+- [-] 10. Submission-blocker checkpoint: run the full suite and commit
   - Run backend `pytest`, plus frontend `npm run typecheck`, `npm test` and `npm run e2e`. Run `scripts/hooks/check.sh evaluator`. Record the counts in `docs/KIRO_BUILD_LOG.md`
+  - Record the deferred Task 8 criteria in `docs/KIRO_BUILD_LOG.md` as "not verified, deferred by owner decision of 2026-11-29": Requirements 15.1 and 15.2 (credentialed container reads its secret, secret-file protections), and the Compose change of 8.3. State that 8.1, 8.3 and 8.4 are unchecked. Do not mark any of them passed. Requirement 15.3 is covered by 8.2 only
   - Fix any failure under Requirement 12, then commit with a message naming the submission-blocker milestone
   - Ensure all tests pass, ask the user if questions arise.
   - _Requirements: 12.2, 12.3, 24.2, 24.7, 24.9, 24.10_
@@ -446,12 +468,14 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - _Requirements: 20.1, 20.2, 20.3, 20.4_
 
   - [ ] 15.5 Write the Demo_Script
+    - Owner decision of 2026-11-29: execute this task right after Task 10, ahead of Tasks 11 and 12. Draft it now with placeholders only for results that are not yet available (the v3 benchmarks of Tasks 18 and 19). Finalize it after the v3 report. Never fabricate a result, run id or benchmark id
     - Rewrite `docs/DEMO_PLAN.md` as a timed script of at most 2:50 covering detection, an evidence-grounded investigation, independent evaluation, a Kiro improvement task and a version comparison
     - Use the saved real-model runs and name their model and run ids. Take the improvement task from the Real_Model_Proposal of 6.5 and state that v2 was written from the Stub_Derived_Proposal
     - Show the Phase 1 comparison only if both benchmarks completed. Otherwise show only the guard refusing a Stub_Run comparison, with `protocol-stub` visible and narration identifying it as a test double
     - _Requirements: 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 25.1, 25.2_
 
   - [ ] 15.6 Prepare the GitHub and hackathon submission materials
+    - Owner decision of 2026-11-29: execute this task right after Task 10 together with 15.5, ahead of Tasks 11 and 12. Use placeholders only for results not yet available (v3 results). Finalize after the v3 report. Never fabricate a result. Link `docs/KIRO_USAGE.md` only once 15.4 has created it, otherwise leave a marked placeholder
     - Update the `README.md` setup instructions. Confirm `LICENSE`, and confirm that `THIRD_PARTY_NOTICES.md` includes PetShop CC-BY-4.0 and Loghub attribution
     - Write the Devpost text, the Kiro-usage explanation linking `docs/KIRO_USAGE.md`, and the Frankenstein category rationale in `docs/SUBMISSION.md`
     - Keep Stub_Derived_Proposal and Real_Model_Proposal statements separate and labeled. Ask the User before pushing to a remote, making the repository public or submitting any form
@@ -468,14 +492,125 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
   - Ensure all tests pass, ask the user if questions arise.
   - _Requirements: 23.3, 23.4, 24.2, 24.7, 24.9, 24.10_
 
+
+- [ ] 17. Workstream B: repair the investigation runtime (failing-first, scripted provider only, no model requests)
+  - [ ] 17.1 Handle several tool calls in one model turn
+    - In `backend/tests/test_runner.py`, add a failing-first test with the scripted provider test double (no network). The scripted model returns two or more tool calls in one assistant message although `parallel_tool_calls` is false. Reproduce that `backend/app/investigator/runner.py` (near line 121) executes only the first call and records `ignored_parallel_tool_calls`, leaving the other tool_call ids without a matching tool message
+    - Evaluate and record in `docs/KIRO_BUILD_LOG.md` two options: (a) execute all calls up to a small per-turn cap, answer every tool_call id, and count each call against `max_tool_calls`; (b) execute only the first call and return an explicit tool result for each ignored call id saying it was not executed, so the transcript stays valid for the chat API. Pick the minimal safe behaviour and state why
+    - Preserve the tool allowlist, valid tool-call ids, evidence provenance (citations only to retrieved evidence), step limits, `max_tool_calls`, deadline enforcement and the zero-cost model policy. Add assertions for each of these
+    - _Requirements: 12.1, 12.2, 24.6, 24.7_
+
+  - [ ] 17.2 Handle `finish_reason: length` with a bounded repair turn
+    - Reproduce with the scripted provider: (1) empty content with `finish_reason: length`, (2) truncated JSON with `finish_reason: length`. Today both are handled as generic invalid JSON
+    - Treat a length finish distinctly from generic invalid JSON. Add a repair path of at most one repair turn that stays inside `max_steps` and the total deadline. The repair message tells the model to answer concisely in compact JSON. No loop is possible beyond that one turn. Read the repair limit from the config field added in 17.4 (`repair_turns`), with a default that leaves v1 and v2 behaviour unchanged
+    - Add a test that a second length finish ends the run with a recorded failure reason instead of a further repair
+    - _Requirements: 12.1, 12.2, 24.6, 24.7_
+
+  - [ ] 17.3 Reserve final-answer steps so the tool loop cannot consume every step
+    - Reproduce with a scripted provider that always calls tools: the run uses every step and never gets a chance to give a final structured answer
+    - Add a config-driven `final_answer_reserve_steps` (field added in 17.4). When only the reserve remains, withhold tools (`tool_choice: none`, or no tools in the request) and tell the model to give its final answer now
+    - Decide whether the reserve default is 0 for v1 and v2 (their behaviour stays as it was) or whether the fix is deliberately applied to all versions. Record the choice and its consequence for benchmark comparability in `docs/KIRO_BUILD_LOG.md`. If applied to all versions, v1 must be re-benchmarked on the same runtime for any comparison
+    - Add tests for the reserve at 0 (unchanged behaviour) and at N, and for deadline and `max_tool_calls` enforcement while the reserve is active
+    - _Requirements: 12.1, 12.2, 24.6, 24.7_
+
+  - [ ] 17.4 Extend the config loader with optional fields and keep the v1 and v2 hashes unchanged
+    - Execute this sub-task first within Task 17, because 17.2 and 17.3 read its fields
+    - Confirm that `load_config` and `backend/app/improvement/versions.py` accept the new optional fields `final_answer_reserve_steps` and `repair_turns`, and reasoning controls only if the endpoint supports them (see 17.5). Add validation (types, non-negative integers, bounds against `max_steps`) and safe defaults that keep v1 and v2 behaviour unchanged
+    - Add a test asserting that the computed config hashes of v1 and v2 equal the recorded values (v1 `46ccadde…9526`, v2 `0a53c2ea…6bfe99`; take the full values from the Phase 1 Build_Log entry) and that `investigator.v1.*` and `investigator.v2.*` are not edited
+    - _Requirements: 12.1, 12.2, 12.5, 24.7_
+
+  - [ ] 17.5 Verify the endpoint output-token constraint and decide the v3 `max_output_tokens`
+    - Read the catalog and endpoint metadata stored for the Primary_Model (the snapshot records `max_completion_tokens` 131072). Look read-only at how OpenRouter counts reasoning tokens for this model (web research is allowed). Record the source links and the finding in `docs/KIRO_BUILD_LOG.md`
+    - Decide the v3 `max_output_tokens` from these facts and record the decision. Record whether the endpoint supports any reasoning control before 17.4 or v3 uses one
+    - Make no model requests
+    - _Requirements: 2.3, 12.5, 24.6_
+
+  - [ ] 17.6 Runtime-fix checkpoint: run the full suite and commit
+    - Run backend `.venv/bin/python -m pytest -q`, plus frontend `npm run typecheck`, `npm test` and `npm run e2e`. Run `scripts/hooks/check.sh evaluator`. Record the counts in `docs/KIRO_BUILD_LOG.md`
+    - Record explicitly that the Phase 1 v1 and v2 results were produced on the pre-fix runtime and are not comparable with any post-fix run
+    - Fix any failure under Requirement 12, then commit with a message naming the runtime repair
+    - Ensure all tests pass, ask the user if questions arise.
+    - _Requirements: 12.2, 12.3, 24.2, 24.7, 24.9, 24.10_
+
+- [ ] 18. Workstream C: develop and benchmark the v3 candidate (owner authorized development only, never activation)
+  - [ ] 18.1 Create the v3 agent config pair
+    - Create only `backend/agent_config/investigator.v3.json` and `backend/agent_config/investigator.v3.system.md`. Never edit any `investigator.v1.*` or `investigator.v2.*` file
+    - v3 contains no rule tailored to the existing controlled case labels, copies no wording from case manifest `notes`, and does not inherit v2 rules 8 to 10. It states a general investigative method, uses the `max_output_tokens` decided in 17.5, asks for concise valid JSON, and uses the bounded repair and final-answer reserve fields from 17.4
+    - Read the answer schema before writing the prompt. Allowed statuses are `diagnosed` and `insufficient_evidence`. Decide and record how a healthy or transient case is expressed in that schema. v3 must allow a genuine `insufficient_evidence` or healthy conclusion when the evidence warrants it. Change the schema only if a test proves it necessary, and record the change
+    - Do not describe v3 as derived from the Stub_Derived_Proposal
+    - _Requirements: 10.6, 12.5, 25.2, 25.4_
+
+  - [ ] 18.2 Run the label-isolation gates on v3 before any use
+    - Run `test_agent_config_and_prompt_contain_no_labels`, the `guard-label-leak` hook (`scripts/hooks`) and `proposals.contains_label_text` on v3
+    - Add a test that no phrase of 6 or more consecutive words (n-gram overlap) from any controlled or PetShop manifest `notes` or label field appears in the v3 prompt or config, and that no v3 file describes v3 as derived from a stub proposal
+    - Record the results in `docs/KIRO_BUILD_LOG.md`. If any gate fails, fix the leak source, and treat any v3 result produced before the fix as invalid
+    - _Requirements: 10.6, 10.23, 10.24, 10.25, 10.26, 10.27, 10.28_
+
+  - [ ] 18.3 Run one controlled smoke investigation with v3
+    - Real-model task. Use only `nvidia/nemotron-3.5-super-vl:free`, stay within the measured free allowance, never print, log, commit or pass the key value, label or prefix, and make no activation call. Pass `agent_version` explicitly; do not activate v3
+    - Choose one controlled dev case before running and record the choice and the reason in `docs/KIRO_BUILD_LOG.md`
+    - First run `.venv/bin/python -m app.model_probe --capacity-only`, keep the reserve at 10 or more, confirm the remaining allowance covers the case's v3 worst case (`max_steps`) plus the reserve, and confirm the catalog verification is fresh (run `model_policy.verify_model` again if it is not). Confirm zero cost and the served model after the run
+    - The local backend runs bound to `127.0.0.1` with the monitoring scheduler off and public-demo mode off. Ask the User to start it manually if a long-running process is needed
+    - If the smoke fails for a reason in runtime code, report the failure instead of changing the v3 prompt to reach the case's expected answer
+    - _Requirements: 2.1, 2.2, 2.3, 2.6, 2.7, 2.11, 2.12, 6.4, 24.4, 24.6_
+
+  - [ ] 18.4 Run two paired controlled benchmark pairs (v1 then v3, twice)
+    - Real-model task. Run only if 18.3 succeeded. Use only `nvidia/nemotron-3.5-super-vl:free`, stay within the measured free allowance, never print the key, and make no activation, rollback or forced-activation call
+    - For each pair, run v1 and then v3 with `suite:"controlled"`, `split:"dev"`, the same updated runtime, model, endpoint snapshot, scorer and case set. Run `.venv/bin/python -m app.model_probe --capacity-only` before EACH of the four benchmarks. Require remaining allowance of at least the worst case plus the reserve of 10 (v1: cases × v1 `max_steps`; v3: cases × v3 `max_steps`). Record the remaining and needed requests each time. If capacity is short, record it, report the earliest run time after 00:00 UTC and wait. No retries beyond this plan
+    - Record per pair: benchmark ids, per-case run and evaluation ids, per-case root-cause accuracy, successful abstentions (`insufficient_evidence_handling` or healthy handling pass), unanswered runs with reasons, trace errors (tool errors, invented ids, citation integrity), request consumption, zero cost and served-model verification, and the variability between the two pairs
+    - Compute each pair's guard verdict with the read-only helpers of `backend/app/improvement/phase1.py`. Extend them minimally if needed and keep them read-only: they never call `activate` or `rollback`
+    - Describe the results as small-sample, development-suite results
+    - _Requirements: 2.11, 2.12, 4.1, 4.2, 4.3, 4.4, 4.5, 4.7, 4.8, 4.9, 5.4, 5.5, 5.6, 5.7, 6.4, 11.3, 24.6_
+
+  - [ ] 18.5 Review the v3 evidence with the reliability-reviewer
+    - Invoke the read-only `reliability-reviewer` agent on the v3 config, gate results, benchmarks, comparisons, traces and guard verdicts. It makes no edits
+    - Record the exact tools it used, its verdict and its findings in `docs/KIRO_BUILD_LOG.md`
+    - _Requirements: 19.4, 19.5_
+
+- [ ] 19. Held-out stage and final stop-and-report for v3
+  - [ ] 19.1 Run the held-out paired benchmark (conditional)
+    - Run only if the 18.4 results justify it and the remaining allowance is at least the worst case plus the reserve. Otherwise record in `docs/KIRO_BUILD_LOG.md` that it was skipped, and whether the reason was capacity or that 18.4 did not justify it
+    - Reuse Tasks 11.1 to 11.9 as needed for unseen held-out cases (new insufficient-evidence and healthy or transient scenarios with outcome-neutral ids, split `heldout`, labels isolated, MCP never revealing outcomes). Sub-tasks executed under this task count as executed for the later graph entry
+    - Do not tune the v3 prompt after seeing held-out outcomes. If a gate failure or a fix is needed, record it and mark the held-out result invalid for v3
+    - Real-model task. Use only `nvidia/nemotron-3.5-super-vl:free`, stay within the measured free allowance, never print the key, and make no activation call. Check capacity before each benchmark
+    - Run the paired v1 and v3 held-out benchmark. Report controlled and PetShop results separately, with the match policy, label source and case count of each
+    - _Requirements: 2.11, 2.12, 8.4, 9.6, 9.7, 10.5, 10.11, 11.1, 11.2, 11.3, 26.5_
+
+  - [ ] 19.2 Final stop-and-report for v3 and wait for the owner
+    - Compute a NEW read-only promotion-guard verdict for v1 versus v3 for each controlled pair, and for the held-out pair if it ran, with `phase1.guard_verdict(baseline=<v1 benchmark>, candidate=<v3 benchmark>)`
+    - Report the benchmark, run and evaluation ids, per-case results, variability between pairs, the guard reasons, the reliability-reviewer findings and the caveats (small sample, development suite, post-fix runtime versus the pre-fix Phase 1 results). Describe v3 as better only when `phase1.v2_better` logic reports it
+    - STOP. Make no activation, rollback or forced activation of any version (v1, v2 or v3) and create or edit no versioned config file without a new explicit owner decision made after this verdict. v1 stays active. Tasks 11 to 14, 15.1 to 15.4, 15.7 and 16 follow only after the owner's next decision
+    - Ensure all tests pass, ask the user if questions arise.
+    - _Requirements: 5.7, 6.1, 6.3, 6.4, 6.5, 6.7, 6.9, 6.10, 6.11, 6.12_
+
 ## Notes
 
 - **Deadline:** all work is planned to finish before Friday 4 December 2026. Phase 1 and the submission blockers come first (Requirement 26.2).
-- **Ordering decision for the User:** the glossary counts the Demo_Script (15.5) and the Submission_Materials (15.6) as Submission_Blockers, and Requirement 26.2 says they come before Phase 2. This plan follows the requested order, which puts them in Phase 4. If time runs short, run 15.5 and 15.6 right after task 10.
-- **Required versus optional tests:** sub-tasks marked `*` are optional property-based tests (Hypothesis for the backend, fast-check for the frontend, at least 100 iterations, tagged `# Feature: submission-freeze-readiness, Property N: ...`). Tests that a requirement explicitly mandates (1.3, 6.1, 6.6, 7.1, 7.2, 11.2, 11.3, 11.7, 13.3) are not marked optional.
-- **Proven defects only:** every defect fix starts with a failing test (Requirement 12.1). Weights, caps and thresholds never change in `scoring.v1.json`. `investigator.v1.*` and `investigator.v2.*` are never edited, and a new agent config pair is added only after an explicit User decision at task 5.
-- **Real-model requests:** tasks 2.4–2.6, 3.1–3.2 and 11.10–11.11 make real-model requests and stay within the measured free allowance. The API key is never shown or logged.
-- **Approvals:** deleting data, changing secret-file permissions or `.kiro/settings/`, using paid models, deploying, and pushing or submitting all need User approval.
+- **Required versus optional tests:** sub-tasks marked `*` are optional property-based tests (Hypothesis for the backend, fast-check for the frontend, at least 100 iterations, tagged `# Feature: submission-freeze-readiness, Property N: ...`). They stay deferred and unchecked by owner decision, and no task depends on them. Tests that a requirement or an owner decision explicitly mandates (1.3, 6.1, 6.6, 6.8, 7.1, 7.2, 8.2, 11.2, 11.3, 11.7, 13.3, 17.x tests, 18.2) are not marked optional.
+- **Proven defects only:** every defect fix starts with a failing test (Requirement 12.1). Weights, caps and thresholds never change in `scoring.v1.json`. `investigator.v1.*` and `investigator.v2.*` are never edited. Only `investigator.v3.*` is added, under owner decision 3.
+- **Real-model requests:** tasks 2.4 to 2.6, 3.1, 3.2, 18.3, 18.4, 19.1 and the held-out benchmarks 11.10 and 11.11 make real-model requests. They stay within the measured free allowance, use only `nvidia/nemotron-3.5-super-vl:free`, never print the key and make no activation call. Tasks 17.1 to 17.4 use the scripted provider and make no model request.
+- **Approvals:** deleting data, changing secret-file permissions or `.kiro/settings/`, changing container identity, using paid models, deploying, pushing, submitting, and activating any agent version all need explicit owner approval.
+- **Post-task hook cost:** the post-task hook runs `scripts/hooks/check.sh all` after every completed task and takes about 2.5 minutes each time. Group closely related sub-tasks in one dispatch where that is safe (for example 6.2 to 6.4, or 17.2 and 17.3 together when they share one test file edit). Never group tasks across a real-model run or across the stop-and-report gates.
+- **Requirements trace for Tasks 17 to 19:** Workstreams B and C come from the owner decisions of 2026-11-29 and are not covered by `requirements.md`, which was not changed. Their `_Requirements:_` lines cite the nearest existing requirements only.
+
+### Owner decisions of 2026-11-29 (after the Phase 1 report)
+
+1. v2 promotion is REJECTED. The promotion guard was not overridden. v1 stays active.
+2. The `ctrl_insufficient` and `ctrl_healthy` ids stay unchanged. The hint is disclosed as a known Indirect_Leak.
+3. v3 candidate development is AUTHORIZED. This is not authorization to activate v3, v2 or any other version. No version is activated without a new explicit owner decision made after a new promotion-guard verdict has been reported.
+4. Submission readiness continues first with Tasks 6, 7, 9 and 10.
+5. Task 8 (credentialed Docker secret mount fix) is DEFERRED, because the public demo needs no model credentials. 8.1, 8.3 and 8.4 are marked deferred and stay unchecked. 8.2 remains as a test that changes no permission. Do not change secret-file permissions or container identity without further authorization. The Task 10 checkpoint records the deferred criteria and does not mark them passed. If Phase 3 later resumes, the pre-Phase-3 tag (first bullet of 8.1) must exist before 13.1, and creating it needs the owner's go-ahead.
+6. The Demo_Script (15.5) and the Submission_Materials (15.6) move ahead of optional Phase 2 (Tasks 11 and 12). Their numbering is unchanged. They are executed right after Task 10. The earlier "Ordering decision for the User" paragraph of this Notes section is resolved by this decision and no longer applies. Content about Phase 1 or v3 results is drafted with placeholders only for results not yet available, and is finalised after the v3 report. No result is ever fabricated.
+7. Inference stays free-only. All existing tests stay intact. The Demo_Snapshot stays out of Git.
+8. Optional property-based tests (marked `*`) stay deferred.
+
+### Execution order
+
+6.1 → 6.2, 6.3, 6.4 → 6.8 → 6.9 → 6.5, 6.6 → 7.x → 9.x → 10 (checkpoint, records deferred Task 8) → 15.5 and 15.6 (drafts with placeholders) → 17.4, 17.5 → 17.1 → 17.2 → 17.3 → 17.6 (checkpoint) → 18.1 → 18.2 → 18.3 → 18.4 → 18.5 → 19.1 (conditional) → 19.2 (STOP and report).
+
+After the stop, and only after the owner's next decision: deferred 8.1, 8.3, 8.4, then Tasks 11 and 12, Tasks 13 and 14, 15.1 to 15.4, 15.7, and Task 16. Finalise 15.5 and 15.6 with the v3 results at that point. Tasks 11.1 to 11.9 may already have been executed inside 19.1. Their graph entries then need no further work.
+
+Within Task 17, the sub-tasks run in the order 17.4, 17.5, 17.1, 17.2, 17.3 because 17.2 and 17.3 read the config fields added in 17.4, and 17.1 to 17.3 edit the same runner file.
 
 ## Task Dependency Graph
 
@@ -503,32 +638,48 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     { "id": 18, "tasks": ["5"] },
     { "id": 19, "tasks": ["6.1"] },
     { "id": 20, "tasks": ["6.2", "6.3", "6.4", "7.1", "7.2", "8.2"] },
-    { "id": 21, "tasks": ["6.5", "6.6", "7.3", "7.4", "7.5", "8.1"] },
-    { "id": 22, "tasks": ["6.7", "8.3", "9.2"] },
-    { "id": 23, "tasks": ["8.4", "9.1"] },
-    { "id": 24, "tasks": ["10"] },
-    { "id": 25, "tasks": ["11.1", "11.2", "11.3", "11.7"] },
-    { "id": 26, "tasks": ["11.4", "11.5", "11.6"] },
-    { "id": 27, "tasks": ["11.8"] },
-    { "id": 28, "tasks": ["11.9"] },
-    { "id": 29, "tasks": ["11.10"] },
-    { "id": 30, "tasks": ["11.11"] },
-    { "id": 31, "tasks": ["11.12"] },
-    { "id": 32, "tasks": ["12"] },
-    { "id": 33, "tasks": ["13.1", "13.2", "13.7"] },
-    { "id": 34, "tasks": ["13.3"] },
-    { "id": 35, "tasks": ["13.4"] },
-    { "id": 36, "tasks": ["13.5", "13.6"] },
-    { "id": 37, "tasks": ["13.8"] },
-    { "id": 38, "tasks": ["13.9"] },
-    { "id": 39, "tasks": ["14"] },
-    { "id": 40, "tasks": ["15.1"] },
-    { "id": 41, "tasks": ["15.2"] },
-    { "id": 42, "tasks": ["15.3"] },
-    { "id": 43, "tasks": ["15.4", "15.5"] },
-    { "id": 44, "tasks": ["15.6"] },
-    { "id": 45, "tasks": ["15.7"] },
-    { "id": 46, "tasks": ["16"] }
+    { "id": 21, "tasks": ["6.8", "7.3"] },
+    { "id": 22, "tasks": ["6.9"] },
+    { "id": 23, "tasks": ["6.5", "6.6", "7.4", "7.5"] },
+    { "id": 24, "tasks": ["6.7", "9.1", "9.2"] },
+    { "id": 25, "tasks": ["10"] },
+    { "id": 26, "tasks": ["15.5", "15.6"] },
+    { "id": 27, "tasks": ["17.4", "17.5"] },
+    { "id": 28, "tasks": ["17.1"] },
+    { "id": 29, "tasks": ["17.2"] },
+    { "id": 30, "tasks": ["17.3"] },
+    { "id": 31, "tasks": ["17.6"] },
+    { "id": 32, "tasks": ["18.1"] },
+    { "id": 33, "tasks": ["18.2"] },
+    { "id": 34, "tasks": ["18.3"] },
+    { "id": 35, "tasks": ["18.4"] },
+    { "id": 36, "tasks": ["18.5"] },
+    { "id": 37, "tasks": ["19.1"] },
+    { "id": 38, "tasks": ["19.2"] },
+    { "id": 39, "tasks": ["8.1"] },
+    { "id": 40, "tasks": ["8.3"] },
+    { "id": 41, "tasks": ["8.4"] },
+    { "id": 42, "tasks": ["11.1", "11.2", "11.3", "11.7"] },
+    { "id": 43, "tasks": ["11.4", "11.5", "11.6"] },
+    { "id": 44, "tasks": ["11.8"] },
+    { "id": 45, "tasks": ["11.9"] },
+    { "id": 46, "tasks": ["11.10"] },
+    { "id": 47, "tasks": ["11.11"] },
+    { "id": 48, "tasks": ["11.12"] },
+    { "id": 49, "tasks": ["12"] },
+    { "id": 50, "tasks": ["13.1", "13.2", "13.7"] },
+    { "id": 51, "tasks": ["13.3"] },
+    { "id": 52, "tasks": ["13.4"] },
+    { "id": 53, "tasks": ["13.5", "13.6"] },
+    { "id": 54, "tasks": ["13.8"] },
+    { "id": 55, "tasks": ["13.9"] },
+    { "id": 56, "tasks": ["14"] },
+    { "id": 57, "tasks": ["15.1"] },
+    { "id": 58, "tasks": ["15.2"] },
+    { "id": 59, "tasks": ["15.3"] },
+    { "id": 60, "tasks": ["15.4"] },
+    { "id": 61, "tasks": ["15.7"] },
+    { "id": 62, "tasks": ["16"] }
   ]
 }
 ```

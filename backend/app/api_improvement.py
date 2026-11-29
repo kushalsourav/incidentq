@@ -60,7 +60,7 @@ def activate(version: str, body: ActivateIn):
         cand = benchmark.get(body.candidate_benchmark_id) if body.candidate_benchmark_id else None
         comp = None
         if base and cand and base["status"] == "completed" and cand["status"] == "completed":
-            comp = benchmark.comparison(base["id"], cand["id"])
+            comp = benchmark.comparison(base["id"], cand["id"], withhold_heldout_outcomes=False)  # the guard classifies from stored values
         return versions.activate(version, base, cand, comp, body.reason, body.force)
     except (versions.VersionError, benchmark.BenchmarkError) as exc:
         _err(exc)

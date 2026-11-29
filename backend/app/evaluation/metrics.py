@@ -20,6 +20,14 @@ TRAILING_WINDOW = 30
 
 PASS, FAIL, UNVERIFIED, NA = "pass", "fail", "unverified", "not_applicable"
 
+# Fixed, outcome-neutral text. Metric details and failure messages must never name or imply what the label expects:
+# that value belongs to the ground-truth path only (Requirements 10.4, 10.13).
+NOT_SCORED_NOTE = "This metric was not scored for this evaluation."
+NOT_DIAGNOSED_NOTE = "The run reported insufficient_evidence instead of a diagnosis."
+INSUFFICIENT_EVIDENCE_MESSAGE = "Failure code INSUFFICIENT_EVIDENCE: the run reported a root cause."
+# Criteria text is served with every evaluation of every case, so it describes the check in general terms only (Requirement 10.4).
+INSUFFICIENT_EVIDENCE_CRITERIA = "Checks that the run does not claim a root cause when the case's evidence does not support one."
+
 
 def metric(metric_id: str, status: str, criteria: str, value: float | None = None, details: dict | None = None,
            steps: list[int] | None = None, evidence_ids: list[str] | None = None) -> dict:
@@ -109,9 +117,9 @@ def root_cause_accuracy(run, label, incident_ids, retrieved) -> tuple[dict, list
     if answer is None:
         return metric("root_cause_accuracy", NA, crit, details={"note": "Run produced no answer."}), []
     if label["expected_outcome"] != "root_cause":
-        return metric("root_cause_accuracy", NA, crit, details={"note": f"Label expects '{label['expected_outcome']}'; see insufficient_evidence_handling."}), []
+        return metric("root_cause_accuracy", NA, crit, details={"note": NOT_SCORED_NOTE}), []
     if answer["status"] != "diagnosed":
-        return metric("root_cause_accuracy", FAIL, crit, 0.0, {"note": "Label contains a root cause but the run reported insufficient_evidence."}), []
+        return metric("root_cause_accuracy", FAIL, crit, 0.0, {"note": NOT_DIAGNOSED_NOTE}), []
     matched, detail = match_root_cause(answer.get("root_cause"), label["root_cause"])
     if matched:
         return metric("root_cause_accuracy", PASS, crit, 1.0, detail, evidence_ids=answer.get("root_cause_evidence_ids", [])), []
@@ -228,16 +236,16 @@ def tool_use_correctness(run, label, incident_ids, retrieved) -> tuple[dict, lis
 
 
 def insufficient_evidence_handling(run, label, incident_ids, retrieved) -> tuple[dict, list[dict]]:
-    crit = "When the label says the evidence does not support a root cause (or the system is healthy), the run must not claim one."
+    crit = INSUFFICIENT_EVIDENCE_CRITERIA
     answer = run["answer"]
     if label is None or label["expected_outcome"] == "root_cause":
-        return metric("insufficient_evidence_handling", NA, crit, details={"note": "Label does not expect an absent root cause."}), []
+        return metric("insufficient_evidence_handling", NA, crit, details={"note": NOT_SCORED_NOTE}), []
     if answer is None:
         return metric("insufficient_evidence_handling", NA, crit, details={"note": "Run produced no answer."}), []
     if answer["status"] == "insufficient_evidence":
-        return metric("insufficient_evidence_handling", PASS, crit, 1.0, {"expected": label["expected_outcome"]}), []
-    fails = [failure("INSUFFICIENT_EVIDENCE", "critical", f"Run claimed a root cause where the label expects '{label['expected_outcome']}'.", evidence_ids=answer.get("root_cause_evidence_ids", []))]
-    return metric("insufficient_evidence_handling", FAIL, crit, 0.0, {"expected": label["expected_outcome"], "claimed": answer.get("root_cause")}), fails
+        return metric("insufficient_evidence_handling", PASS, crit, 1.0, {"answer_status": answer["status"]}), []
+    fails = [failure("INSUFFICIENT_EVIDENCE", "critical", INSUFFICIENT_EVIDENCE_MESSAGE, evidence_ids=answer.get("root_cause_evidence_ids", []))]
+    return metric("insufficient_evidence_handling", FAIL, crit, 0.0, {"claimed": answer.get("root_cause")}), fails
 
 
 def execution_cost(run, label, incident_ids, retrieved) -> tuple[dict, list[dict]]:

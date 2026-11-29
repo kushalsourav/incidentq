@@ -491,3 +491,18 @@ def test_phase1_cli_prints_json_and_refuses_to_create_a_database(client, agent_d
     monkeypatch.setenv("INCIDENTIQ_DB_PATH", str(missing))
     assert phase1.main(["--baseline", "a", "--candidate", "b"]) == 2
     assert not missing.exists() and not missing.parent.exists()
+# ---- outcome-leak text in proposals (task 6.1, failing-first; Requirements 10.4, 10.6, 12.1) ----
+from tests.leak_phrases import find_leaks
+def test_insufficient_evidence_template_names_no_expected_outcome():
+    t = proposals.TEMPLATES["INSUFFICIENT_EVIDENCE"]
+    assert find_leaks(t) == [], t["weakness"]
+    assert t["weakness"] and t["hypothesis"] and t["change"]  # the template still exists and still describes the failure code
+def test_built_proposal_for_a_failed_abstention_case_names_no_expected_outcome(client, agent_dir, double):
+    """Proposals are served by the API and by MCP get_proposal, so the text built from the failure must be outcome-neutral too."""
+    ev = _failing_evaluation(client, double)
+    assert "INSUFFICIENT_EVIDENCE" in {f["code"] for f in ev["failures"]}
+    p = client.post(f"/api/evaluations/{ev['id']}/proposals").json()
+    task = client.get(f"/api/proposals/{p['id']}/kiro-task").text
+    assert p["failure_codes"] and "INSUFFICIENT_EVIDENCE" in p["failure_codes"]  # the failure code itself stays visible
+    assert find_leaks(p["body"]["items"]) == [] and find_leaks(p["body"]["suspected_reason"]) == []
+    assert find_leaks(task) == [], task

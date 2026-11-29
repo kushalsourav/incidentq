@@ -52,7 +52,7 @@ export function NodePanel({ node, graph, incidentId, onClose }: { node: GraphNod
       <p className="warn-box" role="note">{node.statement}</p>
       <p>Services: {node.services?.join(', ')} · linked by {Array.isArray(node.basis) ? node.basis.join(', ') : node.basis}</p></>}
     {(node.kind === 'hypothesis' || node.kind === 'diagnosis') && <>
-      <p className="rounded-md border border-[#5b5580] bg-[#2d2a3a] px-3 py-2 text-[#c5bff0]">AI claim from model {node.model_id ?? 'unknown'}.{node.kind === 'diagnosis' && node.confidence != null ? ` Model-estimated confidence ${Math.round(node.confidence * 100)}%.` : ''}</p>
+      <p className="rounded-md border border-[#5b5580] bg-[#2d2a3a] px-3 py-2 text-[#c5bff0]">AI claim from model {node.model_id ?? 'unknown'}, stored with a saved run.{node.kind === 'diagnosis' && node.confidence != null ? ` Model-estimated confidence ${Math.round(node.confidence * 100)}%.` : ''}</p>
       {node.kind === 'hypothesis' && <p>Stance: <b>{node.stance}</b></p>}
       {node.kind === 'diagnosis' && node.assessment && <p className={node.assessment === 'matched_label' ? 'text-[#8fe0bb]' : node.assessment === 'contradicted_by_label' ? 'text-[#ef9c99]' : 'text-[#c5bff0]'}>{ASSESS[node.assessment]}</p>}
       <div><span className="muted">Cited as support: </span><ChipList ids={out.filter(e => e.relation === 'supports').map(e => e.target.slice(3))} /></div>

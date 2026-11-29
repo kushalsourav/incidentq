@@ -4,9 +4,38 @@
 
 A Kiroween 2026 Frankenstein-category project combining infrastructure incident investigation, evidence-grounded AI, independent evaluation and a Kiro improvement loop.
 
-## Current status: M1 to M5 implemented; real-model runs and live-service verification pending
+## Current status: M1 to M5 implemented; real-model v1 runs and one real-model v1/v2 benchmark done (small sample); v3, held-out benchmarks, live-service verification and public deployment not done
 
 The original scaffold (ingestion, SQLite store, basic UI) and the first draft of the M1 spec were authored by ChatGPT. Everything below was implemented in Kiro from specs in `.kiro/specs/` (`incident-investigation-vertical-slice`, `incident-detection-and-correlation`). The exact work, commands and results are in [`docs/KIRO_BUILD_LOG.md`](docs/KIRO_BUILD_LOG.md).
+
+### What has and has not been run
+
+Each statement below is labeled real-model, stub/test double, verified without a model, or not run. Source for every number: [`docs/KIRO_BUILD_LOG.md`](docs/KIRO_BUILD_LOG.md). All of it was done locally. **No public deployment exists.**
+
+**Real-model runs (done).** Model `nvidia/nemotron-3.5-super-vl:free` through OpenRouter (free-only policy, reported cost 0), investigator version v1.
+- **2026-11-28, four investigations of the Controlled_Dev_Suite** (four controlled synthetic cases): `run_91facba9ace846cc` (`sample_checkout`), `run_20c4dcca202346b1` (`ctrl_insufficient`), `run_075f00f749944826` (`ctrl_misleading`), `run_b87a7666b55f48df` (`ctrl_healthy`). Each was evaluated independently (evaluator 1.1.0), and each was re-evaluated after a backend restart with identical hashes, which gives 8 evaluations. `sample_checkout` scored 90.91 and `ctrl_misleading` 92.42, both with root-cause accuracy pass. The runs on `ctrl_insufficient` and `ctrl_healthy` each claimed a specific root cause and were scored 40.0 (capped) with the critical failure `INSUFFICIENT_EVIDENCE`.
+- **2026-11-29, paired real-model controlled benchmark, same model, same endpoint snapshot, same evaluator and scoring config:** v1 `bench_064f7d8aeaf34d69` against v2 `bench_274fe7b9b92d4674`. Result: **1 improved, 2 regressed, 1 unchanged.** `ctrl_misleading` improved (v1 stored no answer, v2 scored 93.94). `ctrl_healthy` and `ctrl_insufficient` are the two regressions: v1 scored 40.0 (capped) and v2 stored no answer (one run ended `answer_invalid`, the other hit `max_steps`). `sample_checkout` is unchanged (no answer from either version). The promotion guard blocked v2 (`regressions:2`). **The owner rejected promotion. v1 remains the active version.** The two benchmarks used 67 model requests (31 for v1, 36 for v2); with the 2-request model probe, that day's Phase 1 used 69 of the 1000 free requests per day that the account reported.
+- **Limits of these results.** n = 4 cases and one run per version. They are development-suite results: v2 was written after failures on these same cases, so they do not show generalization. The two versions also differ in step and time limits, so the pair measures the version, not the prompt alone. A reliability review found that v2's prompt restates, in general form, notes that exist only in the evaluator manifests for two cases, so v2's results on those two cases are not a clean test. On 2026-11-29 v1, with the same config and prompt hashes, produced **no answer** on `sample_checkout` (tool calls until `max_steps`) and on `ctrl_misleading` (a turn cut at the 2000-token output limit), both of which it had diagnosed correctly on 2026-11-28. No code or config change in Git explains this. Model-side variability or output truncation is the likely explanation, but it was not measured.
+
+**Proposals, kept apart.**
+- v2 was written from `prop_4af6fa5772bd4e1b`, a proposal created from a **protocol-stub run** in the `/tmp/iq_m4demo` database, which has since been deleted. It is a stub-derived proposal, not evidence from a real model.
+- `prop_0c7f89ebddb3423b` is a separate, **real-model-derived** proposal, created from evaluation `eval_7cec4e00a85a4092` (real-model v1 run `run_27fd846385af4477` of the 2026-11-29 benchmark). It is pending and has not been applied. No investigator version was written from it.
+
+**Stub runs and test doubles (mechanics only, not results).** The browser end-to-end tests use a local protocol stub in place of the model, and its runs show the model id `protocol-stub`. Backend tests use scripted providers. An earlier stub benchmark of v1 against v2 (unchanged on all four cases, because the stub ignores prompts) was blocked by the promotion guard.
+
+**Verified without a model.**
+- Read-time sanitization of evaluation output served through MCP and the public API: stored evaluations are not changed, and a read-only scan of all 16 stored evaluations found no outcome-naming phrases in the served output. Failure codes, score caps and numeric scores stay visible.
+- Public read-only mode: all 23 non-GET routes return 403 in the backend, the Next.js proxy refuses non-GET requests, and saved real-model runs display as saved runs without model credentials.
+- Test counts at this state: backend 480 passed, frontend Vitest 140 passed (typecheck clean), browser end-to-end 35 passed.
+- **Accepted and disclosed residuals:** the incident ids `ctrl_insufficient` and `ctrl_healthy` hint at the expected outcomes (the runtime investigator does not see ids); score and cap visibility and improved/regressed outcomes remain visible for held-out cases; `GET /api/evaluations/{id}` for a development case returns the ground truth by design. In read-only mode several write controls in the UI are not hidden, and the backend and proxy refuse their requests with 403.
+
+**Not run yet.**
+- **v3.** The owner authorized developing a v3 candidate on 2026-11-29. It has **not been started**: no `investigator.v3.*` files exist and nothing has been benchmarked. Repeated v1/v2 pairs have not been run.
+- **Held-out benchmarks** (held-out controlled cases and a held-out PetShop subset) and **any PetShop benchmark**.
+- **Live CloudWatch and OpenSearch verification** (no credentials or cluster were available).
+- **Public deployment.** Hosting needs the owner's approval and has not been done.
+- **Credentialed Docker secret mount.** The problem recorded in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) (a mode-600 host secret file is unreadable by the container user) is not fixed and not verified; the owner deferred it, and the public demo needs no credentials. A test confirms that an unreadable secrets file is logged by name and error type only and that the backend then starts without a model.
+- **Authentication and roles.**
 
 M2 (detection and incident management):
 - Metric records (`{"metric": "cpu_pct", "value": 97, "unit": "%"}`) are ingested as metric evidence next to logs.
@@ -33,7 +62,7 @@ M4 (Kiro integration and improvement loop, spec `kiro-improvement-loop`):
 - A failing evaluation can become an improvement proposal: templated suggestion, failure codes, trace steps and evidence ids, a suspected reason marked as a hypothesis, target files, regression cases and a Markdown task for Kiro. Proposals never contain label text.
 - Benchmarks rerun every labeled case with a chosen version (one benchmark at a time) and compare case by case (improved, regressed, unchanged, incomparable), with warnings when models or evaluator versions differ or the protocol stub was used.
 - Read-only MCP server (`backend/mcp_server/`) with 10 tools for Kiro. Kiro hooks in `.kiro/hooks/` (checks after spec tasks, evaluator checks on save, manifest validation, a PreToolUse guard that blocks label access in investigator code), scoped steering in `.kiro/steering/`, and three custom development agents in `.kiro/agents/`.
-- `investigator.v2` was written in this workflow from a real proposal. With the protocol stub its benchmark is unchanged on all 4 cases (the stub ignores prompts), so the guard blocked promotion. **Whether v2 is better is unmeasured until a real model is configured.**
+- `investigator.v2` was written in this workflow from a **stub-derived** proposal (`prop_4af6fa5772bd4e1b`, from a protocol-stub run). With the protocol stub its benchmark was unchanged on all 4 cases (the stub ignores prompts), so the guard blocked promotion. The real-model benchmark of 2026-11-29 then measured v1 against v2 (1 improved, 2 regressed, 1 unchanged, n = 4), the guard blocked promotion again (`regressions:2`), and the owner rejected it. **v2 is not shown to be better than v1.** See "What has and has not been run" above.
 
 To connect the MCP server to Kiro, copy the ready config (agent writes to `.kiro/settings/` are blocked by a workspace permission rule):
 
@@ -56,7 +85,7 @@ Implemented:
 - Next.js screens (App Router): Incident Explorer, AI Investigation Studio (polling, report, tool trace, clickable citations), Evaluation Lab (scorecard and history).
 - Backend pytest and frontend Vitest suites.
 
-**Not verified yet:** no investigation has been run against a real model, because no credentials were available when this was built. The adapter is tested against a local HTTP protocol stub and a scripted test provider only. Until someone runs one, the app contains no real investigation results and no real scores.
+**Real-model status:** this slice was first built and tested against a local HTTP protocol stub and a scripted test provider (no credentials were available at the time). A free OpenRouter model has since been used for real investigations and evaluations, summarized in "What has and has not been run" at the top of this file and recorded in `docs/KIRO_BUILD_LOG.md` and the app's database. Those results are small-sample development-suite results. The stub and scripted providers remain in the tests and in the browser end-to-end suite, and their runs are labeled `protocol-stub`.
 
 **Not implemented:** authentication and roles (required before any writable public deployment), alert-payload import, CloudWatch Metrics and X-Ray, OTLP protobuf and gRPC endpoints, Crew, hosted deployment. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 

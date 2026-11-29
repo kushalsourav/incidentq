@@ -4,6 +4,7 @@ The text comes from fixed templates per failure code (a "templated suggestion"),
 ground-truth label text: only failure codes, step ordinals and evidence ids from the evaluation.
 """
 from __future__ import annotations
+import copy
 import json
 import re
 import uuid
@@ -33,7 +34,7 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "change": "Instruct the investigator to cite only ids returned by search_evidence or get_evidence in this run, and to fetch a row with get_evidence before citing it.",
     },
     "INSUFFICIENT_EVIDENCE": {
-        "weakness": "The run claimed a root cause where the labeled case expects none (insufficient evidence or a healthy system).",
+        "weakness": "The run reported a root cause and was assigned the INSUFFICIENT_EVIDENCE failure code.",
         "hypothesis": "The investigator may treat any error-looking message as a failure and may not consider that the evidence covers only one side of a dependency or that alerts resolved by themselves.",
         "change": "Add explicit criteria for answering insufficient_evidence: no evidence from the suspected component, alerts that resolved without intervention, or only symptoms observed by a single caller.",
     },
@@ -79,6 +80,7 @@ def _next_version_name() -> str:
 
 
 def build_body(evaluation: dict, run: dict) -> dict:
+    evaluation = evaluation_service.sanitize_evaluation_for_read(evaluation)  # same rules as MCP and the read API; idempotent
     failures = evaluation["failures"]
     known = [f for f in failures if f["code"] in TEMPLATES]
     steps = sorted({s for f in failures for s in f["refs"]["steps"]})
@@ -107,6 +109,8 @@ def create_from_evaluation(evaluation_id: str, actor: str = USER) -> dict:
     ev = evaluation_service.get_evaluation(evaluation_id)
     if not ev:
         raise ProposalError("not_found", "Evaluation not found")
+    if evaluation_service.is_heldout_evaluation(ev):
+        raise ProposalError("invalid", "Improvement proposals are not available for held-out cases: the outcome-specific failure details of a held-out evaluation are withheld, so no proposal can be built from it.")
     if not ev["failures"]:
         raise ProposalError("invalid", "This evaluation has no failures; there is nothing to improve from it")
     from .. import runs_store as rs
@@ -121,11 +125,30 @@ def create_from_evaluation(evaluation_id: str, actor: str = USER) -> dict:
     return get(pid)  # type: ignore[return-value]
 
 
+def sanitize_proposal_for_read(p: dict) -> dict:
+    """Stored proposals are append-only. A body written by an older generator may carry outcome-naming template text (for example the
+    pre-6.4 INSUFFICIENT_EVIDENCE weakness). Any item text that names an outcome is replaced by the current template text for its failure code,
+    and the summary lists are rebuilt from the items. Returns a copy; the stored row is not touched."""
+    p = copy.deepcopy(p)
+    body = p["body"]
+    changed = False
+    for item in body.get("items", []):
+        for key in ("weakness", "hypothesis", "change"):
+            if evaluation_service.mentions_outcome(item.get(key)):
+                item[key] = TEMPLATES.get(item.get("failure_code"), {}).get(key, "Text withheld.")
+                changed = True
+    if changed:
+        body["observed_weakness"] = [i["weakness"] for i in body["items"]]
+        body["suspected_reason"]["text"] = [i["hypothesis"] for i in body["items"]]
+        body["proposed_change"] = [i["change"] for i in body["items"]]
+    return p
+
+
 def _row(r) -> dict:
     d = dict(r)
     d["failure_codes"] = json.loads(d["failure_codes"])
     d["body"] = json.loads(d.pop("body_json"))
-    return d
+    return sanitize_proposal_for_read(d)
 
 
 def get(pid: str) -> dict | None:

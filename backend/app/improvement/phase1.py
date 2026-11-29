@@ -40,7 +40,7 @@ def _load(baseline_bid: str, candidate_bid: str) -> dict:
     base, cand = benchmark.get(baseline_bid), benchmark.get(candidate_bid)
     comparison, comparison_error = None, None
     if base and cand and base["status"] == "completed" and cand["status"] == "completed":
-        comparison = benchmark.comparison(base["id"], cand["id"])
+        comparison = benchmark.comparison(base["id"], cand["id"], withhold_heldout_outcomes=False)  # the guard classifies from stored values
     else:
         comparison_error = "Comparison not available: both benchmarks must exist and be completed"
     return {"baseline": base, "candidate": cand, "baseline_view": benchmark.view(baseline_bid) if base else None,

@@ -150,7 +150,7 @@ export function ImprovementScreen() {
       <div className="panel-title"><div><h2>Benchmarks</h2><small>Fresh investigations on every labeled controlled case, then independent evaluation.</small></div></div>
       {benchmarks.length === 0 ? <p className="empty">No benchmarks yet.</p> : <ul className="px-5 py-3 text-xs" aria-label="Benchmarks">{benchmarks.map(b => <li key={b.id} className="border-b border-[#223142] py-1.5">
         <b>{b.agent_version}</b> · {b.suite ?? 'controlled'}{b.split ? `/${b.split}` : ''} · <span className={b.status === 'completed' ? 'text-[#8fe0bb]' : b.status === 'failed' ? 'text-[#ef9c99]' : 'text-[#f3c682]'}>{b.status}</span> · {b.model_id}
-        {b.model_id === 'protocol-stub' && <span className="ml-1 text-[#f3c682]">(protocol stub: mechanics only)</span>} · {b.cases.filter(c => c.status === 'done').length}/{b.cases.length} cases · <code>{b.id}</code>{b.error ? ` · ${b.error}` : ''}</li>)}</ul>}
+        {b.model_id === 'protocol-stub' && <span className="ml-1 text-[#f3c682]">(protocol stub: mechanics only)</span>}{b.status !== 'running' && <> · saved result</>} · {b.cases.filter(c => c.status === 'done').length}/{b.cases.length} cases · <code>{b.id}</code>{b.error ? ` · ${b.error}` : ''}</li>)}</ul>}
       {comparison && <ComparisonTable comparison={comparison} />}
     </div>
 

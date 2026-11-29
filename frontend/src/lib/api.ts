@@ -30,7 +30,7 @@ export type Step = {
   ordinal: number; kind: string; tool_name: string | null; arguments_json: string | null; result_json: string | null; result_truncated: number
   returned_evidence_ids: string[]; started_at: string; finished_at: string | null; error: string | null
 }
-export type MetricStatus = 'pass' | 'fail' | 'unverified' | 'not_applicable'
+export type MetricStatus = 'pass' | 'fail' | 'unverified' | 'not_applicable' | 'withheld'
 export type Metric = { id: string; status: MetricStatus; value: number | null; criteria: string; details: Record<string, unknown>; refs: { steps: number[]; evidence_ids: string[] } }
 export type FailureItem = { code: string; severity: string; message: string; refs: { steps: number[]; evidence_ids: string[] } }
 export type Evaluation = {

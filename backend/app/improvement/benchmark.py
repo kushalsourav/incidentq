@@ -3,8 +3,10 @@
 Evaluator-side module: it lists labeled incidents but passes no label to the investigator.
 """
 from __future__ import annotations
+import copy
 import json
 import os
+import re
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -177,15 +179,55 @@ def view(bid: str) -> dict:
     bm = get(bid)
     if not bm:
         raise BenchmarkError("not_found", f"Benchmark {bid} not found")
-    cases = [cmp.case_view(c, evaluation_service.get_evaluation(c["evaluation_id"]) if c["evaluation_id"] else None) for c in bm["cases"]]
+    cases = [cmp.case_view(c, evaluation_service.get_evaluation(c["evaluation_id"], withhold_heldout_outcomes=False) if c["evaluation_id"] else None) for c in bm["cases"]]
     return {**bm, "cases": cases}
 
 
-def comparison(baseline_id: str, candidate_id: str) -> dict:
+_CODE_LIST_REASON = re.compile(r"^(new critical failure\(s\): |critical failure\(s\) fixed: )(.*)$")
+HELDOUT_REASON = "Outcome-specific detail withheld for a held-out case."
+
+
+def _withhold_reasons(reasons: list[str]) -> list[str]:
+    """Reasons that name an outcome-specific failure code or the root-cause accuracy status would reveal the expected outcome."""
+    out: list[str] = []
+    for reason in reasons:
+        m = _CODE_LIST_REASON.match(reason)
+        if m:
+            kept = [c for c in m.group(2).split(", ") if c not in evaluation_service.OUTCOME_SPECIFIC_CODES]
+            reason = m.group(1) + ", ".join(kept) if kept else HELDOUT_REASON
+        elif reason.startswith("root-cause accuracy"):
+            reason = HELDOUT_REASON
+        if reason not in out:
+            out.append(reason)
+    return out
+
+
+def withhold_heldout_outcomes_in_comparison(result: dict) -> dict:
+    """Public copy of a comparison: for held-out cases the outcome-specific statuses, failure codes and reasons are withheld. Counts, outcomes
+    (improved/regressed/...) and numeric scores stay. The promotion guard and the phase 1 report never use this copy."""
+    result = copy.deepcopy(result)
+    for row in result["cases"]:
+        if not evaluation_service.is_heldout_incident(row["incident_id"]):
+            continue
+        for side in (row["baseline"], row["candidate"]):
+            if not side:
+                continue
+            for key in ("root_cause_accuracy", "insufficient_evidence_handling"):
+                if side.get(key) is not None:
+                    side[key] = evaluation_service.WITHHELD
+            side["failures"] = [c for c in side.get("failures", []) if c not in evaluation_service.OUTCOME_SPECIFIC_CODES]
+        row["reasons"] = _withhold_reasons(row["reasons"])
+    return result
+
+
+def comparison(baseline_id: str, candidate_id: str, *, withhold_heldout_outcomes: bool = True) -> dict:
+    """`withhold_heldout_outcomes=False` is for internal callers (the promotion guard and the phase 1 report) that must classify from stored values.
+    Everything served through MCP or the read API uses the default."""
     a, b = view(baseline_id), view(candidate_id)
     if a["status"] != "completed" or b["status"] != "completed":
         raise BenchmarkError("conflict", "Both benchmarks must be completed before they can be compared")
-    return cmp.compare(a, b)
+    result = cmp.compare(a, b)
+    return withhold_heldout_outcomes_in_comparison(result) if withhold_heldout_outcomes else result
 
 
 def regressions(limit: int = 50) -> dict:
@@ -197,6 +239,8 @@ def regressions(limit: int = 50) -> dict:
     failures = []
     for row in rows:
         codes = sorted({f["code"] for f in json.loads(row["failures_json"])} & cmp.CRITICAL)
+        if codes and evaluation_service.is_heldout_incident(row["incident_id"], row["verification_status"] == "verified"):
+            codes = [c for c in codes if c not in evaluation_service.OUTCOME_SPECIFIC_CODES]  # these codes exist for one expected outcome only
         if codes:
             failures.append({"evaluation_id": row["id"], "run_id": row["run_id"], "incident_id": row["incident_id"], "agent_version": row["agent_config_version"],
                              "model_id": row["model_id"], "created_at": row["created_at"], "critical_failures": codes, "verification_status": row["verification_status"],

@@ -272,6 +272,172 @@
         "executionId": "41667039-8ebd-4437-905f-9abf7b7e45a1",
         "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
         "timestamp": 1795942321854
+      },
+      {
+        "executionId": "b52c586f-7f1d-4e50-a251-00cdb963a25a",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795957952925
+      }
+    ],
+    "6.1 Write failing-first tests for the known outcome-leak strings": [
+      {
+        "executionId": "b52c586f-7f1d-4e50-a251-00cdb963a25a",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795958172778
+      },
+      {
+        "executionId": "b52c586f-7f1d-4e50-a251-00cdb963a25a",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795959228620
+      }
+    ],
+    "6.2 Make the metric text outcome-neutral in `metrics.py`": [
+      {
+        "executionId": "b52c586f-7f1d-4e50-a251-00cdb963a25a",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795959229275
+      },
+      {
+        "executionId": "b52c586f-7f1d-4e50-a251-00cdb963a25a",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795959958819
+      }
+    ],
+    "6.3 Replace the \"expects none\" messages and withhold held-out outcome metrics": [
+      {
+        "executionId": "b52c586f-7f1d-4e50-a251-00cdb963a25a",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795959959237
+      }
+    ],
+    "6.4 Reword the proposal template": [
+      {
+        "executionId": "b52c586f-7f1d-4e50-a251-00cdb963a25a",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795959959713
+      }
+    ],
+    "6.8 Write failing-first tests for read-time sanitization of historical evaluations": [
+      {
+        "executionId": "b52c586f-7f1d-4e50-a251-00cdb963a25a",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795959971045
+      },
+      {
+        "executionId": "b52c586f-7f1d-4e50-a251-00cdb963a25a",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795961629721
+      }
+    ],
+    "6.9 Implement read-time sanitization and verify it on the real database read-only": [
+      {
+        "executionId": "b52c586f-7f1d-4e50-a251-00cdb963a25a",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795961630204
+      }
+    ],
+    "6.5 Create a Real_Model_Proposal from a stored real-model evaluation": [
+      {
+        "executionId": "b52c586f-7f1d-4e50-a251-00cdb963a25a",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795961630651
+      },
+      {
+        "executionId": "fe1fa252-07db-4ad1-baa2-5b207b961819",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795961904375
+      },
+      {
+        "executionId": "fe1fa252-07db-4ad1-baa2-5b207b961819",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795962955732
+      }
+    ],
+    "6.6 Write the required MCP indirect-leak tests": [
+      {
+        "executionId": "fe1fa252-07db-4ad1-baa2-5b207b961819",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795962955351
+      }
+    ],
+    "6. Submission blocker: fix outcome leaks in MCP, the read API and proposals": [
+      {
+        "executionId": "fe1fa252-07db-4ad1-baa2-5b207b961819",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795962956965
+      }
+    ],
+    "7.1 Write the backend non-GET route enumeration test": [
+      {
+        "executionId": "fe1fa252-07db-4ad1-baa2-5b207b961819",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795962957486
+      },
+      {
+        "executionId": "fe1fa252-07db-4ad1-baa2-5b207b961819",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795964876338
+      }
+    ],
+    "7.2 Write the frontend proxy refusal test and search for `NEXT_PUBLIC_` variables": [
+      {
+        "executionId": "fe1fa252-07db-4ad1-baa2-5b207b961819",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795964876771
+      }
+    ],
+    "7.3 Verify how saved runs display without model credentials": [
+      {
+        "executionId": "fe1fa252-07db-4ad1-baa2-5b207b961819",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795964877093
+      }
+    ],
+    "7. Submission blocker: verify public-demo read-only mode in the backend and the frontend": [
+      {
+        "executionId": "fe1fa252-07db-4ad1-baa2-5b207b961819",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795964877397
+      }
+    ],
+    "9.1 Correct `README.md`, `docs/ROADMAP.md` and `docs/DEMO_PLAN.md`": [
+      {
+        "executionId": "fe1fa252-07db-4ad1-baa2-5b207b961819",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795964877837
+      },
+      {
+        "executionId": "fe1fa252-07db-4ad1-baa2-5b207b961819",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795965467870
+      }
+    ],
+    "9.2 Scan Git-tracked files for secrets": [
+      {
+        "executionId": "fe1fa252-07db-4ad1-baa2-5b207b961819",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795965468396
+      }
+    ],
+    "9. Submission blocker: correct the documents and scan for secrets": [
+      {
+        "executionId": "fe1fa252-07db-4ad1-baa2-5b207b961819",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795965469034
+      }
+    ],
+    "8.2 Test the unreadable-secret fallback": [
+      {
+        "executionId": "fe1fa252-07db-4ad1-baa2-5b207b961819",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795965469449
+      }
+    ],
+    "10. Submission-blocker checkpoint: run the full suite and commit": [
+      {
+        "executionId": "fe1fa252-07db-4ad1-baa2-5b207b961819",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795965473326
       }
     ]
   }

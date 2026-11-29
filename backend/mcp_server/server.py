@@ -28,13 +28,9 @@ def _bounded(obj) -> str:
 
 
 def _strip_labels(ev: dict) -> dict:
-    ev = {k: v for k, v in ev.items() if k != "ground_truth"}
-    for m in ev.get("metrics", []):
-        m["details"] = {k: v for k, v in (m.get("details") or {}).items() if k not in ("expected", "claimed")}
-    for f in ev.get("failures", []):
-        if f["code"] == "INSUFFICIENT_EVIDENCE":
-            f["message"] = "Run claimed a root cause where the labeled case expects none."
-    return ev
+    """Second line of defence: `get_evaluation` already sanitizes; this also covers anything handed to it directly.
+    All text rules live in one place, `evaluation_service.sanitize_evaluation_for_read`."""
+    return evaluation_service.sanitize_evaluation_for_read(ev)
 
 
 @mcp.tool(name="list_incidents")

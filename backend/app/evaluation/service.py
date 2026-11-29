@@ -1,7 +1,9 @@
 """Loads a saved run, its incident evidence and (if any) the private label; computes and stores an evaluation."""
 from __future__ import annotations
+import copy
 import json
 import os
+import re
 import uuid
 from .. import runs_store as rs
 from ..store import connect
@@ -104,7 +106,8 @@ def _row(row) -> dict:
     return d
 
 
-def get_evaluation(evaluation_id: str, include_ground_truth: bool = False) -> dict | None:
+def get_evaluation(evaluation_id: str, include_ground_truth: bool = False, *, withhold_heldout_outcomes: bool = True) -> dict | None:
+    """`withhold_heldout_outcomes=False` is for internal comparison code that must read the stored metrics; it never reaches MCP or the read API."""
     with connect() as conn:
         row = conn.execute("SELECT * FROM evaluations WHERE id=?", (evaluation_id,)).fetchone()
         if not row:
@@ -117,7 +120,7 @@ def get_evaluation(evaluation_id: str, include_ground_truth: bool = False) -> di
         d["ground_truth_withheld"] = "Held-out benchmark label withheld on this instance (it would reveal the answer for an unseen case)."
         label = None
     if label is None:
-        return strip_label_details(d)
+        return sanitize_evaluation_for_read(d, heldout=withhold_heldout_outcomes and is_heldout_evaluation(d))
     d["ground_truth"] = {"case_id": label.case_id, "kind": label.kind, "suite": label.suite, "split": label.split,
                                  "dataset": label.provenance.get("dataset"), "expected_outcome": label.expected_outcome,
                                  "root_cause": label.root_cause.text if label.root_cause else None, "label_hash": label.digest,
@@ -125,20 +128,102 @@ def get_evaluation(evaluation_id: str, include_ground_truth: bool = False) -> di
     return d
 
 
+def is_heldout_incident(incident_id: str, verified: bool = True) -> bool:
+    """True when the incident's label is in the held-out split. Fails closed: a verified evaluation whose label cannot be loaded is treated as held-out."""
+    if not verified:
+        return False
+    try:
+        label = load_label(incident_id)
+    except ManifestError:
+        return True
+    return label is not None and label.split == "heldout"
+
+
+def is_heldout_evaluation(d: dict) -> bool:
+    return is_heldout_incident(d["incident_id"], d.get("verification_status") == "verified") if d.get("incident_id") else False
+
+
 def _hide_heldout() -> bool:
     from ..readonly import enabled as read_only
     return read_only() or os.environ.get("INCIDENTIQ_HIDE_HELDOUT_LABELS", "off").lower() in ("on", "1", "true", "yes")
 
 
-def strip_label_details(d: dict) -> dict:
-    """Remove label-derived text (expected outcome, the label's wording in failure messages) from an evaluation that
-    is returned without its ground truth. Metric statuses, values and evidence references are kept."""
+# Statuses and failure codes that can only occur for some expected outcomes. Serving them for a held-out case would reveal the outcome.
+OUTCOME_SPECIFIC_METRICS = frozenset({"root_cause_accuracy", "evidence_support", "insufficient_evidence_handling"})
+OUTCOME_SPECIFIC_CODES = frozenset({"INSUFFICIENT_EVIDENCE", "WRONG_ROOT_CAUSE", "MISSED_CRITICAL_EVIDENCE"})
+WITHHELD = "withheld"
+_CAP_NOTE_CODES = re.compile(r"critical failure\(s\): ([A-Z_, ]+)\.$")
+
+
+def _redact_cap_note(note: str) -> str:
+    """The score note of a capped score lists the critical failure codes; drop the outcome-specific ones."""
+    m = _CAP_NOTE_CODES.search(note)
+    if not m:
+        return note
+    kept = [c for c in m.group(1).split(", ") if c not in OUTCOME_SPECIFIC_CODES]
+    return note[:m.start()] + (f"critical failure(s): {', '.join(kept)}." if kept else "a critical failure.")
+
+
+# Phrases that tell a reader what a case's label expects (a root cause, insufficient evidence, a healthy or transient system). Failure code names
+# such as INSUFFICIENT_EVIDENCE and metric ids are not matched: `_` is a word character, so `\binsufficient\b` does not match `insufficient_evidence`.
+# This is the production twin of the vocabulary in tests/leak_phrases.py.
+OUTCOME_TEXT = re.compile("|".join((
+    r"\bexpects?\b", r"\bexpected\b", r"\bexpected_outcome\b", r"\bshould find no root cause\b", r"\bno root cause\b", r"\bno incident\b",
+    r"\bfalse alarm\b", r"\bhealthy\b", r"\btransient\b", r"\binsufficient\b", r"\blabel contains\b", r"\blabel does not\b", r"\blabeled case\b")), re.IGNORECASE)
+DROPPED_DETAIL_KEYS = ("expected", "claimed", "mechanism_groups_missing")
+NEUTRAL_CRITERIA = {"insufficient_evidence_handling": M.INSUFFICIENT_EVIDENCE_CRITERIA}
+
+
+def mentions_outcome(text: object) -> bool:
+    """True when `text` is a string that names or implies the outcome a label expects."""
+    return isinstance(text, str) and OUTCOME_TEXT.search(text) is not None
+
+
+def _neutral_note(metric_id: str, status: str) -> str:
+    """The fixed replacement for an outcome-naming note, chosen by metric id and status so that old-shape and new-shape rows give the same text."""
+    return M.NOT_DIAGNOSED_NOTE if (metric_id, status) == ("root_cause_accuracy", M.FAIL) else M.NOT_SCORED_NOTE
+
+
+def sanitize_evaluation_for_read(d: dict, heldout: bool = False) -> dict:
+    """The one place where an evaluation is made safe to serve WITHOUT its ground truth (MCP, the read API, proposals). Returns a sanitized copy.
+    The stored row, its hashes and its scores are never touched; stored rows written before task 6.2 keep their old text and are cleaned here.
+
+    Rules, all keyed by metric id and status so that old-shape and new-shape rows give the same output:
+      1. `ground_truth` is removed; metric detail keys `expected`, `claimed` and `mechanism_groups_missing` are dropped (label or run text).
+      2. A metric `note` that names or implies an expected outcome is replaced: root_cause_accuracy FAIL -> NOT_DIAGNOSED_NOTE, otherwise NOT_SCORED_NOTE.
+      3. Metric `criteria` that name an outcome are replaced by the current neutral criteria of that metric.
+      4. The INSUFFICIENT_EVIDENCE failure message is replaced by the fixed neutral message; any other failure message that names an outcome becomes
+         "Failure code <CODE>.".
+      5. Held-out cases (`heldout=True`): outcome-specific metrics, failure codes, scored-metric ids and cap-note codes are withheld too (Requirement 10.29).
+    Failure codes, statuses, numeric values, the score, the cap flag, evidence references and hashes are kept for dev cases."""
+    d = copy.deepcopy(d)
+    d.pop("ground_truth", None)
     for m in d.get("metrics", []):
-        m["details"] = {k: v for k, v in (m.get("details") or {}).items() if k not in ("expected", "claimed", "mechanism_groups_missing")}
+        details = {k: v for k, v in (m.get("details") or {}).items() if k not in DROPPED_DETAIL_KEYS}
+        if mentions_outcome(details.get("note")):
+            details["note"] = _neutral_note(m.get("id", ""), m.get("status", ""))
+        m["details"] = details
+        if mentions_outcome(m.get("criteria")):
+            m["criteria"] = NEUTRAL_CRITERIA.get(m.get("id"), "Criteria text withheld.")
+        if heldout and m.get("id") in OUTCOME_SPECIFIC_METRICS:
+            m.update({"status": WITHHELD, "value": None, "details": {"note": "Withheld for a held-out case."}, "refs": {"steps": [], "evidence_ids": []}})
     for f in d.get("failures", []):
         if f.get("code") == "INSUFFICIENT_EVIDENCE":
-            f["message"] = "Run claimed a root cause where the labeled case expects none."
+            f["message"] = M.INSUFFICIENT_EVIDENCE_MESSAGE
+        elif mentions_outcome(f.get("message")):
+            f["message"] = f"Failure code {f.get('code')}."
+    if heldout:
+        d["failures"] = [f for f in d.get("failures", []) if f.get("code") not in OUTCOME_SPECIFIC_CODES]
+        score = d.get("score")
+        if isinstance(score, dict):
+            score["scored_metrics"] = [i for i in score.get("scored_metrics", []) if i not in OUTCOME_SPECIFIC_METRICS]
+            score["score_note"] = _redact_cap_note(score.get("score_note", ""))
     return d
+
+
+def strip_label_details(d: dict, heldout: bool = False) -> dict:
+    """Kept for existing callers; see `sanitize_evaluation_for_read`."""
+    return sanitize_evaluation_for_read(d, heldout)
 
 
 def list_evaluations(run_id: str) -> list[dict]:

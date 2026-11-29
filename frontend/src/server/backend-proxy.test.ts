@@ -1,3 +1,5 @@
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { apiPathFromSegments, forward, maxBodyBytes, PROXY_TIMEOUT_MS, readOnly } from './backend-proxy'
 
@@ -95,5 +97,84 @@ describe('read-only and body limit at the proxy (second layer)', () => {
     expect(r.status).toBe(413)
     expect(f).not.toHaveBeenCalled()
     vi.unstubAllEnvs()
+  })
+})
+
+// Task 7.2 (Requirements 14.2, 14.7): public-demo mode at the proxy.
+describe('public-demo mode at the proxy', () => {
+  const upstream = () => vi.fn(async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }))
+  const METHODS = ['POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'PURGE', 'MKCOL', 'post', 'delete']  // every method the Request constructor accepts, plus custom ones
+
+  it.each(METHODS)('refuses %s on /api/* before any backend fetch, even when INCIDENTIQ_READ_ONLY is explicitly off', async method => {
+    vi.stubEnv('INCIDENTIQ_PUBLIC_DEMO', 'on')
+    vi.stubEnv('INCIDENTIQ_READ_ONLY', 'off')
+    const f = upstream()
+    const withBody = !['HEAD', 'OPTIONS'].includes(method)
+    const request = req('/api/benchmarks', { method, body: withBody ? '{}' : undefined })
+    const res = await forward(request, '/api/benchmarks', f as unknown as typeof fetch)
+    expect([403, 405]).toContain(res.status)
+    expect(f).not.toHaveBeenCalled()
+    vi.unstubAllEnvs()
+  })
+
+  it('answers POST with 403 (read-only) and every other write method with 405, never reaching the backend', async () => {
+    vi.stubEnv('INCIDENTIQ_PUBLIC_DEMO', 'on')
+    const f = upstream()
+    for (const [method, status] of [['POST', 403], ['PUT', 405], ['PATCH', 405], ['DELETE', 405]] as const) {
+      const res = await forward(req('/api/agent-versions/v2/activate', { method, body: '{}' }), '/api/agent-versions/v2/activate', f as unknown as typeof fetch)
+      expect(res.status, method).toBe(status)
+    }
+    expect(f).not.toHaveBeenCalled()
+    vi.unstubAllEnvs()
+  })
+
+  it('still serves GET to INCIDENTIQ_API_URL in public-demo mode', async () => {
+    vi.stubEnv('INCIDENTIQ_PUBLIC_DEMO', 'on')
+    vi.stubEnv('INCIDENTIQ_API_URL', 'http://backend:8000')
+    const f = upstream()
+    expect((await forward(req('/api/incidents'), '/api/incidents', f as unknown as typeof fetch)).status).toBe(200)
+    expect((f.mock.calls[0] as unknown as [string])[0]).toBe('http://backend:8000/api/incidents')
+    vi.unstubAllEnvs()
+  })
+
+  it('takes the backend address only from INCIDENTIQ_API_URL, ignoring any other address-like variable', async () => {
+    vi.stubEnv('NEXT_PUBLIC_INCIDENTIQ_API_URL', 'http://decoy-public:1')
+    vi.stubEnv('NEXT_PUBLIC_API_URL', 'http://decoy-public:2')
+    vi.stubEnv('INCIDENTIQ_BACKEND_URL', 'http://decoy-backend:3')
+    vi.stubEnv('API_URL', 'http://decoy-api:4')
+    vi.stubEnv('BACKEND_URL', 'http://decoy-b:5')
+    vi.stubEnv('INCIDENTIQ_API_URL', undefined as unknown as string)
+    const f = upstream()
+    await forward(req('/api/incidents'), '/api/incidents', f as unknown as typeof fetch)
+    expect((f.mock.calls[0] as unknown as [string])[0]).toBe('http://127.0.0.1:8000/api/incidents')  // default, not a decoy
+    vi.stubEnv('INCIDENTIQ_API_URL', 'http://real:9')
+    const g = upstream()
+    await forward(req('/api/incidents'), '/api/incidents', g as unknown as typeof fetch)
+    expect((g.mock.calls[0] as unknown as [string])[0]).toBe('http://real:9/api/incidents')
+    vi.unstubAllEnvs()
+  })
+
+  it('reads only INCIDENTIQ_* variables in the proxy source, and the only one that names an address is INCIDENTIQ_API_URL', () => {
+    const source = readFileSync(join(__dirname, 'backend-proxy.ts'), 'utf8')
+    const names = new Set([...source.matchAll(/env\.([A-Z0-9_]+)/g)].map(m => m[1]))
+    expect([...names].sort()).toEqual(['INCIDENTIQ_API_URL', 'INCIDENTIQ_MAX_BODY_BYTES', 'INCIDENTIQ_PUBLIC_DEMO', 'INCIDENTIQ_READ_ONLY'])
+    expect(source).not.toMatch(/NEXT_PUBLIC_/)
+    expect([...names].filter(n => /URL|HOST|ADDR|ORIGIN/.test(n))).toEqual(['INCIDENTIQ_API_URL'])
+  })
+
+  it('has no NEXT_PUBLIC_ variable anywhere in the frontend source, config or Dockerfile outside negative assertions', () => {
+    const root = join(__dirname, '..', '..')
+    const hits: string[] = []
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        if (['node_modules', '.next', 'test-results'].includes(name)) continue
+        const p = join(dir, name)
+        if (statSync(p).isDirectory()) { walk(p); continue }
+        if (/\.(png|ico|woff2?|tsbuildinfo)$/.test(name) || name === 'package-lock.json') continue
+        if (readFileSync(p, 'utf8').includes('NEXT_PUBLIC_')) hits.push(relative(root, p))
+      }
+    }
+    walk(root)
+    expect(hits.sort()).toEqual(['src/migration.test.ts', 'src/server/backend-proxy.test.ts'])  // only tests that assert the variable is absent
   })
 })
