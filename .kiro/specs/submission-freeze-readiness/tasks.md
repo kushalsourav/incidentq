@@ -151,13 +151,13 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Mark each result as real-model, Stub_Run or not run. Name every step that did not run and the reason
     - _Requirements: 7.1, 7.2, 7.3, 10.22_
 
-- [-] 4. Phase 1 checkpoint: run the full suite and commit
+- [x] 4. Phase 1 checkpoint: run the full suite and commit
   - Run backend `.venv/bin/python -m pytest -q`, plus frontend `npm run typecheck`, `npm test` and `npm run e2e`. Record the counts in `docs/KIRO_BUILD_LOG.md`
   - Fix any failure under Requirement 12 before committing. Commit the Build_Log entry and the Phase 1 code and test changes with a message naming Phase 1
   - Ensure all tests pass, ask the user if questions arise.
   - _Requirements: 7.4, 24.2, 24.7, 24.9, 24.10_
 
-- [ ] 5. MANDATORY STOP-AND-REPORT GATE: send the Phase1_Report and wait for the User
+- [-] 5. MANDATORY STOP-AND-REPORT GATE: send the Phase1_Report and wait for the User
   - Send the Phase1_Report to the User. It contains the benchmark, run and evaluation ids, per-case outcomes, Abstention_Case and Preserved_Case results, guard reasons, requests used, model id, snapshot names, Evaluator version, scoring config hash and the reliability-reviewer verdict
   - State the outcome as measured, including no change and regressions. Describe v2 as better only when `v2_better` is true
   - If Phase 1 ended without a recorded comparison (capacity refusal, failed benchmark or a pair that is not comparable), list the steps that did not complete

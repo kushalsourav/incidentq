@@ -1249,3 +1249,26 @@ One `scripts/hooks/check.sh all` run from the repository root served two purpose
 **Failures under Requirement 12.** None, so no fix was needed.
 
 **Commit.** The Phase 1 commit contains this entry, the earlier Phase 1 entries in this file, and the spec task tracking files (`.kiro/specs/submission-freeze-readiness/tasks.md` and `tasks.meta.json`). `git status` showed no other code or test files changed since `2ddc8b1`. This supersedes the "Playwright `npm run e2e` not run" and "Phase 1 commit not run" rows of the task 3.7 "Steps not run" table. No agent config was changed, no `/api/agent-versions/*` endpoint was called, and no model request was made in this task.
+
+## 2026-11-29: Phase 1 stop-and-report gate (task 5, recorded 2026-11-29T08:56Z)
+
+### Post-task check for task 4 (`checks-after-spec-task`, run about 2026-11-29T08:52Z to 08:55Z)
+- **Command:** `scripts/hooks/check.sh all` from the repository root, run by the agent as the pending PostTaskExec action for task 4.
+- **Result line:** `== result: PASS` (exit 0).
+- **Sections:**
+  - backend tests: **429 passed** in 154.43 s.
+  - benchmark manifests: `4 manifest(s) checked, 0 problem(s)`.
+  - frontend typecheck and unit tests: `tsc --noEmit` passed (Vitest runs only after it succeeds), then Vitest **115 passed** in 7 files (4.40 s). React `act(...)` warnings appeared on stderr only.
+- No model credentials were loaded and no model request was made.
+
+### State confirmation (read-only, 2026-11-29T08:55:37Z)
+- **Method:** `sha256sum` on `backend/data/incidentiq.sqlite` and `backend/agent_config/*`, and one SQLite connection opened with `mode=ro&immutable=1` (no `-wal`/`-shm` created; `backend/data/` held only `incidentiq.sqlite` afterwards).
+- **Active version:** still `v1`. `app_settings` has 0 rows, so there is no `active_agent_version` row (key name from `backend/app/improvement/versions.py:13`) and the default `v1` applies. `agent_version_events` has **0** rows.
+- **`backend/agent_config/`:** still exactly four files, hashes identical to the task 3.5 record:
+  - `investigator.v1.json` `46ccadde0d1518f1b684033877838ef57bd5139b499cef54f359574e98039526`
+  - `investigator.v1.system.md` `06ba960676d9ee5a52bb7a33ea755840cf0dcd469670b88575879ddbafb117f7`
+  - `investigator.v2.json` `0a53c2ea55ba3af5ce08d642e5c7218f805d3c3508b749eeee6d6abf7e6bfe99`
+  - `investigator.v2.system.md` `4142a4edfdd4a25b6751c772fe4bfb00ed293a484fe61f62f16b2bb8db5b6e53`
+- **Database SHA-256:** `b2a738b3a083556d5417251d62972c826d88196fefa9b7f519938db021787086`, before and after the query (unchanged).
+- **HEAD:** `b46d9cd` (`b46d9cd7884dbd097845e31be051f3427292ce57`) before this entry's commit. Working tree changes before this entry: only `.kiro/specs/submission-freeze-readiness/tasks.md` and `tasks.meta.json` (task status tracking).
+- Phase1_Report sent to the User; awaiting explicit User decision on promotion, v3 authoring and continuation. No activation, rollback, force or versioned-config change made.
