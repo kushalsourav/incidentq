@@ -1,0 +1,266 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "1.1 Record the baseline state in the Audit_Verification_Record": [
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795930364194
+      },
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795930620349
+      }
+    ],
+    "1.2 Classify every audit finding": [
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795930628205
+      },
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795931316491
+      }
+    ],
+    "1.5 Add the property-based testing libraries": [
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795931336926
+      },
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795931780344
+      }
+    ],
+    "1.3 Write the failing-first deadline test for audit finding P1-8": [
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795931784332
+      },
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795932618590
+      }
+    ],
+    "1.4 Commit the audit report": [
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795932626927
+      },
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795932822604
+      }
+    ],
+    "1. Verify the independent audit and set up test tooling": [
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795932823006
+      }
+    ],
+    "2.7 Implement the read-only Phase 1 report helper": [
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795932827246
+      },
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795933454036
+      }
+    ],
+    "2.1 Back up the database and tag the pre-benchmark commit": [
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795933461974
+      },
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795933795163
+      }
+    ],
+    "2.2 Verify the four prior real runs and eight evaluations": [
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795933799191
+      },
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795934238252
+      }
+    ],
+    "2.3 Report the Controlled_Dev_Suite id hint to the User": [
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795934244252
+      },
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795934740955
+      }
+    ],
+    "2.4 Check the free-request capacity and compute the Request_Budget": [
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795934745804
+      },
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795935098358
+      }
+    ],
+    "2.5 Run the catalog verification for the Primary_Model": [
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795935106118
+      },
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795935414200
+      }
+    ],
+    "2.6 Run the full model probe once": [
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795935418596
+      },
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795935830850
+      }
+    ],
+    "2. Run the Phase 1 pre-benchmark checks and add the read-only report helper": [
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795935831098
+      }
+    ],
+    "3.1 Run the v1 controlled benchmark": [
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795935835595
+      },
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795937105163
+      }
+    ],
+    "3.2 Run the v2 controlled benchmark with identical conditions": [
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795937111129
+      },
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795937780760
+      }
+    ],
+    "3.3 Compare every case": [
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795937785220
+      },
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795939866592
+      }
+    ],
+    "3.4 Inspect the trace of every benchmark run": [
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795939871446
+      },
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795940349843
+      }
+    ],
+    "3.5 Compute the guard verdict read-only": [
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795940354187
+      },
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795940680675
+      }
+    ],
+    "3.6 Get the reliability-reviewer review": [
+      {
+        "executionId": "5ae2df30-4c7a-488a-b3ff-7130baff8f40",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795940689161
+      },
+      {
+        "executionId": "41667039-8ebd-4437-905f-9abf7b7e45a1",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795941146035
+      },
+      {
+        "executionId": "41667039-8ebd-4437-905f-9abf7b7e45a1",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795941561631
+      }
+    ],
+    "3.7 Write the Phase 1 Build_Log entry": [
+      {
+        "executionId": "41667039-8ebd-4437-905f-9abf7b7e45a1",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795941566244
+      },
+      {
+        "executionId": "41667039-8ebd-4437-905f-9abf7b7e45a1",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795941979684
+      }
+    ],
+    "3. Run the Phase 1 paired controlled benchmark and inspect the results": [
+      {
+        "executionId": "41667039-8ebd-4437-905f-9abf7b7e45a1",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795941980062
+      }
+    ],
+    "4. Phase 1 checkpoint: run the full suite and commit": [
+      {
+        "executionId": "41667039-8ebd-4437-905f-9abf7b7e45a1",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795941984471
+      }
+    ]
+  }
+}

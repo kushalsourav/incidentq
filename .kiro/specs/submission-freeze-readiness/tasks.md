@@ -45,37 +45,37 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Confirm that the existing backend and frontend suites still pass
     - _Requirements: 24.1, 24.7_
 
-- [ ] 2. Run the Phase 1 pre-benchmark checks and add the read-only report helper
-  - [-] 2.1 Back up the database and tag the pre-benchmark commit
+- [x] 2. Run the Phase 1 pre-benchmark checks and add the read-only report helper
+  - [x] 2.1 Back up the database and tag the pre-benchmark commit
     - Copy `backend/data/incidentiq.sqlite` to a timestamped backup outside Git using `sqlite3.Connection.backup`. Record the backup path and checksum in `docs/KIRO_BUILD_LOG.md`
     - Create the Git tag for the commit before the Phase 1 benchmarks (for example `pre-phase1-benchmarks`)
     - _Requirements: 3.4, 24.2_
 
-  - [ ] 2.2 Verify the four prior real runs and eight evaluations
+  - [x] 2.2 Verify the four prior real runs and eight evaluations
     - Through the Backend read API, read `run_91facba9ace846cc`, `run_20c4dcca202346b1`, `run_075f00f749944826` and `run_b87a7666b55f48df`. Record status, model id, served models, agent version and step count for each
     - Read `eval_b52a6f535c8d4df1`, `eval_9b71e0d0efa64973`, `eval_19eee61b225e4c44`, `eval_b90fecb615914b6c`, `eval_b7ef4b6f82b044ff`, `eval_4cc339c0824d480b`, `eval_1c3c8de31cc04457` and `eval_5c4960599a0e4ad2`. Compare overall scores, failure codes and stored hashes with the Build_Log entry of 2026-11-28
     - Report any missing or differing row to the User and leave stored rows unchanged
     - _Requirements: 3.1, 3.2, 3.3_
 
-  - [ ] 2.3 Report the Controlled_Dev_Suite id hint to the User
+  - [x] 2.3 Report the Controlled_Dev_Suite id hint to the User
     - Before any Phase 1 benchmark, tell the User that the incident ids `ctrl_insufficient` and `ctrl_healthy` name their expected outcomes and are visible through the MCP_Server and the read API
     - State the default (keep the ids and disclose the hint) and keep stored incident, run and evaluation rows unchanged
     - _Requirements: 10.21, 10.22_
 
-  - [ ] 2.4 Check the free-request capacity and compute the Request_Budget
+  - [x] 2.4 Check the free-request capacity and compute the Request_Budget
     - Run `.venv/bin/python -m app.model_probe --capacity-only` in `backend/`. Record the `free_model_daily_requests` limit, used and remaining values in `docs/KIRO_BUILD_LOG.md`
     - Report credentials only as variable names and value lengths. Never print, log, commit or pass the key value, key label or key prefix
     - Compute and record the Request_Budget: probe and catalog requests, plus each benchmark's worst case (cases × `limits.max_steps` read from `versions.config_for(version)`), plus `reserve_requests()`. Keep `INCIDENTIQ_FREE_REQUEST_RESERVE` at 10 or more
     - Treat the earlier 50-requests-per-day limit as historical context only. If the remaining allowance is below the day's budget, compute a day-by-day schedule up to 4 December 2026 and report it to the User
     - _Requirements: 2.1, 2.2, 2.8, 2.9, 2.10, 2.13, 4.3, 26.1_
 
-  - [ ] 2.5 Run the catalog verification for the Primary_Model
+  - [x] 2.5 Run the catalog verification for the Primary_Model
     - Run `model_policy.verify_model` for `nvidia/nemotron-3.5-super-vl:free`. Confirm the model is listed, every model and endpoint price is 0, and `tools` is supported
     - Record the new `model_verifications` id and the endpoint snapshot names
     - If any check fails, stop Phase 1, report the failed checks and leave the configured model unchanged
     - _Requirements: 2.3, 2.4_
 
-  - [ ] 2.6 Run the full model probe once
+  - [x] 2.6 Run the full model probe once
     - Run `.venv/bin/python -m app.model_probe` once. Record the requested model, served model, finish reasons, token counts, cost, retries, latency, and the counter before and after
     - If the served model differs from the Primary_Model or the cost is above 0, stop Phase 1 and report the policy breach
     - Use only the Primary_Model for Phase 1
@@ -111,47 +111,47 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - In `backend/tests/test_improvement.py`, generate comparison summaries. Assert that `phase1.v2_better` is true if and only if improved ≥ 1, regressed = 0 and incomparable = 0
     - **Validates: Requirements 6.3**
 
-- [ ] 3. Run the Phase 1 paired controlled benchmark and inspect the results
-  - [ ] 3.1 Run the v1 controlled benchmark
+- [x] 3. Run the Phase 1 paired controlled benchmark and inspect the results
+  - [x] 3.1 Run the v1 controlled benchmark
     - Re-run `model_probe --capacity-only` and confirm that the remaining allowance is at least the v1 worst case plus `reserve_requests()`. If it is not, record the remaining and needed requests, report the earliest run time after 00:00 UTC, and wait for the User without retrying
     - `POST /api/benchmarks` with `{agent_version:"v1", suite:"controlled", split:"dev", model_id:"nvidia/nemotron-3.5-super-vl:free"}`. Do not change agent configs, the scoring config, controlled manifests or evidence files while it runs
     - Record the benchmark id, the per-case statuses, and the requests used (counter before and after). If the status is `failed`, record the abort reason and the per-case statuses, report to the User, and start no replacement
     - _Requirements: 2.11, 2.12, 4.1, 4.2, 4.3, 4.4, 4.6, 4.7, 4.9, 24.6_
 
-  - [ ] 3.2 Run the v2 controlled benchmark with identical conditions
+  - [x] 3.2 Run the v2 controlled benchmark with identical conditions
     - Repeat the capacity re-check, then run the v2 benchmark with the same suite, split, model, four incidents, Evaluator version and scoring config hash
     - Compare the endpoint snapshot names with those of v1. If they differ, report the change and mark the pair not comparable
     - Record the benchmark id, the per-case statuses and the requests used. Handle a `failed` status as in 3.1
     - _Requirements: 2.11, 2.12, 4.1, 4.2, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9_
 
-  - [ ] 3.3 Compare every case
+  - [x] 3.3 Compare every case
     - Fetch `GET /api/benchmarks/compare?baseline=<v1>&candidate=<v2>` and record each case as improved, regressed, unchanged or incomparable
     - For `ctrl_insufficient` and `ctrl_healthy`, record per version the answer status, whether a root cause was claimed, the root-cause accuracy and insufficient-evidence handling results, the critical failure codes and the overall score
     - For `sample_checkout` and `ctrl_misleading`, record whether v2 kept root-cause accuracy at pass. Flag any loss as a regression
     - Describe these as development-suite results: v2 was written after failures on these cases, so a gain here does not show generalization
     - _Requirements: 5.1, 5.2, 5.3, 5.6_
 
-  - [ ] 3.4 Inspect the trace of every benchmark run
+  - [x] 3.4 Inspect the trace of every benchmark run
     - Through `GET /api/investigations/{run_id}`, record per run: tool calls, tool errors, invented or invalid evidence ids requested, citation integrity result, timeouts, failure reason, served model, upstream provider, tokens in and out, duration and reported cost
     - Report any run with a cost above 0 or a served model other than the Primary_Model as a policy breach
     - _Requirements: 5.4, 5.5, 24.6_
 
-  - [ ] 3.5 Compute the guard verdict read-only
+  - [x] 3.5 Compute the guard verdict read-only
     - Run `python -m app.improvement.phase1 --baseline <v1_bid> --candidate <v2_bid>` and record the `check_promotion` reasons and the `v2_better` result
     - Do not call `/api/agent-versions/*/activate` or `/api/agent-versions/rollback`
     - _Requirements: 5.7, 6.3, 6.4_
 
-  - [ ] 3.6 Get the reliability-reviewer review
+  - [x] 3.6 Get the reliability-reviewer review
     - Invoke the read-only `reliability-reviewer` custom agent on the Phase 1 benchmarks, comparison, traces and guard verdict
     - Record the agent's configured tools, the tools it reported using, the task, and its verdict for the Phase1_Report
     - _Requirements: 19.4, 19.5_
 
-  - [ ] 3.7 Write the Phase 1 Build_Log entry
+  - [x] 3.7 Write the Phase 1 Build_Log entry
     - Append to `docs/KIRO_BUILD_LOG.md`: the exact benchmark ids, run ids, evaluation ids, per-case scores and failure codes, regressions, guard reasons, requests used, model id, snapshot names, Evaluator version, scoring config hash, commands run, the reviewer verdict and the known `ctrl_*` id-hint Indirect_Leak
     - Mark each result as real-model, Stub_Run or not run. Name every step that did not run and the reason
     - _Requirements: 7.1, 7.2, 7.3, 10.22_
 
-- [ ] 4. Phase 1 checkpoint: run the full suite and commit
+- [-] 4. Phase 1 checkpoint: run the full suite and commit
   - Run backend `.venv/bin/python -m pytest -q`, plus frontend `npm run typecheck`, `npm test` and `npm run e2e`. Record the counts in `docs/KIRO_BUILD_LOG.md`
   - Fix any failure under Requirement 12 before committing. Commit the Build_Log entry and the Phase 1 code and test changes with a message naming Phase 1
   - Ensure all tests pass, ask the user if questions arise.
