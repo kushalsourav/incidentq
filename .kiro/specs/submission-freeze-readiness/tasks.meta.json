@@ -438,6 +438,25 @@
         "executionId": "fe1fa252-07db-4ad1-baa2-5b207b961819",
         "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
         "timestamp": 1795965473326
+      },
+      {
+        "executionId": "fe1fa252-07db-4ad1-baa2-5b207b961819",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795966072047
+      }
+    ],
+    "15.5 Write the Demo_Script": [
+      {
+        "executionId": "fe1fa252-07db-4ad1-baa2-5b207b961819",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795966080521
+      }
+    ],
+    "7.4 Write a backend property test for public-demo route blocking": [
+      {
+        "executionId": "348261e0-7c2e-49ca-8651-2abe82c7da92",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795969332802
       }
     ]
   }

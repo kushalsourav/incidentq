@@ -253,7 +253,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - If the label is missing, write the failing test first, then add the label in the existing component
     - _Requirements: 14.4, 14.5, 12.1_
 
-  - [ ]* 7.4 Write a backend property test for public-demo route blocking
+  - [-]* 7.4 Write a backend property test for public-demo route blocking
     - **Property 10: Every non-GET route is blocked in public-demo mode (backend)**
     - In `backend/tests/test_readonly.py`, use Hypothesis to sample registered non-GET routes, methods and path parameters, and assert HTTP 403 under `INCIDENTIQ_PUBLIC_DEMO=on`. Use at least 100 examples
     - **Validates: Requirements 14.1, 14.3**
@@ -302,7 +302,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Record the result in `docs/KIRO_BUILD_LOG.md`, naming pattern categories only
     - _Requirements: 23.2, 23.3_
 
-- [-] 10. Submission-blocker checkpoint: run the full suite and commit
+- [x] 10. Submission-blocker checkpoint: run the full suite and commit
   - Run backend `pytest`, plus frontend `npm run typecheck`, `npm test` and `npm run e2e`. Run `scripts/hooks/check.sh evaluator`. Record the counts in `docs/KIRO_BUILD_LOG.md`
   - Record the deferred Task 8 criteria in `docs/KIRO_BUILD_LOG.md` as "not verified, deferred by owner decision of 2026-11-29": Requirements 15.1 and 15.2 (credentialed container reads its secret, secret-file protections), and the Compose change of 8.3. State that 8.1, 8.3 and 8.4 are unchecked. Do not mark any of them passed. Requirement 15.3 is covered by 8.2 only
   - Fix any failure under Requirement 12, then commit with a message naming the submission-blocker milestone

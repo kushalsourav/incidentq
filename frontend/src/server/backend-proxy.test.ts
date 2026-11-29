@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import fc from 'fast-check'
 import { describe, expect, it, vi } from 'vitest'
 import { apiPathFromSegments, forward, maxBodyBytes, PROXY_TIMEOUT_MS, readOnly } from './backend-proxy'
 
@@ -176,5 +177,31 @@ describe('public-demo mode at the proxy', () => {
     }
     walk(root)
     expect(hits.sort()).toEqual(['src/migration.test.ts', 'src/server/backend-proxy.test.ts'])  // only tests that assert the variable is absent
+  })
+})
+
+// Feature: submission-freeze-readiness, Property 10: Every non-GET route is blocked in public-demo mode (frontend). Validates: Requirements 14.2
+describe('property: public-demo mode refuses every non-GET/HEAD /api/* request at the proxy', () => {
+  // Methods the Request constructor accepts (it rejects CONNECT, TRACE and TRACK), plus custom tokens and mixed case. GET/HEAD are excluded, as in the requirement.
+  const method = fc.oneof(
+    fc.constantFrom('POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'PURGE', 'MKCOL', 'post', 'Delete', 'pAtCh'),
+    fc.stringMatching(/^[A-Z]{3,10}$/).filter(m => !['GET', 'HEAD', 'CONNECT', 'TRACE', 'TRACK'].includes(m)),
+  )
+  const segment = fc.oneof(fc.stringMatching(/^[A-Za-z0-9_.~-]{1,20}$/).filter(s => s !== '.' && s !== '..'), fc.constantFrom('incidents', 'benchmarks', 'agent-versions', 'activate', 'upload', 'sources', 'notifications'))
+  const path = fc.array(segment, { minLength: 1, maxLength: 5 }).map(parts => '/api/' + parts.map(encodeURIComponent).join('/'))
+  const query = fc.oneof(fc.constant(''), fc.stringMatching(/^[a-z]{1,6}=[A-Za-z0-9]{0,8}$/).map(q => '?' + q))
+
+  it('answers 403 for POST and 405 for every other method, and never calls fetch', async () => {
+    vi.stubEnv('INCIDENTIQ_PUBLIC_DEMO', 'on')
+    vi.stubEnv('INCIDENTIQ_READ_ONLY', 'off')
+    try {
+      await fc.assert(fc.asyncProperty(method, path, query, fc.string({ maxLength: 50 }), async (m, p, q, body) => {
+        const f = vi.fn(async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }))
+        const noBody = m.toUpperCase() === 'OPTIONS'
+        const res = await forward(req(p + q, { method: m, body: noBody ? undefined : body }), p, f as unknown as typeof fetch)
+        expect(res.status).toBe(m.toUpperCase() === 'POST' ? 403 : 405)
+        expect(f).not.toHaveBeenCalled()
+      }), { numRuns: 200 })
+    } finally { vi.unstubAllEnvs() }
   })
 })

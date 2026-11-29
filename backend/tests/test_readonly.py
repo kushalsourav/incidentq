@@ -157,3 +157,34 @@ def test_mcp_server_tool_set_is_read_only():
     assert names == {"list_incidents", "get_incident", "search_evidence", "get_investigation", "get_evaluation", "list_regression_failures", "list_proposals",
                      "get_proposal", "list_agent_versions", "compare_benchmarks"}
     assert all(re.match(r"(get|list|search|compare)_", n) for n in names), names  # no create/run/activate/delete/update tool
+
+
+# Feature: submission-freeze-readiness, Property 10: Every non-GET route is blocked in public-demo mode (backend). Validates: Requirements 14.1, 14.3
+from urllib.parse import quote
+from hypothesis import HealthCheck, given, settings, strategies as st
+
+WRITE_METHODS = ["POST", "PUT", "PATCH", "DELETE"]
+PARAM_VALUES = st.text(alphabet=st.characters(blacklist_categories=("Cs",), blacklist_characters="\x00"), min_size=1, max_size=40)  # any id-like value; percent-encoded below so '/' stays one segment
+REGISTERED_PATHS = sorted({p for p, _ in registered_routes(app.routes)})
+OPERATION_OR_PATH_WITH_ANY_WRITE_METHOD = st.one_of(
+    st.sampled_from(non_get_operations()),  # a registered (method, path)
+    st.tuples(st.sampled_from(WRITE_METHODS), st.sampled_from(REGISTERED_PATHS)),  # any write method on any registered path
+)
+
+
+def _row_counts():
+    with connect() as conn:
+        tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+        return {t: conn.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in tables}
+
+
+@settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(op=OPERATION_OR_PATH_WITH_ANY_WRITE_METHOD, data=st.data(), body=st.one_of(st.none(), st.just({}), st.dictionaries(st.text(max_size=8), st.text(max_size=8), max_size=3)))
+def test_property_every_non_get_route_is_blocked_in_public_demo_mode(public_demo, op, data, body):
+    method, path = op
+    filled = re.sub(r"\{[^}]+\}", lambda _m: quote(data.draw(PARAM_VALUES), safe=""), path)
+    with TestClient(app) as c:
+        before = _row_counts()
+        r = c.request(method, filled, json=body)
+        assert r.status_code == 403, (method, path, filled, r.status_code)
+        assert _row_counts() == before, (method, filled)
