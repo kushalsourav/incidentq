@@ -215,3 +215,68 @@ def test_cascade_delete_removes_runs_but_not_other_incidents(client, evidence_id
     assert rs.get_run(run["id"]) is None and rs.list_steps(run["id"]) == []
     with connect() as c:
         assert c.execute("SELECT COUNT(*) FROM incidents").fetchone()[0] == 3
+
+
+def test_pacing_and_429_retries_stay_within_total_timeout(client, monkeypatch):
+    """Audit finding P1-8: the run's total_timeout_s must bound adapter pacing and 429 back-off sleeps too.
+
+    Drives execute_run through the real OpenAICompatibleProvider with a synthetic clock (no real sleeping) and a
+    scripted HTTP layer (no network): one tool call, then three 429s with Retry-After, then a final answer."""
+    import httpx
+    from types import SimpleNamespace
+    from app.investigator import openai_compatible as oc
+    from app.investigator import runner as runner_mod
+
+    class Clock:
+        def __init__(self):
+            self.now = 5000.0
+            self.slept = []
+
+        def monotonic(self):
+            return self.now
+
+        def time(self):
+            return 1_800_000_000.0 + self.now
+
+        def sleep(self, seconds):
+            self.slept.append(seconds)
+            self.now += max(0.0, seconds)
+
+    clock = Clock()
+    fake_time = SimpleNamespace(monotonic=clock.monotonic, time=clock.time, sleep=clock.sleep)
+    monkeypatch.setattr(oc, "time", fake_time)
+    monkeypatch.setattr(runner_mod, "time", fake_time)
+    monkeypatch.setattr(oc, "_last_request_at", {})
+    monkeypatch.setenv("INCIDENTIQ_MODEL_MIN_INTERVAL_S", str(oc.DEFAULT_FREE_MIN_INTERVAL_S))  # real free-model pacing
+
+    model = "vendor/model-a:free"
+    request = httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
+
+    def ok(message):
+        return httpx.Response(200, json={"id": "gen", "model": model, "provider": "P", "usage": {"prompt_tokens": 5, "completion_tokens": 5, "cost": 0},
+                                         "choices": [{"message": message, "finish_reason": "stop"}]}, request=request)
+
+    def too_many():
+        return httpx.Response(429, json={"error": {"code": 429}}, headers={"Retry-After": "8"}, request=request)
+
+    replies = [ok({"content": None, "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "list_services", "arguments": "{}"}}]}),
+               too_many(), too_many(), too_many(),
+               ok({"content": json.dumps({"status": "insufficient_evidence", "summary": "cannot tell", "next_checks": ["more logs"], "confidence": 0.2})})]
+    posts = []
+
+    def post(url, json, timeout, headers):
+        posts.append(clock.now)
+        if not replies:
+            raise AssertionError("unexpected extra model request")
+        return replies.pop(0)
+    monkeypatch.setattr(httpx, "post", post)
+
+    provider = oc.OpenAICompatibleProvider(model, "sk-or-v1-TEST-never-leak", "https://openrouter.ai/api/v1")
+    config = limited(total_timeout_s=15.0)
+    started = clock.now
+    run = start(provider, config=config)
+    elapsed = clock.now - started
+    assert elapsed <= config.limits.total_timeout_s, (
+        f"run took {elapsed:.1f} s of synthetic time (sleeps {clock.slept}) but total_timeout_s is {config.limits.total_timeout_s}; "
+        f"status={run['status']} failure_reason={run['failure_reason']}")
+    assert run["status"] in ("failed", "timed_out") and run["failure_reason"] in ("rate_limited", "model_timeout", "total_timeout")

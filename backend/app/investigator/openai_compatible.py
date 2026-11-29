@@ -75,14 +75,17 @@ class OpenAICompatibleProvider:
         """Free-model daily request counter (OpenRouter only). Never includes the key."""
         return mp.key_capacity(self._api_key, self._base_url)
 
-    def _pace(self) -> float:
-        """Keep at least min_interval_s between requests to this model from this process. Returns seconds waited."""
+    def _pace(self, deadline: float | None = None) -> float:
+        """Keep at least min_interval_s between requests to this model from this process. Returns seconds waited.
+        Never sleeps past `deadline` (a time.monotonic() value); the caller then stops before sending."""
         if self.min_interval_s <= 0:
             return 0.0
         with _pace_lock:
             last = _last_request_at.get(self.model_id)
             wait = 0.0 if last is None else self.min_interval_s - (time.monotonic() - last)
             if wait > 0:
+                if deadline is not None:
+                    wait = min(wait, max(0.0, deadline - time.monotonic()))
                 time.sleep(wait)
             _last_request_at[self.model_id] = time.monotonic()
         return max(0.0, wait)
@@ -117,10 +120,15 @@ class OpenAICompatibleProvider:
     def complete(self, messages, tools, *, temperature, max_tokens, timeout):
         body = self._body(messages, tools, temperature, max_tokens)
         waited, retries = 0.0, 0
+        # `timeout` bounds the whole call, including pacing and 429 back-off, so the runner's total_timeout_s holds.
+        deadline = time.monotonic() + timeout
         while True:
-            waited += self._pace()
+            waited += self._pace(deadline)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ProviderTimeout("Model call deadline reached before the request was sent")
             try:
-                response = httpx.post(f"{self._base_url}/chat/completions", json=body, timeout=timeout, headers=self._headers())
+                response = httpx.post(f"{self._base_url}/chat/completions", json=body, timeout=remaining, headers=self._headers())
             except httpx.TimeoutException as exc:
                 raise ProviderTimeout("Model call timed out") from exc
             except httpx.HTTPError as exc:
@@ -140,9 +148,13 @@ class OpenAICompatibleProvider:
                     reset = response.headers.get("x-ratelimit-reset")
                     raise RateLimited("Model API rate limit (HTTP 429) persisted after "
                                       f"{retries} retr{'y' if retries == 1 else 'ies'}" + (f"; limit resets at epoch ms {reset[:16]}" if reset else ""))
+                wait = min(wait, max(0.0, deadline - time.monotonic()))  # never sleep past the call deadline
                 time.sleep(wait)
                 waited += wait
                 retries += 1
+                if time.monotonic() >= deadline:
+                    raise RateLimited(f"Model API rate limit (HTTP 429) persisted until the call deadline after {retries} "
+                                      f"retr{'y' if retries == 1 else 'ies'}")
                 continue
             break
         if response.status_code >= 400:

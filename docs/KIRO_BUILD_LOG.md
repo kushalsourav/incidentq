@@ -423,3 +423,188 @@ The paid `nvidia/nemotron-3.5-super-vl` (no suffix) is also listed. The policy r
 - 429 behavior against the live API: no 429 occurred, so it is covered by tests only.
 - Behavior when OpenRouter changes a model's snapshot.
 - Whether OpenRouter honors `max_price` 0 for every free endpoint: the requests succeeded with it set, but no paid endpoint was available for the request to be refused by.
+
+## 2026-11-29: Audit_Verification_Record (spec `submission-freeze-readiness`)
+
+This section records how the independent audit `docs/CODE_AUDIT_2026-11-29.md` was checked against the current source and Git state. The audit was written outside Kiro and is treated as a review to verify, not as proof. Per-finding classifications are added by later tasks of the spec.
+
+### Baseline state (task 1.1, recorded 2026-11-29T05:36Z)
+
+- **Commit:** `git rev-parse HEAD` → `1a309ab78714ff7bca5b1c9636b41fa849760c6a` on branch `main` ("Free-only model policy ...", committed 2026-11-28T18:51:35+03:00).
+- **`git status --short`:** 2 entries, both untracked, no modified or staged tracked files:
+  - `?? .kiro/specs/submission-freeze-readiness/`
+  - `?? docs/CODE_AUDIT_2026-11-29.md`
+- **Audit file:** `docs/CODE_AUDIT_2026-11-29.md` is present and **untracked** (`git ls-files --error-unmatch` reports it is not known to Git). It is committed in a later task.
+- **Environment:** Python 3.12.3 (`backend/.venv`), Node v24.14.0, npm 11.9.0.
+- **Network safety:** `backend/tests/conftest.py` points `INCIDENTIQ_ENV_FILE` at a non-existent file and removes the model env variables for every test, and the shell had no `INCIDENTIQ_*` or key variables set. The suite therefore had no model credentials and made no OpenRouter requests.
+
+### Test counts: actual vs audit
+
+| Suite | Command | Actual (2026-11-29) | Audit's stated count |
+| --- | --- | --- | --- |
+| Backend | `.venv/bin/python -m pytest -q` in `backend/` | **415 passed**, 0 failed, 0 skipped (141.7 s) | Audit sandbox: 410 passed, 2 failed, 3 MCP tests excluded (`--ignore=tests/test_mcp_server.py`). It cited Kiro's log figure of 415. |
+| Frontend typecheck | `npm run typecheck` (`tsc --noEmit`) in `frontend/` | **clean** (exit 0) | Not re-run by the audit. It cited Kiro's report of a clean build. |
+| Frontend Vitest | `npm test` in `frontend/` | **115 passed** in 7 files, 0 failed (4.6 s) | Not re-run by the audit. It cited Kiro's report of 115. |
+
+Notes:
+- The audit's 2 backend failures came from `backend/.env.example` missing from its ZIP. That file is present and tracked in Git here, and the related tests pass.
+- The 3 MCP tests the audit could not run (`tests/test_mcp_server.py`, 3 collected) are included in the 415 and pass in this environment.
+- Vitest printed React `act(...)` warnings on stderr. They are warnings only and caused no test failure.
+- Playwright (`npm run e2e`) was not run in this task. The audit's figure of 35 remains Kiro's earlier report, not re-verified here.
+
+### Post-task check for task 1.1 (`checks-after-spec-task`, run 2026-11-29T05:38Z to 05:41Z)
+
+- **Command:** `scripts/hooks/check.sh all` from the repository root, run by the agent as the pending PostTaskExec action for task 1.1.
+- **Result line:** `== result: PASS` (exit 0).
+- **Sections:**
+  - backend tests: **415 passed** in 141.03 s.
+  - benchmark manifests: `4 manifest(s) checked, 0 problem(s)`.
+  - frontend typecheck and unit tests: `npx tsc --noEmit` exit 0, then Vitest **115 passed** in 7 files (3.95 s). React `act(...)` warnings appeared on stderr only.
+- No model credentials were loaded and no OpenRouter request was made (see the network-safety note above).
+
+### Per-finding classification (task 1.2, recorded 2026-11-29T05:46Z)
+
+Method: each numbered finding of `docs/CODE_AUDIT_2026-11-29.md` was checked against the source at commit `1a309ab`, the working tree and a read-only query of `backend/data/incidentiq.sqlite` (opened with `mode=ro`). No source or test file was changed, no model request was made and no secret file was read. "In scope" means the finding blocks the submission or affects the accuracy of what it claims (Requirement 1.9). Code related to refuted or deferred findings stays unchanged (Requirements 1.5, 1.10).
+
+Read-only DB counts used below: 4 incidents, 4 investigation runs (all `nvidia/nemotron-3.5-super-vl:free`, agent `v1`), 8 evaluations, 0 `benchmark_runs`, 0 `improvement_proposals`, 0 `agent_version_events`, 3 `model_verifications`, no `active_agent_version` row in `app_settings`.
+
+| ID | Short title | Classification | Evidence | Scope | Mapped tasks |
+| --- | --- | --- | --- | --- | --- |
+| P0-1 | Run a comparable real-model v1 vs v2 benchmark; check quota first; no auto-promotion | **Confirmed** | DB: 0 `benchmark_runs`, 0 `agent_version_events`, all 4 runs are v1. Build_Log 2026-11-28 "Benchmarks: not run" (capacity 28 remaining vs 72 needed). Only promotion path is the guarded endpoint (`backend/app/improvement/versions.py`, `check_promotion`). | **In scope.** It is the main open measurement and decides whether any v2 claim can be made. | 2.1–2.7, 3.1–3.7, 4, 5 |
+| P0-2 | Add held-out abstention/healthy cases designed independently of v2; labels evaluator-only | **Confirmed** | The 4 controlled manifests have no `split` field (`grep -c split datasets/controlled/*_manifest.json` → 0 each), so all load as `dev`. PetShop labels are `component_only` (`backend/app/datasets/petshop.py:106`) and test localization, not abstention. No held-out controlled case exists. | **In scope.** Without it, any v2 abstention gain is a development-suite result only. | 11.1–11.12 (label-isolation prerequisites 6.1–6.6) |
+| P0-3 | Create and verify a sanitized demo DB that preserves hashes and scores | **Confirmed** | No snapshot builder exists (`scripts/` holds only `datasets/`, `hooks/`, `verify/`). The real runs exist only in the untracked local DB (`git ls-files backend/data` → 0; `.gitignore:12` `*.sqlite`). | **In scope.** The public demo needs the saved real runs without a model key. | 13.1–13.3, 13.6 |
+| P0-4 | Public HTTPS deployment not done; read-only on both layers; no credentials; rate limit expensive GETs | **Confirmed** | `docs/DEPLOYMENT.md:1` "Deployment preparation (nothing is deployed)"; `docs/ROADMAP.md:30` "hosting not started; hosting needs owner approval". Rate limiting is left to the ingress: `docs/SECURITY_REVIEW.md:23` (M5 "Partly fixed"), `docs/DEPLOYMENT.md:33-35`. | **In scope** for read-only verification, credential-free start and HTTPS instructions. The deployment itself needs explicit User approval (Requirement 17.2). External health monitoring of a live host is **deferred** until a deployment is approved. | 7.1–7.3, 13.8, 13.9 |
+| P0-5 | Verify MCP connected inside Kiro; confirm hooks and custom agents independently | **Partially confirmed** | `.kiro/settings/` does not exist (`ls` error), so MCP is not registered; `backend/mcp_server/kiro-mcp.json` is the proposed config. Hooks and agents were already partly observed: Build_Log lines 248-254 record `guard-label-leak` and `evaluator-change-check` firing and the other two hooks pending; lines 256-262 record all 3 custom agents invoked. The task 1.1 post-task check above is a `checks-after-spec-task` action run by the agent; whether the hook fired automatically is recorded in task 15.2. | **In scope.** Kiro usage claims in the submission must match observed behavior. | 15.1–15.3 |
+| P0-6 | README, ROADMAP and DEMO_PLAN still say no real-model runs | **Confirmed** | `README.md:7` "real-model runs ... pending"; `README.md:59` "no investigation has been run against a real model"; `docs/ROADMAP.md:25` "real-model run pending"; `docs/DEMO_PLAN.md:3` and `:17` conditional on real runs existing. All contradict the 4 real v1 runs in the DB and the Build_Log of 2026-11-28. | **In scope** (Submission_Blocker: inaccurate claim). | 9.1, 15.5 |
+| P1-7 | Evaluator uses keyword/component and negation heuristics; add adversarial tests; report accuracy separately and by dataset | **Partially confirmed** | Heuristic matching confirmed: `backend/app/evaluation/metrics.py:40-71` (negation windows, `component_only` branch at line 61, mechanism groups at 67). Adversarial tests partly exist already: `backend/tests/test_evaluator.py:34-45` covers wrong component, missing mechanism, negation ("not ... ruled out") and cross-sentence negation. Separate per-suite accuracy reporting does not exist yet. | **In scope:** reporting root-cause accuracy separately from the process score and per suite, with the match policy named. **Deferred:** new adversarial alias and superficial-match tests. Reason: the existing matcher tests cover the main negation and wrong-component cases, and extending the evaluator is not needed for an accurate submission. | 3.3, 11.12 |
+| P1-8 | Runner deadline can be exceeded by adapter pacing and 429 retries | **Confirmed (task 1.3, fixed)** | Failing-first test `backend/tests/test_runner.py::test_pacing_and_429_retries_stay_within_total_timeout` (synthetic clock, scripted HTTP, no network) failed before the fix: a run with `total_timeout_s` 15 took **27.2 s** of synthetic time (sleeps 3.2 pacing + 3 × 8.0 Retry-After) and ended `succeeded`. Cause: `complete()` applied `timeout` only to each HTTP attempt, while `_pace` and the 429 back-off slept against the separate 30 s `max_wait_s` budget. See "P1-8 deadline test (task 1.3)" below. | **In scope**, fixed with the smallest change in `backend/app/investigator/openai_compatible.py`. | 1.3 |
+| P1-9 | Docker secret unreadable by non-root container; omit credentials for public demo; pin images; clean build | **Confirmed** | `docker-compose.yml:13,35-37` mounts `./backend/.env.compose` (chmod 600) as a file secret; `backend/Dockerfile:6,12` runs as uid 10001; `docs/DEPLOYMENT.md:21` records "Could not read incidentiq.env: PermissionError". Base images are tag-only, not digest-pinned (`backend/Dockerfile:3`, `frontend/Dockerfile:2,7,14`). Not re-run as a container in this task. | **In scope:** credential-free public-demo start, unreadable-secret fallback test, digest pinning and clean build. **Candidate Deferred_Finding (User to decide):** the credentialed secret-mount fix, because the public read-only demo runs without model credentials. | 8.2, 8.3 (public-demo part), 13.7, 13.8; candidate deferral: 8.1 (fix choice), 8.3 (credentialed part), 8.4 |
+| P1-10 | Test third-party data at demo scale: pinned fetch, checksums, counts, label isolation; no live-cloud claims | **Partially confirmed** | Pinned fetchers with SHA-256 already exist (`scripts/datasets/fetch_petshop.py:22` commit `2e96f937…`, `:66` sha256; `scripts/datasets/fetch_loghub.py:17,28`). No external data is fetched locally (`datasets/external` absent); only 3 PetShop fixture issues are committed. Live CloudWatch/OpenSearch remain unverified (Build_Log Part B). | **In scope:** pinned PetShop held-out fetch, checksums, record counts and label-isolation tests; keeping the live-cloud limits in the docs. **Deferred:** Loghub at demo scale. Reason: no Loghub benchmark is planned before the deadline and it does not change any submitted claim. | 11.1, 11.2, 11.9, 9.1 |
+| P1-11 | Keep comparison claims statistically modest; repeat selected held-out cases if quota allows | **Confirmed** | Controlled dev suite has 4 cases (`datasets/controlled/case_001`–`case_004`); matching is keyword/component-based (P1-7 evidence). | **In scope:** measured-only wording, the `v2_better` predicate, small-sample caveats. **Deferred:** repeated runs for distributions. Reason: the free daily allowance is needed for the paired benchmarks first. | 2.7, 3.3, 11.12 |
+| P2-12 | Authentication/OIDC, roles, quotas, writable public endpoints | **Confirmed** (absent) | No auth code: module docstrings state "unauthenticated" (`backend/app/api_investigations.py:1`, `api_incidents.py:1`, `api_monitoring.py:1`); `backend/app/readonly.py:5-6` "This is not authentication". | **Deferred.** New module work outside the freeze; the public demo is read-only instead. | none |
+| P2-13 | Direct Anthropic/OpenAI/Bedrock adapters, Crew, more observability | **Confirmed** (absent) | `backend/app/investigator/` has a single adapter `openai_compatible.py`; `provider.py:80` `get_provider` builds only that adapter under the free-only policy. | **Deferred.** New features outside the freeze and the free-only model policy. | none |
+| P2-14 | Larger live monitoring and polished dashboards | **Not checkable** | A future-work recommendation with no specific defect claim to test against the code. | **Deferred.** Outside submission readiness. | none |
+
+**Counts:** 14 numbered findings. Confirmed 9 (P0-1, P0-2, P0-3, P0-4, P0-6, P1-9, P1-11, P2-12, P2-13), partially confirmed 3 (P0-5, P1-7, P1-10), not checkable 2 (P1-8 pending task 1.3, P2-14), refuted 0.
+*Updated by task 1.3 (2026-11-29T06:09Z):* P1-8 is now confirmed, so the counts are confirmed 10, partially confirmed 3, not checkable 1 (P2-14), refuted 0.
+
+**Work order (Requirement 1.6).** No P0 finding is refuted, so P0-1 to P0-6 stay the order of work. Benchmark and investigator reliability come first:
+
+1. P0-1 real-model paired benchmark and stop-and-report gate (tasks 2–5), with P1-8 checked in parallel by task 1.3 and P1-11 wording applied to the Phase 1 report.
+2. P0-2 held-out robustness (task 11), after the label-leak fixes of task 6. P1-7 reporting and the P1-10 PetShop part attach to task 11.
+3. P0-3 sanitized demo snapshot (task 13).
+4. P0-4 public read-only verification and HTTPS instructions (tasks 7, 13.8, 13.9), with the in-scope P1-9 parts (tasks 8.2, 8.3, 13.7).
+5. P0-5 MCP, hooks and agents observed in Kiro (task 15).
+6. P0-6 document corrections (tasks 9.1, 15.5).
+
+`tasks.md` schedules the Submission_Blocker parts of P0-4 (task 7) and P0-6 (task 9.1) before Phase 2 under Requirement 26.2. That changes when the work happens, not the P0 priority above.
+
+**Deferred_Findings and candidate deferrals:** P2-12, P2-13, P2-14 (deferred); the adversarial-test extension of P1-7, Loghub at demo scale (P1-10), repeated-run distributions (P1-11) and external health monitoring of a live host (P0-4) (deferred parts); the credentialed Docker secret-mount fix of P1-9 (candidate deferral, to be confirmed by the User).
+
+### Post-task check for task 1.2 (`checks-after-spec-task`, run about 2026-11-29T05:49Z to 05:52Z)
+
+- **Command:** `scripts/hooks/check.sh all` from the repository root, run by the agent as the pending PostTaskExec action for task 1.2.
+- **Result line:** `== result: PASS` (exit 0).
+- **Sections:**
+  - backend tests: **415 passed** in 145.49 s.
+  - benchmark manifests: `4 manifest(s) checked, 0 problem(s)`.
+  - frontend typecheck and unit tests: typecheck exit 0, then Vitest **115 passed** in 7 files (Vitest start 05:51:45Z, 4.36 s). React `act(...)` warnings appeared on stderr only.
+- Task 1.2 changed only this log, so the counts match the task 1.1 check. No model credentials were loaded and no OpenRouter request was made.
+
+### Property-based testing libraries (task 1.5, recorded 2026-11-29T05:58Z)
+
+Both libraries are test-only. No product dependency changed and no property-based test was written (the optional PBT tasks are deferred by the User).
+
+- **Backend:** added `hypothesis>=6.170,<7` to `backend/requirements.txt`, in the file's existing `>=min,<next-major` style. `.venv/bin/pip install 'hypothesis>=6.170,<7'` installed **hypothesis 6.170.24** (the only new package). `pip check`: "No broken requirements found."
+- **Frontend:** `npm install --save-dev fast-check@^4.11.0` added `"fast-check": "^4.11.0"` to `devDependencies` and updated `package-lock.json` (2 packages added: **fast-check 4.11.0** and its dependency **pure-rand 8.4.2**).
+- `npm install` reported 3 audit findings (1 moderate, 2 critical). `npm audit` attributes all of them to the existing `vitest`, `@vitest/mocker` and `tinypool` packages, not to fast-check or pure-rand. They were not changed in this task.
+
+| Suite | Command | Result after the change |
+| --- | --- | --- |
+| Backend | `.venv/bin/python -m pytest -q` in `backend/` | **415 passed** in 143.19 s |
+| Frontend typecheck | `npm run typecheck` in `frontend/` | **clean** (exit 0) |
+| Frontend Vitest | `npm test` in `frontend/` | **115 passed** in 7 files (4.48 s) |
+
+The counts match the task 1.1 baseline. No model credentials were loaded and no OpenRouter request was made.
+
+### Post-task check for task 1.5 (`checks-after-spec-task`, completed shortly before 2026-11-29T06:00Z)
+
+- **Command:** `scripts/hooks/check.sh all` from the repository root, run by the agent as the pending PostTaskExec action for task 1.5.
+- **Result line:** `== result: PASS` (exit 0).
+- **Sections:**
+  - backend tests: **415 passed** in 144.64 s.
+  - benchmark manifests: `4 manifest(s) checked, 0 problem(s)`.
+  - frontend typecheck and unit tests: typecheck clean, then Vitest **115 passed** in 7 files (4.17 s). React `act(...)` warnings appeared on stderr only.
+- Counts match the task 1.5 table above: adding the Hypothesis and fast-check test dependencies changed no test result. No model credentials were loaded and no OpenRouter request was made.
+
+### P1-8 deadline test (task 1.3, recorded 2026-11-29T06:09Z)
+
+**Test:** `backend/tests/test_runner.py::test_pacing_and_429_retries_stay_within_total_timeout`. It drives `runner.execute_run` through the real `OpenAICompatibleProvider` (OpenRouter base URL, a `:free` model id, default free pacing of 3.2 s, default `max_retries` 3 and `max_wait_s` 30 s) with `total_timeout_s` set to 15. The `time` module seen by `runner.py` and `openai_compatible.py` is replaced by a synthetic clock whose `sleep` advances the clock without sleeping. `httpx.post` is replaced by a script, so no network request is made: one tool call (`list_services`), then three HTTP 429 replies with `Retry-After: 8`, then a final `insufficient_evidence` answer. The test asserts that elapsed synthetic time is at most `total_timeout_s` and that the run ends as a failure or timeout.
+
+**Before the fix (failed, finding confirmed):** `AssertionError: run took 27.2 s of synthetic time (sleeps [3.2, 8.0, 8.0, 8.0]) but total_timeout_s is 15.0; status=succeeded failure_reason=None`. The runner passed `timeout=min(30, 15)=15` to `complete()`, but that value bounded only each HTTP attempt. Pacing and back-off were bounded by the adapter's own 30 s `max_wait_s`, so the run overran its limit by 12.2 s and was still recorded as succeeded.
+
+**Fix (`backend/app/investigator/openai_compatible.py`, +16/−4 lines):** `complete()` now treats `timeout` as a deadline for the whole call.
+- `deadline = time.monotonic() + timeout` is set at entry.
+- `_pace(deadline)` never sleeps past the deadline.
+- If no time remains before sending, it raises `ProviderTimeout`. Each HTTP attempt gets `timeout=remaining`.
+- A 429 back-off sleep is clipped to the deadline. If the deadline is reached, it raises `RateLimited` ("persisted until the call deadline after N retries").
+- The existing `max_retries` and `max_wait_s` rules and messages are unchanged.
+
+The runner, agent configs and scoring config are unchanged.
+
+**After the fix:** the new test passes. The run ends `failed` / `rate_limited` at exactly 15.0 s of synthetic time (sleeps 3.2, 8.0, 3.8). Rate-limit, pacing and provider tests (`tests/test_model_policy.py`, `tests/test_provider.py`, plus the new test): 73 passed. Full backend suite: **416 passed** in 141.66 s (415 earlier plus the new test). No existing test was edited.
+
+**Behavior change to note for Phase 1:** with `model_call_timeout_s` 30 in both v1 and v2, one model turn (pacing, 429 waits and the HTTP response together) is now capped at 30 s, or less when the run has less time left. Before the fix, one turn could take up to about 30 s of waiting plus 30 s per HTTP attempt. Under heavy 429 pressure a turn can now end as `rate_limited` earlier than it did before. That ends the run as a recorded failure; it does not let the run overrun its limit. The model probe passes `timeout=60` (`backend/app/model_probe.py:48`), which is above the 30 s `max_wait_s`, so the probe's retry behavior is effectively unchanged.
+
+No model credentials were loaded and no OpenRouter request was made.
+
+### Post-task check for task 1.3 (`checks-after-spec-task`, run about 2026-11-29T06:10Z to 06:13Z)
+
+- **Command:** `scripts/hooks/check.sh all` from the repository root, run by the agent as the pending PostTaskExec action for task 1.3.
+- **Result line:** `== result: PASS` (exit 0).
+- **Sections:**
+  - backend tests: **416 passed** in 129.49 s (415 before task 1.3 plus the new P1-8 deadline test).
+  - benchmark manifests: `4 manifest(s) checked, 0 problem(s)`.
+  - frontend typecheck and unit tests: typecheck clean, then Vitest **115 passed** in 7 files (4.18 s). React `act(...)` warnings appeared on stderr only.
+- The `openai_compatible.py` deadline fix from task 1.3 broke no other test. No model credentials were loaded and no OpenRouter request was made.
+
+### Post-task check for task 1.4 (`checks-after-spec-task`, run about 2026-11-29T06:14Z to 06:17Z)
+
+- **Command:** `scripts/hooks/check.sh all` from the repository root, run by the agent as the pending PostTaskExec action for task 1.4 (commit `c175adc`, the independent audit report).
+- **Result line:** `== result: PASS` (exit 0).
+- **Sections:**
+  - backend tests: **416 passed** in 145.52 s.
+  - benchmark manifests: `4 manifest(s) checked, 0 problem(s)`.
+  - frontend typecheck and unit tests: typecheck clean, then Vitest **115 passed** in 7 files (5.40 s). React `act(...)` warnings appeared on stderr only.
+- Task 1.4 committed only the audit document, and the counts match task 1.3. No model credentials were loaded and no OpenRouter request was made.
+
+### Read-only Phase 1 report helper (task 2.7, recorded 2026-11-29T06:25Z)
+
+- **New module:** `backend/app/improvement/phase1.py` with `guard_verdict(baseline_bid, candidate_bid)`, `v2_better(summary)` and `build_report(baseline_bid, candidate_bid, requests_used=None)`, plus the CLI `python -m app.improvement.phase1 --baseline <bid> --candidate <bid> [--requests-baseline N] [--requests-candidate N]`.
+- It loads benchmarks the same way the activation endpoint does (`benchmark.get`, then `benchmark.comparison` only when both are completed) and calls `versions.check_promotion` directly with no reason. It never references `versions.activate` or `versions.rollback`, writes no rows and touches no agent config file. The CLI exits 2 instead of creating a database when `INCIDENTIQ_DB_PATH` does not exist, and it does not load `backend/.env`.
+- Requests used are not stored in the database. They are passed in from the Free_Request_Allowance counter read before and after each benchmark.
+- **Tests:** 13 new example tests in `backend/tests/test_improvement.py`. They cover the `v2_better` truth table, a source check, a `check_promotion` spy with `activate`/`rollback` set to fail, unchanged table contents, unchanged database file hash and unchanged agent config hashes, a completed pair, missing and failed benchmarks, and the CLI. They use the scripted test double, so the pair is reported as `Stub_Run` (mechanics only).
+- **Results:** `scripts/hooks/check.sh evaluator` PASS (113 passed). Full backend suite **429 passed** in 155.23 s (416 plus 13). A CLI smoke run against `backend/data/incidentiq.sqlite` with non-existent benchmark ids reported `baseline_missing`, `candidate_missing` and active version v1. The database file SHA-256 was identical before and after the run.
+- No model credentials were loaded and no OpenRouter request was made.
+### Post-task check for task 2.7 (`checks-after-spec-task`, run about 2026-11-29T06:24Z to 06:27Z)
+- **Command:** `scripts/hooks/check.sh all` from the repository root, run by the agent as the pending PostTaskExec action for task 2.7.
+- **Result line:** `== result: PASS` (exit 0).
+- **Sections:**
+  - backend tests: **429 passed** in 151.98 s (416 plus the 13 new `phase1` report helper tests).
+  - benchmark manifests: `4 manifest(s) checked, 0 problem(s)`.
+  - frontend typecheck and unit tests: `npx tsc --noEmit` passed, then Vitest **115 passed** in 7 files (4.68 s). React `act(...)` warnings appeared on stderr only.
+- No model credentials were loaded and no OpenRouter request was made.
+### Database backup before Phase 1 benchmarks (task 2.1, recorded 2026-11-29T06:28Z)
+- **Method:** Python `sqlite3.Connection.backup` from `backend/data/incidentiq.sqlite`, opened read-only (`mode=ro`). No backend process was running and the source had no `-wal`/`-shm` sidecars.
+- **Backup path (outside the repository, never tracked):** `~/incidentiq-backups/incidentiq.pre-phase1-benchmarks.20261129T062802Z.sqlite`. The directory has mode 0700 and the file has mode 0600.
+- **Backup size:** 339,968 bytes, the same as the source.
+- **Backup file SHA-256:** `bf12e599c98101b5c04ead07dc86c086026837c55749063ccf492c7f34eb9d79`.
+- **Source file SHA-256:** `37e054b4752eb6984e062e20af6b0b48f7a966ac0ecc04897c75f65e0e32fb29`, the same before and after the backup, so the source was not modified. The two file hashes differ because the backup API writes its own page layout and header fields. Row content is identical: both files give the `iterdump()` SHA-256 `5fff51aecadaa83a678c814ae9389dad15ca4b86c11d9e2d1f653c67f9d4939c`.
+- **Verification:**
+  - `PRAGMA integrity_check` on the backup returned `ok`.
+  - The `sqlite_master` schema is equal in source and backup.
+  - Every table has the same row count in source and backup.
+- **Row counts (source = backup):** detection_runs 4, evaluations 8, evidence 25, incident_events 9, incidents 4, investigation_citations 66, investigation_runs 4, investigation_steps 48, model_verifications 3, schema_migrations 8, sqlite_sequence 1. These tables have 0 rows: agent_version_events, app_settings, benchmark_cases, benchmark_runs, improvement_proposals, notifications, proposal_events, source_syncs, sources.
+- **Restore:** stop the backend, then copy the backup over `backend/data/incidentiq.sqlite`. Using the backup API in the other direction also works.
+- **Sidecars:** the database is in WAL journal mode. The agent's read-only verification connections left an empty `incidentiq.sqlite-wal` (0 bytes) and an `incidentiq.sqlite-shm` in `backend/data/`. No process held them, so the agent deleted both. The main file SHA-256 was still `37e054b4…fb29` afterwards. Neither file was staged.
+- No model credentials were loaded and no OpenRouter request was made.

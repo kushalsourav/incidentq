@@ -360,3 +360,134 @@ def test_compare_flags_lost_scores_and_ignores_unlabeled_gains():
     assert cmp.CRITICAL == frozenset(load_scoring_config().critical_failures)
     assert cmp.compare({"id": "a", "agent_version": "v1", "status": "completed", "model_id": "m", "cases": [cv(1)]},
                        {"id": "b", "agent_version": "v2", "status": "completed", "model_id": "m", "cases": [{**cv(1), "scoring_config_hash": "other"}]})["consistent_scoring"] is False
+
+
+# ---------- read-only Phase 1 report helper (spec submission-freeze-readiness, task 2.7) ----------
+def _db_state() -> tuple[str, str]:
+    """Every table's rows plus the database file hash: a read-only helper must leave both unchanged."""
+    import hashlib
+    from app.store import db_path
+    with connect() as conn:
+        tables = [r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
+        rows = json.dumps({t: [dict(r) for r in conn.execute(f"SELECT * FROM {t}")] for t in tables}, default=str, sort_keys=True)
+    return rows, hashlib.sha256(db_path().read_bytes()).hexdigest()
+
+
+def _dir_state(d: Path) -> dict:
+    import hashlib
+    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(d.iterdir()) if p.is_file()}
+
+
+@pytest.fixture
+def no_version_writes(monkeypatch):
+    """Fails the test if anything calls versions.activate or versions.rollback; records check_promotion calls."""
+    from app.improvement import versions
+    calls = []
+    real_check = versions.check_promotion
+    def forbidden(*a, **k):
+        raise AssertionError("phase1 must never activate or roll back a version")
+    def spy_check(*a, **k):
+        calls.append(a)
+        return real_check(*a, **k)
+    monkeypatch.setattr(versions, "activate", forbidden)
+    monkeypatch.setattr(versions, "rollback", forbidden)
+    monkeypatch.setattr(versions, "check_promotion", spy_check)
+    return calls
+
+
+@pytest.mark.parametrize("summary,expected", [
+    ({"improved": 1, "regressed": 0, "unchanged": 3, "incomparable": 0}, True),
+    ({"improved": 4, "regressed": 0, "unchanged": 0, "incomparable": 0}, True),
+    ({"improved": 0, "regressed": 0, "unchanged": 4, "incomparable": 0}, False),  # no change is not "better"
+    ({"improved": 2, "regressed": 1, "unchanged": 1, "incomparable": 0}, False),
+    ({"improved": 2, "regressed": 0, "unchanged": 1, "incomparable": 1}, False),
+    ({"improved": 0, "regressed": 0, "unchanged": 0, "incomparable": 0}, False),
+    ({}, False),
+    (None, False),
+])
+def test_phase1_v2_better_truth_table(summary, expected):
+    from app.improvement import phase1
+    assert phase1.v2_better(summary) is expected
+
+
+def test_phase1_module_never_references_activation_or_rollback():
+    from app.improvement import phase1
+    source = Path(phase1.__file__).read_text()
+    for forbidden in ("versions.activate", "versions.rollback", "import activate", "import rollback", "agent_config/", "INSERT ", "UPDATE ", "DELETE "):
+        assert forbidden not in source, forbidden
+
+
+def test_phase1_guard_verdict_calls_check_promotion_only(client, agent_dir, double, no_version_writes):
+    from app.improvement import phase1, versions
+    b1, b2 = bench(client, "v1"), bench(client, "v2")
+    before_db, before_dir, before_real = _db_state(), _dir_state(agent_dir), _dir_state(REPO / "backend" / "agent_config")
+    verdict = phase1.guard_verdict(b1["id"], b2["id"])
+    assert len(no_version_writes) == 1
+    active, candidate, base, cand, comparison, reason = no_version_writes[0]
+    assert (active, candidate, base["id"], cand["id"], reason) == ("v1", "v2", b1["id"], b2["id"], None)  # no reason supplied to pass the guard
+    assert comparison["summary"] == {"improved": 2, "regressed": 0, "unchanged": 2, "incomparable": 0}
+    assert verdict["reasons"] == [] and verdict["allowed"] is True and verdict["active_version"] == "v1"
+    # allowed is reported, not acted on: nothing written, v1 still active, no version event, configs untouched
+    assert _db_state() == before_db and versions.active_version() == "v1" and versions.history() == []
+    assert _dir_state(agent_dir) == before_dir and _dir_state(REPO / "backend" / "agent_config") == before_real
+
+
+def test_phase1_build_report_for_completed_pair(client, agent_dir, double, no_version_writes):
+    from app.improvement import phase1
+    b1, b2 = bench(client, "v1"), bench(client, "v2")
+    before = _db_state()
+    rep = phase1.build_report(b1["id"], b2["id"], {"baseline": 30, "candidate": 34})
+    assert _db_state() == before
+    assert rep["baseline"]["id"] == b1["id"] and rep["candidate"]["agent_version"] == "v2"
+    assert len(rep["run_ids"]) == 8 and len(rep["evaluation_ids"]) == 8
+    assert rep["evaluator_versions"] == ["1.1.0"] and len(rep["scoring_config_hashes"]) == 1
+    assert rep["model_ids"] == ["prompt-aware-double"] and rep["model_snapshot_names"]["equal"] is True
+    assert {r["incident_id"]: r["outcome"] for r in rep["per_case_outcomes"]} == {
+        "ctrl_healthy": "improved", "ctrl_insufficient": "improved", "ctrl_misleading": "unchanged", "sample_checkout": "unchanged"}
+    assert rep["v2_better"] is True and rep["guard"]["reasons"] == [] and rep["incomplete_steps"] == []
+    abst = {r["incident_id"]: r for r in rep["abstention_cases"]}
+    assert abst["ctrl_insufficient"]["baseline"]["root_cause_claimed"] is True
+    assert abst["ctrl_insufficient"]["candidate"]["answer_status"] == "insufficient_evidence"
+    assert abst["ctrl_insufficient"]["candidate"]["root_cause_claimed"] is False
+    assert "INSUFFICIENT_EVIDENCE" in abst["ctrl_healthy"]["baseline"]["critical_failures"]
+    pres = {r["incident_id"]: r for r in rep["preserved_cases"]}
+    assert all(p["candidate_kept_root_cause_pass"] is True and p["flag_regression"] is False for p in pres.values())
+    assert rep["requests_used"]["baseline"] == 30 and rep["candidate"]["requests_used"] == 34
+    assert rep["known_indirect_leaks"][0]["incident_ids"] == ["ctrl_insufficient", "ctrl_healthy"]
+    assert "does not show generalization" in rep["suite_note"]
+    assert rep["baseline"]["result_kind"] == "Stub_Run"  # the test double uses the scripted provider: mechanics only
+    json.dumps(rep)  # the CLI prints it as JSON
+
+
+def test_phase1_build_report_with_missing_and_failed_benchmarks(client, agent_dir, double, no_version_writes):
+    from app.improvement import benchmark as bm_mod
+    from app.improvement import phase1, versions
+    rep = phase1.build_report("bench_missing_a", "bench_missing_b")
+    assert rep["guard"]["reasons"] == ["baseline_missing", "candidate_missing"] and rep["guard"]["allowed"] is False
+    assert rep["per_case_outcomes"] is None and rep["v2_better"] is False and rep["baseline"] is None
+    assert "benchmark bench_missing_a not found" in " ".join(rep["incomplete_steps"]) and "comparison not recorded" in rep["incomplete_steps"]
+    assert all(r["baseline"] is None and r["candidate"] is None for r in rep["abstention_cases"] + rep["preserved_cases"])
+    failed = bm_mod.create("v1", double)  # never executed, then marked failed as after a restart
+    assert bm_mod.recover_interrupted() == 1
+    done = bench(client, "v2")
+    before = _db_state()
+    rep = phase1.build_report(failed["id"], done["id"])
+    assert _db_state() == before
+    assert rep["guard"]["reasons"] == ["not_completed"] and rep["guard"]["comparison_available"] is False
+    assert rep["comparison_summary"] is None and rep["v2_better"] is False
+    assert any("status failed (interrupted_by_restart)" in s for s in rep["incomplete_steps"])
+    assert rep["baseline"]["status"] == "failed" and rep["candidate"]["status"] == "completed"
+    assert "No comparison was recorded" in rep["outcome_statement"]
+    assert versions.active_version() == "v1" and versions.history() == []
+
+
+def test_phase1_cli_prints_json_and_refuses_to_create_a_database(client, agent_dir, double, no_version_writes, capsys, monkeypatch, tmp_path):
+    from app.improvement import phase1
+    b1, b2 = bench(client, "v1"), bench(client, "v2")
+    assert phase1.main(["--baseline", b1["id"], "--candidate", b2["id"], "--requests-baseline", "12"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["report"] == "Phase1_Report" and out["requests_used"]["baseline"] == 12 and out["requests_used"]["candidate"] is None
+    missing = tmp_path / "absent" / "none.sqlite"
+    monkeypatch.setenv("INCIDENTIQ_DB_PATH", str(missing))
+    assert phase1.main(["--baseline", "a", "--candidate", "b"]) == 2
+    assert not missing.exists() and not missing.parent.exists()
