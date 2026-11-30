@@ -731,6 +731,18 @@
         "executionId": "b6d1f370-d94e-4ff9-9811-affa56f755ec",
         "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
         "timestamp": 1796029693217
+      },
+      {
+        "executionId": "b6d1f370-d94e-4ff9-9811-affa56f755ec",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796030790400
+      }
+    ],
+    "18.4 Run two paired controlled benchmark pairs (v1 then v3, twice)": [
+      {
+        "executionId": "b6d1f370-d94e-4ff9-9811-affa56f755ec",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796030790928
       }
     ]
   }

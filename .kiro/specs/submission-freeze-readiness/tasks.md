@@ -546,7 +546,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Record the results in `docs/KIRO_BUILD_LOG.md`. If any gate fails, fix the leak source, and treat any v3 result produced before the fix as invalid
     - _Requirements: 10.6, 10.23, 10.24, 10.25, 10.26, 10.27, 10.28_
 
-  - [-] 18.3 Run one controlled smoke investigation with v3
+  - [x] 18.3 Run one controlled smoke investigation with v3
     - Real-model task. Use only `nvidia/nemotron-3.5-super-vl:free`, stay within the measured free allowance, never print, log, commit or pass the key value, label or prefix, and make no activation call. Pass `agent_version` explicitly; do not activate v3
     - Choose one controlled dev case before running and record the choice and the reason in `docs/KIRO_BUILD_LOG.md`
     - First run `.venv/bin/python -m app.model_probe --capacity-only`, keep the reserve at 10 or more, confirm the remaining allowance covers the case's v3 worst case (`max_steps`) plus the reserve, and confirm the catalog verification is fresh (run `model_policy.verify_model` again if it is not). Confirm zero cost and the served model after the run
@@ -554,7 +554,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - If the smoke fails for a reason in runtime code, report the failure instead of changing the v3 prompt to reach the case's expected answer
     - _Requirements: 2.1, 2.2, 2.3, 2.6, 2.7, 2.11, 2.12, 6.4, 24.4, 24.6_
 
-  - [ ] 18.4 Run two paired controlled benchmark pairs (v1 then v3, twice)
+  - [-] 18.4 Run two paired controlled benchmark pairs (v1 then v3, twice)
     - Real-model task. Run only if 18.3 succeeded. Use only `nvidia/nemotron-3.5-super-vl:free`, stay within the measured free allowance, never print the key, and make no activation, rollback or forced-activation call
     - For each pair, run v1 and then v3 with `suite:"controlled"`, `split:"dev"`, the same updated runtime, model, endpoint snapshot, scorer and case set. Run `.venv/bin/python -m app.model_probe --capacity-only` before EACH of the four benchmarks. Require remaining allowance of at least the worst case plus the reserve of 10 (v1: cases × v1 `max_steps`; v3: cases × v3 `max_steps`). Record the remaining and needed requests each time. If capacity is short, record it, report the earliest run time after 00:00 UTC and wait. No retries beyond this plan
     - Record per pair: benchmark ids, per-case run and evaluation ids, per-case root-cause accuracy, successful abstentions (`insufficient_evidence_handling` or healthy handling pass), unanswered runs with reasons, trace errors (tool errors, invented ids, citation integrity), request consumption, zero cost and served-model verification, and the variability between the two pairs

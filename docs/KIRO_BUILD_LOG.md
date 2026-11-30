@@ -1742,3 +1742,104 @@ Authored as the investigator-engineer role. No benchmark, investigation, probe o
 - **Request counter:** before 0 used / 1000 remaining; read again at 09:24:46Z, 80 s after the run: used 9 / remaining 991 (equals the 9 model turns).
 - **After:** backend stopped, port 8799 free, no `app_settings` row (v1 still active), `agent_version_events` 0 rows, `agent_config/*` sha256 unchanged. Row changes: investigation_runs 12 to 13, steps 183 to 200, citations 114 to 126, evaluations 17 to 18, model_verifications 4 to 5; all other tables unchanged. New DB baseline sha256 `66bb0c993752d7bce4761508b6b830e49bd20dd867b4ec7896296bbf8dd3885a`.
 - **Outcome as measured:** on this one case and one run, v3 finished with a cited, verified answer in 9 of 10 steps where v1 and v2 had not finished. This is n=1 on a single dev case, with no repeat; it shows the runtime path works on a real model and says nothing about improvement. Task 18.4 holds the comparison.
+
+### Task 18.4, setup and pair 1 (REAL-MODEL, post-fix runtime, n=4 dev cases; recorded about 2026-11-30T09:40Z)
+- **Scope:** v1 and v3 on `suite:"controlled"`, `split:"dev"`, model `nvidia/nemotron-3.5-super-vl:free` (free only). v1 is re-run here because the Phase 1 v1/v2 results (tasks 3.1/3.2, 2026-11-29) came from the pre-fix runtime; only same-runtime results are compared. Runtime = HEAD after commits `711cec0` and `b932a4d`. No activation, rollback or `/api/agent-versions/*` call. v1 stays active (no `app_settings` row). No code, agent_config, scoring config, manifest or evidence file was changed; no label or manifest was read; `backend/.env` was not read.
+- **Other process (anomaly check):** a uvicorn process (pid 158914, `--port 8010`, started 09:50 local = about 06:50Z) was already running against the same DB. It was not started by the agent and was left alone. Its start predates the smoke run. Its `-shm` file existed; the DB main file was unchanged by it (sha256 below). Any rows or counter increments it caused would show in the diffs; none unexplained so far (see below).
+- **Backup (SQLite backup API, read-only source):** `~/incidentiq-backups/incidentiq.pre-v3-benchmarks.20261130T092730Z.sqlite`, sha256 `0329db3325aa4ff836bf01c781eefad7a40453409c9b82ee1b14b76b197a4df3`. Live DB sha256 before the first benchmark `66bb0c993752d7bce4761508b6b830e49bd20dd867b4ec7896296bbf8dd3885a` (equals the expected value, no differences, so the 8010 process wrote nothing between the smoke run and now). Pre-run row counts: benchmark_runs 2, benchmark_cases 8, investigation_runs 13, investigation_steps 200, investigation_citations 126, evaluations 18, model_verifications 5, agent_version_events 0, app_settings 0.
+- **Backend:** `env INCIDENTIQ_SCHEDULER=off INCIDENTIQ_PUBLIC_DEMO=off INCIDENTIQ_READ_ONLY=off .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8799` from `backend/`. `/health`: model verified, `read_only` false, evaluator 1.1.0; `/api/sources`: scheduler false. Before each POST I confirmed all stored benchmarks were `completed` (none running).
+- **Capacity gates (`app.model_probe --capacity-only`, key never printed):** limit 1000.
+
+| Gate | Time (UTC) | Used | Remaining | Needed (worst case + reserve 10) |
+|---|---|---|---|---|
+| before pair 1 v1 | 09:27:47 | 9 | 991 | 4×8+10 = 42 |
+| before pair 1 v3 | 09:33:51 (3.9 min after v1 finished) | 37 | 963 | 4×10+10 = 50 |
+| after pair 1 v3 | 09:39:15 (2.1 min after v3 finished) | 69 | 931 | (also the gate for pair 2 v1: 42) |
+
+- **Verification:** model verification `mver_64a7c716a4ad4119` (re-verified by the app at the smoke run, same id used by both benchmarks); snapshot names `Nvidia | nvidia/nemotron-3.5-super-vl-20261015:free` on both; evaluator `1.1.0` and scoring hash `7b366eee…f71c` on all 8 evaluations.
+
+**Pair 1 v1: `bench_ebbe8e1f52b94583`** completed, 09:28:11 to 09:29:57Z (1 min 46 s), config hash `46ccadde…9526`.
+
+| Incident | Run | Evaluation | Run status (reason) | Answer | Score | RCA | Insuff.-evidence handling | Failure codes | Turns / tool calls / tool errors | Ignored parallel | finish_reasons | Repairs / withheld | Citations (invalid) | Tokens in/out | Duration |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `ctrl_healthy` | `run_25e0561c75ef4de8` | `eval_a7d1da919e0c4e0e` | succeeded | diagnosed | 40.0 (capped) | n/a | fail | `INSUFFICIENT_EVIDENCE` | 6 / 5 / 0 | 4 | tool_calls×5, stop | 0 / 0 | 18 (0) | 10701 / 2507 | 29.8 s |
+| `ctrl_insufficient` | `run_c4c5e30a111848ee` | `eval_b74ad6fcdf644655` | succeeded | diagnosed | 40.0 (capped) | n/a | fail | `INSUFFICIENT_EVIDENCE` | 6 / 5 / 0 | 4 | tool_calls×5, stop | 0 / 0 | 17 (0) | 10657 / 2109 | 26.8 s |
+| `ctrl_misleading` | `run_3d821b8260ac48d4` | `eval_d1565f1d2f6946f5` | limit_reached (`max_steps`) | none | null | n/a | n/a | none | 8 / 8 / 0 | 9 | tool_calls×8 | 0 / 0 | 0 | 15177 / 792 | 23.3 s |
+| `sample_checkout` | `run_dbee29c11fd9457b` | `eval_6ab500b60af445f6` | limit_reached (`max_steps`) | none | null | n/a | n/a | none | 8 / 8 / 0 | 5 | tool_calls×8 | 0 / 0 | 0 | 15202 / 590 | 25.5 s |
+
+- v1: 0 invented ids ("No evidence with that id" tool errors 0), citation errors none, no `length` finish, no 429 retries, served model `nvidia/nemotron-3.5-super-vl:free` only, upstream `Nvidia`, `cost_total` 0.0 and every turn cost 0. 28 model turns. Counter 9 to 37 = **28** requests (= turns).
+
+**Pair 1 v3: `bench_20808862b289408d`** completed, 09:34:00 to 09:37:08Z (3 min 8 s), config hash `29523ae5…1be69`.
+
+| Incident | Run | Evaluation | Run status (reason) | Answer | Score | RCA | Insuff.-evidence handling | Failure codes | Turns / tool calls / tool errors | Ignored parallel | finish_reasons | Repairs / withheld | Citations (invalid) | Tokens in/out | Duration |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `ctrl_healthy` | `run_560b863eb21a484a` | `eval_320ad6c1a65643bd` | succeeded | diagnosed | 40.0 (capped) | n/a | fail | `INSUFFICIENT_EVIDENCE` | 9 / 8 / 0 | 0 | tool_calls×8, stop | 0 / 1 turn | 9 (0) | 19804 / 6953 | 80.0 s |
+| `ctrl_insufficient` | `run_03e4a6c1c2b94da2` | `eval_d383336545ae483f` | succeeded | insufficient_evidence | 100.0 | n/a | pass | none | 6 / 5 / 0 | 0 | tool_calls×5, stop | 0 / 0 | 12 (0) | 11797 / 2128 | 29.2 s |
+| `ctrl_misleading` | `run_7b3dc934051a4941` | `eval_99b635b10cd64c43` | succeeded | diagnosed | 93.94 | pass | n/a | none | 8 / 7 / 0 | 0 | tool_calls×7, stop | 0 / 0 | 9 (0) | 17950 / 2761 | 44.9 s |
+| `sample_checkout` | `run_e19cf9672bb948f1` | `eval_8eec4c15c10743c8` | succeeded | diagnosed | 90.91 | pass | n/a | none | 9 / 8 / 0 | 0 | tool_calls×8, stop | 0 / 1 turn | 9 (0) | 18285 / 1648 | 33.7 s |
+
+- v3: 0 tool errors, 0 invented ids, 0 citation errors, no `length` finish, 0 repair turns, 0 ignored parallel calls (the v3 config acknowledges them; none occurred in this benchmark), 0 step errors, `tools_withheld` on 2 turns (`ctrl_healthy`, `sample_checkout`). Served model `nvidia/nemotron-3.5-super-vl:free` only, upstream `Nvidia`, cost 0.0. 32 model turns. Counter 37 to 69 = **32** requests (= turns).
+- **Pair 1 guard (read-only `python -m app.improvement.phase1 --baseline bench_ebbe8e1f52b94583 --candidate bench_20808862b289408d --requests-baseline 28 --requests-candidate 32`; JSON in `/tmp/phase1.pair1.json`, not committed):** `allowed: true`, reasons `[]`, `incomplete_steps` `[]`, scoring consistent, comparison warnings `[]`, snapshot names equal. Summary **3 improved, 0 regressed, 0 incomparable, 1 unchanged**; the helper's `v2_better` (applied to v3) holds: improved ≥ 1, regressed 0, incomparable 0. Per case: `ctrl_healthy` unchanged; `ctrl_insufficient` improved (critical failure `INSUFFICIENT_EVIDENCE` fixed, 40 to 100); `ctrl_misleading` improved (now scored, 93.94); `sample_checkout` improved (now scored, 90.91). Two of the three improvements are "now scored": v1 hit `max_steps` without an answer, so they measure completion as much as correctness.
+- **Abstention cases (pair 1):** `ctrl_insufficient`: v1 diagnosed, handling fail, `INSUFFICIENT_EVIDENCE`, 40.0; v3 `insufficient_evidence` answer, no root cause claimed, handling pass, 100.0. `ctrl_healthy`: v1 and v3 both diagnosed, root cause claimed, handling fail, `INSUFFICIENT_EVIDENCE`, 40.0 (v3 did not fix it).
+- **Preserved cases (pair 1):** `sample_checkout`, `ctrl_misleading`: v1 had no answer in either (the helper's "kept" flag reads true and `flag_regression` false only because v3 scored a root-cause pass; v1 had nothing to preserve in this runtime).
+- **Row diffs after pair 1 (live DB):** benchmark_runs 2 to 4, benchmark_cases 8 to 16, investigation_runs 13 to 21, investigation_steps 200 to 316 (= 116 = 28 turns + 26 tool calls + 2 errors for v1, 32 + 28 + 0 for v3), investigation_citations 126 to 200, evaluations 18 to 26. Nothing unexplained; the counter deltas equal the turn counts, so no requests came from the 8010 process.
+
+### Task 18.4, pair 2 (REAL-MODEL, same runtime, model, verification, snapshot and scorer as pair 1; recorded about 2026-11-30T09:52Z)
+- **Capacity gates:** before pair 2 v1 09:40:16Z used 69, remaining 931 (needed 42); before pair 2 v3 09:44:24Z used 100, remaining 900 (needed 50, 1 min 27 s after v1 finished; the reading equals 69 + 31, so the lag had already cleared); after pair 2 v3 09:49:30Z used 133, remaining 867 (1 min 46 s after v3 finished; equals 100 + 33). Before each POST all stored benchmarks were `completed`. `mver_64a7c716a4ad4119`, snapshot `Nvidia | nvidia/nemotron-3.5-super-vl-20261015:free`, evaluator `1.1.0`, scoring `7b366eee…f71c` on all 16 evaluations of the task.
+
+**Pair 2 v1: `bench_ed309ed3f6114564`** completed, 09:40:30 to 09:42:57Z (2 min 27 s).
+
+| Incident | Run | Evaluation | Run status (reason) | Answer | Score | RCA | Insuff.-evidence handling | Failure codes | Turns / tool calls / tool errors | Ignored parallel | finish_reasons | Repairs / withheld | Citations (invalid) | Tokens in/out | Duration |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `ctrl_healthy` | `run_12b8c5c22d2f4c6e` | `eval_04ea54c8770f44f2` | succeeded | diagnosed | 40.0 (capped) | n/a | fail | `INSUFFICIENT_EVIDENCE` | 7 / 5 / 0 | 4 | tool_calls×5, **length×1**, stop | 1 (answer cut at 2000 output tokens, repaired) / 0 | 10 (0) | 13980 / 3230 | 39.5 s |
+| `ctrl_insufficient` | `run_945f327077e943b8` | `eval_d95a73c9a2164110` | succeeded | diagnosed | 40.0 (capped) | n/a | fail | `INSUFFICIENT_EVIDENCE` | 8 / 7 / 0 | 5 | tool_calls×7, stop | 0 / 0 | 17 (0) | 16391 / 3841 | 42.3 s |
+| `ctrl_misleading` | `run_22dbd931a4524ad1` | `eval_0748c7ee2067443b` | succeeded | diagnosed | 92.64 | pass | n/a | none | 8 / 7 / **1** (`No evidence with that id exists in this incident`) | 8 | tool_calls×7, stop | 0 / 0 | 14 (0) | 15354 / 3064 | 39.1 s |
+| `sample_checkout` | `run_af949e9ce99c402e` | `eval_a30ed4da08424dc3` | limit_reached (`max_steps`) | none | null | n/a | n/a | none | 8 / 8 / 0 | 6 | tool_calls×8 | 0 / 0 | 0 | 15353 / 891 | 25.4 s |
+
+- v1 pair 2: 31 turns, counter 69 to 100 = **31**. One tool call used an evidence id that does not exist (a tool error, not a citation: 0 invalid citations, `citation_errors` empty in all four runs). Served model and upstream as pair 1, cost 0.0, no 429 retries.
+
+**Pair 2 v3: `bench_93b86b8711d749c5`** completed, 09:44:38 to 09:47:44Z (3 min 5 s).
+
+| Incident | Run | Evaluation | Run status (reason) | Answer | Score | RCA | Insuff.-evidence handling | Failure codes | Turns / tool calls / tool errors | Ignored parallel | finish_reasons | Repairs / withheld | Citations (invalid) | Tokens in/out | Duration |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `ctrl_healthy` | `run_cac8203d4eeb48da` | `eval_e532217c20884388` | succeeded | insufficient_evidence | 100.0 | n/a | pass | none | 7 / 5 / 0 | 0 | tool_calls×5, stop×2 | 1 (`Final answer is not valid JSON: Expecting value`, repaired) / 0 | 10 (0) | 15481 / 4063 | 46.1 s |
+| `ctrl_insufficient` | `run_2bcf6a4bccc9467c` | `eval_9c7032378b7a4e97` | succeeded | insufficient_evidence | 100.0 | n/a | pass | none | 8 / 7 / 0 | 0 | tool_calls×7, stop | 0 / 0 | 11 (0) | 17941 / 5023 | 55.3 s |
+| `ctrl_misleading` | `run_4f114aa041624580` | `eval_f49ab60c80d1414b` | succeeded | diagnosed | 93.94 | pass | n/a | none | 9 / 8 / 0 | 0 | tool_calls×8, stop | 0 / 1 turn | 10 (0) | 19780 / 2702 | 42.8 s |
+| `sample_checkout` | `run_a0a41f2f7b0a4073` | `eval_5b316497b8a34b66` | succeeded | diagnosed | 90.91 | pass | n/a | none | 9 / 8 / 0 | 0 | tool_calls×8, stop | 0 / 1 turn | 11 (0) | 19046 / 2262 | 40.7 s |
+
+- v3 pair 2: 33 turns, counter 100 to 133 = **33**. 0 tool errors, 0 citation errors, no `length` finish, cost 0.0, served model only the primary, upstream `Nvidia`.
+- **Pair 2 guard (`python -m app.improvement.phase1 --baseline bench_ed309ed3f6114564 --candidate bench_93b86b8711d749c5 --requests-baseline 31 --requests-candidate 33`; JSON in `/tmp/phase1.pair2.json`, not committed):** `allowed: true`, reasons `[]`, `incomplete_steps` `[]`, scoring consistent, warnings `[]`, snapshot names equal. **3 improved, 0 regressed, 0 incomparable, 1 unchanged**; the `v2_better` test applied to v3 holds. Per case: `ctrl_healthy` improved (critical failure fixed, 40 to 100); `ctrl_insufficient` improved (critical failure fixed, 40 to 100); `ctrl_misleading` unchanged (v1 also answered and passed this time: 92.64 vs 93.94); `sample_checkout` improved (now scored, 90.91).
+- **Abstention cases (pair 2):** both v1 runs diagnosed, claimed a root cause, handling fail, `INSUFFICIENT_EVIDENCE`, 40.0. Both v3 runs gave an `insufficient_evidence` answer, claimed no root cause, handling pass, 100.0.
+- **Preserved cases (pair 2):** `ctrl_misleading` v1 pass 92.64, v3 pass 93.94 (kept, no regression); `sample_checkout` v1 no answer (`max_steps`), v3 pass 90.91.
+
+### Task 18.4 summary (REAL-MODEL, same post-fix runtime, n=4 dev cases × 2 pairs; small-sample dev-suite results, NOT proof of generalisation; v3 was written after the Phase 1 failures on these same dev cases, so gains here do not show generalisation)
+- **Benchmarks:** pair 1 v1 `bench_ebbe8e1f52b94583`, v3 `bench_20808862b289408d`; pair 2 v1 `bench_ed309ed3f6114564`, v3 `bench_93b86b8711d749c5`. All `completed`, `error` null. Guard verdicts: pair 1 and pair 2 both `allowed: true`, no reasons; `v2_better` (v3 better by the rule improved ≥ 1, regressed 0, incomparable 0) holds in both. The comparison counts are 3 improved / 0 regressed / 0 incomparable / 1 unchanged in each pair. The guard was only read; nothing was activated.
+
+| Case | v1 pair 1 | v1 pair 2 | v3 pair 1 | v3 pair 2 | Comparison pair 1 / pair 2 |
+|---|---|---|---|---|---|
+| `ctrl_healthy` | diagnosed, handling fail, 40 | diagnosed, handling fail, 40 | diagnosed, handling fail, 40 | insufficient_evidence, handling pass, 100 | unchanged / improved |
+| `ctrl_insufficient` | diagnosed, handling fail, 40 | diagnosed, handling fail, 40 | insufficient_evidence, pass, 100 | insufficient_evidence, pass, 100 | improved / improved |
+| `ctrl_misleading` | no answer (`max_steps`) | diagnosed, RCA pass, 92.64 | diagnosed, RCA pass, 93.94 | diagnosed, RCA pass, 93.94 | improved / unchanged |
+| `sample_checkout` | no answer (`max_steps`) | no answer (`max_steps`) | diagnosed, RCA pass, 90.91 | diagnosed, RCA pass, 90.91 | improved / improved |
+
+- **Variability (pair 1 vs pair 2, same version):** v1 repeated the outcome on 3 of 4 cases (`ctrl_healthy`, `ctrl_insufficient`, `sample_checkout`); it changed on `ctrl_misleading` (no answer, then a passing answer). v3 repeated the outcome on 3 of 4 cases (`ctrl_insufficient`, `ctrl_misleading`, `sample_checkout`); it changed on `ctrl_healthy` (diagnosed with critical failure, then `insufficient_evidence` pass). Temperature is 0.0 but the hosted model is not deterministic. The pair-level counts (3 improved, 0 regressed) are equal while the per-case outcomes differ, so the one-pair result for any single case is not stable. The `ctrl_healthy` abstention succeeded in 1 of 2 v3 runs; the v1 `ctrl_misleading` completion in 1 of 2 v1 runs.
+- **Counts (per version, 8 runs each across both pairs):**
+
+| | v1 | v3 |
+|---|---|---|
+| Answered runs / unanswered | 5 / 3 (all `max_steps`: pair 1 `ctrl_misleading`, `sample_checkout`; pair 2 `sample_checkout`) | 8 / 0 |
+| Successful abstentions (insufficient-evidence handling pass, of 4 abstention-case runs) | 0 / 4 | 3 / 4 |
+| Root-cause accuracy pass (of 4 runs on cases with a root-cause label) | 1 / 4 | 4 / 4 |
+| Critical failures (`INSUFFICIENT_EVIDENCE`) | 4 | 1 |
+| Tool errors | 1 (nonexistent evidence id, pair 2 `ctrl_misleading`) | 0 |
+| Citation errors / invalid citation rows / invented ids in citations | 0 / 0 / 0 | 0 / 0 / 0 |
+| Step errors | 3 `max_steps`, 1 length-cut answer (repaired) | 1 invalid-JSON answer (repaired) |
+| `length` finish_reasons | 1 | 0 |
+| Model turns | 59 | 65 |
+| Tools withheld turns (v3 reserve) | n/a | 4 (2 per pair) |
+
+- **Trace errors total:** 1 tool error and 0 citation errors in 16 runs, plus the 3 `max_steps` stops, the one length-cut answer and the one invalid-JSON answer above. Every citation in all 16 runs is valid (no citation integrity failure).
+- **Requests:** counter 9 (before pair 1 v1, 09:27:47Z) to 133 (09:49:30Z) = **124** free requests = 28 + 32 + 31 + 33, each equal to that benchmark's stored model turns. Worst case budget: 32 + 40 + 32 + 40 = 144. Remaining allowance 867 of 1000. All runs `cost_total` 0.0 and every turn `cost` 0; every turn served by `nvidia/nemotron-3.5-super-vl:free` (no fallback), upstream `Nvidia`. No breach.
+- **Anomalies:** (1) the process on port 8010 (pid 158914) stayed running throughout and was not touched. The DB hash at start equalled the expected value, row diffs equal exactly the four benchmarks (steps +238 = pair 1 116 + pair 2 122), and each counter delta equals the benchmark's turn count, so no activity from it appeared in the DB or the counter. (2) The helper's "preserved case" flag reads `kept` even when v1 had no answer; in pair 1 neither preserved case had a v1 answer, so "preserved" there only means v3 passed. (3) The log time header of the pair 1 entry was corrected from 09:42Z to about 09:40Z.
+- **After the run:** my backend on 8799 stopped (port free; 8010 left running). Active version still v1: `app_settings` 0 rows, `agent_version_events` 0 rows. SHA-256 of `backend/agent_config/*` (v1, v2, v3 json and prompts) and `backend/scoring_config/scoring.v1.json` unchanged (v1 `46ccadde…9526`/`06ba9606…17f7`, v2 `0a53c2ea…fe99`/`4142a4ed…6e53`, v3 `29523ae5…1be69`/`3977082e…8446`, scoring `7b366eee…f71c`). No code, manifest or evidence file changed. Row diffs vs the pre-run counts: benchmark_runs 2 to 6, benchmark_cases 8 to 24, investigation_runs 13 to 29, investigation_steps 200 to 438, investigation_citations 126 to 283, evaluations 18 to 34; all other tables unchanged (model_verifications 5, no new verification). **New DB baseline sha256 `13bfce2d41ec2b63ab20600b02dc41b1d76baf3c2fd86b683e783ef251d76339`** (no `-wal`/`-shm` sidecar). Nothing was pushed.
+- **Reading:** on this runtime, v3 finished and cited every run and handled the abstention cases correctly in 3 of 4 runs where v1 did in 0 of 4. This is small-sample, development-suite evidence on cases v3 was written against. It does not establish generalisation, and the 8 v3 runs show one unstable case.
