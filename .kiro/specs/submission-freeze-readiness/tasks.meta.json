@@ -502,6 +502,44 @@
         "executionId": "16b6f35f-1b55-405c-abf3-830357444270",
         "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
         "timestamp": 1796005389754
+      },
+      {
+        "executionId": "16b6f35f-1b55-405c-abf3-830357444270",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796006474950
+      }
+    ],
+    "20.5 Add the route, navigation and graph linking": [
+      {
+        "executionId": "16b6f35f-1b55-405c-abf3-830357444270",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796006479535
+      }
+    ],
+    "20.6 Add the Investigation Lens (saved data only)": [
+      {
+        "executionId": "16b6f35f-1b55-405c-abf3-830357444270",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796006485695
+      },
+      {
+        "executionId": "16b6f35f-1b55-405c-abf3-830357444270",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796007500663
+      }
+    ],
+    "20.7 Add the Trust Lens (existing results only)": [
+      {
+        "executionId": "16b6f35f-1b55-405c-abf3-830357444270",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796007501070
+      }
+    ],
+    "20.8 Complete the tests and the end-to-end test": [
+      {
+        "executionId": "16b6f35f-1b55-405c-abf3-830357444270",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796007501432
       }
     ]
   }

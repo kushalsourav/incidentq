@@ -606,7 +606,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Tests cover empty data, missing timestamps, a one-event incident, duplicate timestamps and a 500-event density
     - _Requirements: 10.4, 12.1, 24.7_
 
-  - [-] 20.4 Build the canvas, inspector and filters
+  - [x] 20.4 Build the canvas, inspector and filters
     - Create the components in `frontend/src/components/xray/`: `XRayCanvas.tsx` (SVG lanes by a real time axis), `EventInspector.tsx`, `FilterBar.tsx` and `XRayScreen.tsx`. Use Tailwind and the existing styles, and `lucide-react` icons only
     - Markers are severity-aware and use BOTH colour and shape plus a text label. Cluster markers show a count and open a member list. Click, Enter and Space select an event. Navigation uses a roving tabindex (arrow keys move between events and lanes, Escape clears the selection). Focus is visible and ARIA roles and labels are set
     - Layout is desktop-first with a responsive stacked fallback. Empty, loading and error states are implemented
@@ -614,14 +614,14 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Write component tests with Vitest and Testing Library
     - _Requirements: 12.1, 14.4, 24.7_
 
-  - [ ] 20.5 Add the route, navigation and graph linking
+  - [x] 20.5 Add the route, navigation and graph linking
     - Create the route `frontend/src/app/xray/[incidentId]/page.tsx`. Extend `frontend/src/lib/nav.ts` (`Route` union, `parsePath`, `hrefFor`) and its tests
     - Add an "X-Ray" link in `IncidentExplorer` next to Detection and Investigate, and in the graph screen
     - Implement bidirectional selection: X-Ray to graph (link to `/graph/{id}?evidence=<evidence id>`, which the existing `GraphScreen` must honour by selecting that evidence node, with minimal added support) and graph to X-Ray (link with `?evidence=<id>`, which X-Ray honours on load). Add links from the existing `EvidenceChip`, investigation and evaluation screens to select the same event where this is cheap
     - Preserve all existing navigation and screens, and keep their tests passing
     - _Requirements: 12.1, 14.4, 24.7_
 
-  - [ ] 20.6 Add the Investigation Lens (saved data only)
+  - [x] 20.6 Add the Investigation Lens (saved data only)
     - For an incident with saved runs, read `GET /api/incidents/{id}/investigations` and `GET /api/investigations/{run_id}`. Default to the latest run and add a run selector when several exist
     - Show the model's root cause, or an explicit state: "no diagnosis", "insufficient evidence" or "run failed (reason)". Show saved-run provenance: run id, model id, agent version, config hash and the wording "saved run, not live"
     - Highlight cited evidence ids on the canvas (ring and legend). Clicking a cited id chip selects the same event on the canvas
@@ -630,14 +630,14 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Make no model call and no network call beyond the saved-data GETs. Write component tests
     - _Requirements: 12.1, 14.4, 14.5, 24.6_
 
-  - [ ] 20.7 Add the Trust Lens (existing results only)
+  - [x] 20.7 Add the Trust Lens (existing results only)
     - Show the latest evaluation's verification status (verified, unverified, partially_verified, failed or withheld), the score, the score-cap note, the failure codes, and flagged evidence refs where metrics or failures carry real `refs.evidence_ids`
     - Read only the SANITIZED list endpoint `GET /api/investigations/{run_id}/evaluations`. Do not read `GET /api/evaluations/{id}`, which returns ground truth for dev cases by design
     - Never display ground truth, expected outcomes or label text. Held-out data shows "withheld". State that model confidence is self-reported and is not verification. Show no invented coverage or hypothesis-quality metrics. Link to the existing Evaluation Lab screen for details
     - Write component tests, including a test that no label or expected-outcome wording is rendered for a dev case and a held-out case
     - _Requirements: 10.4, 10.13, 12.1, 14.4_
 
-  - [ ] 20.8 Complete the tests and the end-to-end test
+  - [-] 20.8 Complete the tests and the end-to-end test
     - Confirm the unit and component tests of 20.3 to 20.7 are complete. Add a public-demo test that the X-Ray page issues only GET requests and renders with no model key set
     - Add a Playwright test in `frontend/e2e`, following the existing e2e conventions with a stub backend and its own database (never the real database). It covers: open an incident, open X-Ray, select an event, the inspector shows the original stored evidence, cited evidence is highlighted for a saved run, clicking a cited id selects the same event, and Escape or back returns to the canvas. Add a keyboard-only selection path
     - Run frontend `npm run typecheck`, `npm test` and `npm run e2e`, backend `.venv/bin/python -m pytest -q` and `scripts/hooks/check.sh all`
