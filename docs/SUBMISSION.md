@@ -5,9 +5,9 @@
 Task 15.6. Nothing here has been pushed, published or submitted. No remote repository was created. Every number comes from `docs/KIRO_BUILD_LOG.md`, `docs/ROADMAP.md` and the saved records they cite. Where a result does not exist yet, the text says so.
 
 Open placeholders:
-- **[PENDING 15.1]** MCP server registration in Kiro and tool calls from Kiro.
+- **[PENDING 15.1]** MCP server registration in Kiro and tool calls from Kiro. The workspace config is staged at `backend/mcp_server/mcp.workspace.json` (agent writes to `.kiro/settings/` are denied); the owner steps are in `docs/KIRO_USAGE.md` section 8. Not connected, not verified.
 - **[PENDING 15.2 / 15.3]** the formal per-hook and per-agent observation records for this spec (the table in section 3 uses what the build log already records).
-- **[PENDING 15.4]** link to `docs/KIRO_USAGE.md`, which does not exist yet.
+- ~~[PENDING 15.4]~~ `docs/KIRO_USAGE.md` is written (2026-11-30, from the build log only; not yet reconciled with this file, Task 15.7).
 - **[PENDING v3]** investigator v3 (authorized, not created) and its benchmarks.
 - **[PENDING owner sign-off]** final visual acceptance of Incident X-Ray (no `xray-v1-accepted` tag exists).
 
@@ -55,7 +55,7 @@ Artifacts in `.kiro/` at the repository root:
 | Spec-task sub-agents | **Observed** | Executed the tasks of the submission-freeze spec (build log, 2026-11-29 and 2026-11-30). |
 | MCP server in Kiro | **[PENDING 15.1] Not observed** | `.kiro/settings/` does not exist, so the server is not registered in this workspace. The server passed three stdio protocol tests with the official MCP client (outside Kiro). Custom agents reported "MCP not available". |
 
-Kiro-usage write-up: **[PENDING 15.4]** `docs/KIRO_USAGE.md` (not yet created).
+Kiro-usage write-up: [`docs/KIRO_USAGE.md`](KIRO_USAGE.md) (written 2026-11-30 from the build log; MCP verification inside Kiro still pending).
 
 ## 4. Results
 
@@ -158,7 +158,7 @@ The owner authorized developing a v3 candidate. As of this draft, no `investigat
 
 **Category: Frankenstein.** The project is assembled from parts that normally live apart: a real language-model investigator, a deterministic evaluator that does not call a model, an evidence graph and X-Ray view, and a Kiro-driven loop that turns evaluated failures into proposals, versioned agent configs, benchmark comparisons and a promotion guard. The parts are connected through saved records. A diagnosis is accepted only through that chain, and the parts were built, and in part checked, with Kiro specs, steering, hooks and custom agents. What ran for real: four saved investigations and one paired benchmark with a free hosted model, each independently evaluated.
 
-**How Kiro was used.** Section 3, including the table of what was and was not observed. Link to `docs/KIRO_USAGE.md`: **[PENDING 15.4]**.
+**How Kiro was used.** Section 3, including the table of what was and was not observed. Link to [`docs/KIRO_USAGE.md`](KIRO_USAGE.md).
 
 **Challenges.** Keeping the investigator blind to ground truth (label-leak guard hook, neutral evidence aliases); free-model rate limits and variability (capacity check before benchmarks); not overstating a small sample (the guard blocked our own v2).
 

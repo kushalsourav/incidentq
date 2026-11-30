@@ -390,7 +390,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Check that the tag created in 8.1 exists with `git tag --list`. If it is missing, block every container change until it is created
     - _Requirements: 24.2, 24.8_
 
-  - [-] 13.2 Implement the Snapshot_Builder
+  - [x] 13.2 Implement the Snapshot_Builder
     - Create `scripts/demo/build_snapshot.py`. It copies the source database with `sqlite3.Connection.backup`, leaving the source unchanged, then removes the following from the copy:
       - incidents with provenance `user-upload`, `live-cloudwatch` or `live-opensearch`, and their evidence, runs, evaluations and notifications
       - every row of `sources` and `source_syncs`, and every stored credential or connector configuration
@@ -447,7 +447,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
   - _Requirements: 13.9, 24.2, 24.7, 24.9, 24.10_
 
 - [ ] 15. Phase 4: Kiro proof and submission materials
-  - [ ] 15.1 Register the MCP server and invoke its tools from Kiro
+  - [-] 15.1 Register the MCP server and invoke its tools from Kiro
     - Ask the User to create `.kiro/settings/mcp.json` from `backend/mcp_server/kiro-mcp.json`, or to approve the write, because agent writes to `.kiro/settings/` are denied
     - Invoke `list_incidents`, `get_investigation`, `get_evaluation` and `compare_benchmarks` from Kiro against stored real-model records. Record the tool names, arguments and a result summary in `docs/KIRO_BUILD_LOG.md`
     - If the server does not connect, record the error and describe MCP as tested over stdio but not connected in Kiro. Confirm that the tool set is read-only

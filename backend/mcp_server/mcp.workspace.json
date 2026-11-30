@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "incidentiq": {
+      "command": "backend/.venv/bin/python",
+      "args": ["backend/mcp_server/run.py"],
+      "env": {
+        "INCIDENTIQ_DB_PATH": "backend/data/incidentiq.sqlite"
+      },
+      "disabled": false,
+      "autoApprove": []
+    }
+  }
+}
