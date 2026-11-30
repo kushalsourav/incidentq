@@ -688,6 +688,25 @@
         "executionId": "b6d1f370-d94e-4ff9-9811-affa56f755ec",
         "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
         "timestamp": 1796028250471
+      },
+      {
+        "executionId": "b6d1f370-d94e-4ff9-9811-affa56f755ec",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796028855473
+      }
+    ],
+    "17. Workstream B: repair the investigation runtime (failing-first, scripted provider only, no model requests)": [
+      {
+        "executionId": "b6d1f370-d94e-4ff9-9811-affa56f755ec",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796028855943
+      }
+    ],
+    "18.1 Create the v3 agent config pair": [
+      {
+        "executionId": "b6d1f370-d94e-4ff9-9811-affa56f755ec",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796028856310
       }
     ]
   }

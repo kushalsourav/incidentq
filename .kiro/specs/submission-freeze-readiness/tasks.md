@@ -493,7 +493,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
   - _Requirements: 23.3, 23.4, 24.2, 24.7, 24.9, 24.10_
 
 
-- [ ] 17. Workstream B: repair the investigation runtime (failing-first, scripted provider only, no model requests)
+- [x] 17. Workstream B: repair the investigation runtime (failing-first, scripted provider only, no model requests)
   - [x] 17.1 Handle several tool calls in one model turn
     - In `backend/tests/test_runner.py`, add a failing-first test with the scripted provider test double (no network). The scripted model returns two or more tool calls in one assistant message although `parallel_tool_calls` is false. Reproduce that `backend/app/investigator/runner.py` (near line 121) executes only the first call and records `ignored_parallel_tool_calls`, leaving the other tool_call ids without a matching tool message
     - Evaluate and record in `docs/KIRO_BUILD_LOG.md` two options: (a) execute all calls up to a small per-turn cap, answer every tool_call id, and count each call against `max_tool_calls`; (b) execute only the first call and return an explicit tool result for each ignored call id saying it was not executed, so the transcript stays valid for the chat API. Pick the minimal safe behaviour and state why
@@ -525,7 +525,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Make no model requests
     - _Requirements: 2.3, 12.5, 24.6_
 
-  - [-] 17.6 Runtime-fix checkpoint: run the full suite and commit
+  - [x] 17.6 Runtime-fix checkpoint: run the full suite and commit
     - Run backend `.venv/bin/python -m pytest -q`, plus frontend `npm run typecheck`, `npm test` and `npm run e2e`. Run `scripts/hooks/check.sh evaluator`. Record the counts in `docs/KIRO_BUILD_LOG.md`
     - Record explicitly that the Phase 1 v1 and v2 results were produced on the pre-fix runtime and are not comparable with any post-fix run
     - Fix any failure under Requirement 12, then commit with a message naming the runtime repair
@@ -533,7 +533,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - _Requirements: 12.2, 12.3, 24.2, 24.7, 24.9, 24.10_
 
 - [ ] 18. Workstream C: develop and benchmark the v3 candidate (owner authorized development only, never activation)
-  - [ ] 18.1 Create the v3 agent config pair
+  - [-] 18.1 Create the v3 agent config pair
     - Create only `backend/agent_config/investigator.v3.json` and `backend/agent_config/investigator.v3.system.md`. Never edit any `investigator.v1.*` or `investigator.v2.*` file
     - v3 contains no rule tailored to the existing controlled case labels, copies no wording from case manifest `notes`, and does not inherit v2 rules 8 to 10. It states a general investigative method, uses the `max_output_tokens` decided in 17.5, asks for concise valid JSON, and uses the bounded repair and final-answer reserve fields from 17.4
     - Read the answer schema before writing the prompt. Allowed statuses are `diagnosed` and `insufficient_evidence`. Decide and record how a healthy or transient case is expressed in that schema. v3 must allow a genuine `insufficient_evidence` or healthy conclusion when the evidence warrants it. Change the schema only if a test proves it necessary, and record the change
