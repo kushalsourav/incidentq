@@ -467,7 +467,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Separate features observed working in Kiro from features tested only outside Kiro. List partially observed features under both categories with a scope note
     - _Requirements: 20.1, 20.2, 20.3, 20.4_
 
-  - [ ] 15.5 Write the Demo_Script
+  - [-] 15.5 Write the Demo_Script
     - Owner decision of 2026-11-29: execute this task right after Task 10, ahead of Tasks 11 and 12. Draft it now with placeholders only for results that are not yet available (the v3 benchmarks of Tasks 18 and 19). Finalize it after the v3 report. Never fabricate a result, run id or benchmark id
     - Rewrite `docs/DEMO_PLAN.md` as a timed script of at most 2:50 covering detection, an evidence-grounded investigation, independent evaluation, a Kiro improvement task and a version comparison
     - Use the saved real-model runs and name their model and run ids. Take the improvement task from the Real_Model_Proposal of 6.5 and state that v2 was written from the Stub_Derived_Proposal
@@ -583,7 +583,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Ensure all tests pass, ask the user if questions arise.
     - _Requirements: 5.7, 6.1, 6.3, 6.4, 6.5, 6.7, 6.9, 6.10, 6.11, 6.12_
 
-- [ ] 20. Incident X-Ray V1: evidence-first investigation workspace (owner priority 2026-11-29; existing data only, no new modules)
+- [x] 20. Incident X-Ray V1: evidence-first investigation workspace (owner priority 2026-11-29; existing data only, no new modules)
   - [x] 20.1 Record provenance and baseline (no code)
     - Append an entry to `docs/KIRO_BUILD_LOG.md` stating that `backend/data/incidentiq.sqlite` changed outside the agent's tasks: hash `e7cd8b4f…6da61` became `24ec7668…caaa`, and the new row is `eval_b9012ef68a694171`, which evaluates `run_3af348dbfb3743e5` and was created at `2026-11-29T16:23:10Z`. State that the cause is UNCONFIRMED, that the row is retained, that the database was neither restored nor deleted, and record the new baseline hash (full value)
     - Verify read-only (open with the `mode=ro&immutable=1` URI, never write) that only that `evaluations` row was added relative to the `e7cd8b4f…` state. Use the pre-6.5 backup and the 6.5 proposal rows to reason about the expected state, and compare the row count of every table. Record the per-table counts
@@ -637,16 +637,49 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Write component tests, including a test that no label or expected-outcome wording is rendered for a dev case and a held-out case
     - _Requirements: 10.4, 10.13, 12.1, 14.4_
 
-  - [-] 20.8 Complete the tests and the end-to-end test
+  - [x] 20.8 Complete the tests and the end-to-end test
     - Confirm the unit and component tests of 20.3 to 20.7 are complete. Add a public-demo test that the X-Ray page issues only GET requests and renders with no model key set
     - Add a Playwright test in `frontend/e2e`, following the existing e2e conventions with a stub backend and its own database (never the real database). It covers: open an incident, open X-Ray, select an event, the inspector shows the original stored evidence, cited evidence is highlighted for a saved run, clicking a cited id selects the same event, and Escape or back returns to the canvas. Add a keyboard-only selection path
     - Run frontend `npm run typecheck`, `npm test` and `npm run e2e`, backend `.venv/bin/python -m pytest -q` and `scripts/hooks/check.sh all`
     - Hash `backend/data/incidentiq.sqlite` before and after the runs and expect `24ec7668…caaa` unchanged
     - _Requirements: 12.2, 14.1, 14.2, 14.4, 24.7, 24.9_
 
-  - [ ] 20.9 Checkpoint: write the build log entry, commit and tag `xray-v1`
+  - [x] 20.9 Checkpoint: write the build log entry, commit and tag `xray-v1`
     - Append to `docs/KIRO_BUILD_LOG.md`: what was built, which existing APIs and components were reused, the one backend change, the test counts, and screenshots if a headless browser is available. Record the known limitations: the stored controlled incidents have only 6 to 7 evidence events each with empty attributes, and no PetShop or Loghub import into the real database was performed
     - No deployment and no push. Commit with explicit paths (never `git add -A`) and create the tag `xray-v1`. Do not start the Story UI
+    - Ensure all tests pass, ask the user if questions arise.
+    - _Requirements: 12.2, 24.2, 24.7, 24.9, 24.10_
+
+- [x] 21. Incident X-Ray visual acceptance pass (owner decision 2026-11-29: X-Ray V1 approved as functional, not yet visually accepted)
+  - [x] 21.1 Visual review setup and capture
+    - Hash `backend/data/incidentiq.sqlite` before and after the whole task. The expected value is `24ec766860e41bf0ca06cb9aeec0ba009a62696e67f9f53e5b160470f634caaa`. Never modify the canonical file. Make a DISPOSABLE copy with the SQLite backup API into `/tmp` and use only the copy
+    - Start the backend against the copy with no model credentials (`INCIDENTIQ_ENV_FILE` pointing to a nonexistent file), the monitoring scheduler off, `INCIDENTIQ_PUBLIC_DEMO=on` (read-only) and bound to `127.0.0.1`. Start the frontend with `INCIDENTIQ_PUBLIC_DEMO=on` and `INCIDENTIQ_API_URL` set to the disposable backend. Run them as background processes and stop them when the task ends
+    - Build a SECOND disposable database holding one dense synthetic incident: 100 to 200 events, several services, mixed severities, a few untimed events, a saved run with citations and an evaluation. Create the run and evaluation through the existing e2e stub-model tooling in `frontend/e2e`, never against the real database. Label it synthetic in any screenshot notes
+    - Capture screenshots with Playwright Chromium at 1440, 800 and 390 px width of: `/xray/sample_checkout`; the dense incident; a cluster opened; the inspector with a selected event; the Investigation Lens in its diagnosed state and in its failed and no-answer states; the Trust Lens including flagged evidence and an unverified state; the navigation Incident Explorer → X-Ray → Evidence Graph; keyboard focus states (force `:focus-visible`); reduced-motion emulation; and the loading, empty, untimed-only and missing-data states
+    - Save the screenshots under `/tmp/xray-review/` (not in Git). Read EVERY screenshot back with the image-reading tool and record observations only for what is actually visible. List any state that could not be captured, with the reason
+    - _Requirements: 12.6, 14.4, 24.2, 24.6_
+
+  - [x] 21.2 Make targeted layout fixes from the findings
+    - Use only the findings recorded in 21.1. Evaluate specifically whether placing the Investigation Lens and Trust Lens below the canvas makes the screen hard to understand. If it does, consider a right-hand tabbed or sticky side panel on wide screens that holds the inspector and the two lenses, and keep the stacked layout on narrow screens
+    - Make only targeted layout changes that clearly improve usability. Do not rewrite working screens, add no new dependency, and keep every existing test passing
+    - Write a failing-first test for every behaviour change (for example tab selection, keyboard access to the tabs, focus order and the stacked fallback). Layout-only styling changes need no new test
+    - Re-capture the affected screenshots with the 21.1 setup and read them back. Record before and after observations for each fix
+    - _Requirements: 12.1, 14.4, 24.7_
+
+  - [x] 21.3 Reproduce and fix the intermittent X-Ray Playwright failure
+    - The test "the inspector opens the same evidence in the graph…" in `frontend/e2e/m6-xray.spec.ts` failed once in four full e2e runs. It timed out waiting for the "Open in Evidence Graph" link, and the failure snapshot showed the Incident Explorer page
+    - Configure Playwright (`frontend/playwright.config.ts`) to retain diagnostics on failure: `trace: 'retain-on-failure'` (or on-first-retry), `screenshot: 'only-on-failure'` and video retained on failure. Keep these settings enabled after the task
+    - Run that spec repeatedly to reproduce, for example `--repeat-each=30`, then under full-suite load, and with different `--workers` values. Record the exact commands and the number of runs and failures
+    - Do NOT guess the cause. Open the trace of a failing run and identify the actual cause (state, navigation, selector or timing), then fix it at that cause with the smallest change. Add a regression test where the cause allows one
+    - If the failure cannot be reproduced after the documented number of runs, report that honestly, make no speculative fix, and keep the diagnostics enabled
+    - _Requirements: 12.1, 12.2, 24.7, 24.9_
+
+  - [x] 21.4 Write the acceptance report, run the checks, commit and tag
+    - Run frontend `npm run typecheck` and `npm test`, run `npm run e2e` at least 3 times in full, run backend `.venv/bin/python -m pytest -q`, and run `scripts/hooks/check.sh all`. Record every count and every failure
+    - Confirm the canonical database hash is still `24ec766860e41bf0ca06cb9aeec0ba009a62696e67f9f53e5b160470f634caaa`
+    - Append a SHORT entry to `docs/KIRO_BUILD_LOG.md` with: the screenshot list, the visual issues found, the fixes, the test results, the outcome of 21.3, and a concise end-to-end description of how a developer investigates one incident with X-Ray
+    - Commit with explicit paths (never `git add -A`). `docs/DEMO_PLAN.md` stays untouched and unstaged until 15.5
+    - Create the tag `xray-v1-accepted` only if every viewport and state reviewed is acceptable. Otherwise do not tag, and report what remains. No push and no deployment. Do not start the Story UI
     - Ensure all tests pass, ask the user if questions arise.
     - _Requirements: 12.2, 24.2, 24.7, 24.9, 24.10_
 
@@ -672,6 +705,8 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
 8. Optional property-based tests (marked `*`) stay deferred.
 
 - **Owner decision 2026-11-29:** Incident X-Ray V1 is inserted ahead of the remaining Task 15.5/15.6 drafting and Tasks 17–19; Story UI is NOT started; the extra evaluation row `eval_b9012ef68a694171` on `run_3af348dbfb3743e5` is retained, provenance unconfirmed, DB not restored or deleted; 11 other decisions unchanged. Task 20 is not covered by `requirements.md`, which was not changed, so its `_Requirements:_` lines cite the nearest existing requirements only. Task 20 makes no model request and uses only saved data. Execution order: 20.1, 20.2 and 20.3 (independent files), then 20.4, 20.5, 20.6, 20.7, 20.8 and 20.9 in sequence, because 20.4 to 20.7 edit the same X-Ray screen files. 20.9 is the last wave of Task 20. After it, the earlier execution order resumes at 15.5 and 15.6, then Tasks 17 to 19.
+
+- **Owner decision 2026-11-29 (X-Ray visual acceptance):** X-Ray V1 is approved as functional but not yet visually accepted. Task 21 (visual review first) runs right after Task 20 and BEFORE 15.5 and 15.6. Task 21 is not covered by `requirements.md`, which was not changed, so its `_Requirements:_` lines cite the nearest existing requirements only. It makes no model request and uses only disposable copies of the database. The canonical `backend/data/incidentiq.sqlite` is never modified (expected hash `24ec766860e41bf0ca06cb9aeec0ba009a62696e67f9f53e5b160470f634caaa`). After Task 21, 15.5 and 15.6 use this demo progression: "Incident detected → Evidence X-Ray → Select suspicious evidence → Inspect original records → Review AI investigation → Inspect independent evaluation → Show Kiro improvement workflow". The Stub_Derived_Proposal `prop_4af6fa5772bd4e1b` is never described as real inference: it comes from the stub model, and any demo or submission text states this. The Real_Model_Proposal of 6.5 stays a separate, labeled statement. The Story UI is NOT started. Within Task 21 the sub-tasks run in order 21.1, 21.2, 21.3, 21.4, because 21.2 changes screens that 21.3 and 21.4 test. The earlier order "20.9 then 15.5 and 15.6" is amended to "20.9, then 21.1 to 21.4, then 15.5 and 15.6".
 
 ### Execution order
 
@@ -719,43 +754,47 @@ Within Task 17, the sub-tasks run in the order 17.4, 17.5, 17.1, 17.2, 17.3 beca
     { "id": 30, "tasks": ["20.7"] },
     { "id": 31, "tasks": ["20.8"] },
     { "id": 32, "tasks": ["20.9"] },
-    { "id": 33, "tasks": ["15.5", "15.6"] },
-    { "id": 34, "tasks": ["17.4", "17.5"] },
-    { "id": 35, "tasks": ["17.1"] },
-    { "id": 36, "tasks": ["17.2"] },
-    { "id": 37, "tasks": ["17.3"] },
-    { "id": 38, "tasks": ["17.6"] },
-    { "id": 39, "tasks": ["18.1"] },
-    { "id": 40, "tasks": ["18.2"] },
-    { "id": 41, "tasks": ["18.3"] },
-    { "id": 42, "tasks": ["18.4"] },
-    { "id": 43, "tasks": ["18.5"] },
-    { "id": 44, "tasks": ["19.1"] },
-    { "id": 45, "tasks": ["19.2"] },
-    { "id": 46, "tasks": ["8.1"] },
-    { "id": 47, "tasks": ["8.3"] },
-    { "id": 48, "tasks": ["8.4"] },
-    { "id": 49, "tasks": ["11.1", "11.2", "11.3", "11.7"] },
-    { "id": 50, "tasks": ["11.4", "11.5", "11.6"] },
-    { "id": 51, "tasks": ["11.8"] },
-    { "id": 52, "tasks": ["11.9"] },
-    { "id": 53, "tasks": ["11.10"] },
-    { "id": 54, "tasks": ["11.11"] },
-    { "id": 55, "tasks": ["11.12"] },
-    { "id": 56, "tasks": ["12"] },
-    { "id": 57, "tasks": ["13.1", "13.2", "13.7"] },
-    { "id": 58, "tasks": ["13.3"] },
-    { "id": 59, "tasks": ["13.4"] },
-    { "id": 60, "tasks": ["13.5", "13.6"] },
-    { "id": 61, "tasks": ["13.8"] },
-    { "id": 62, "tasks": ["13.9"] },
-    { "id": 63, "tasks": ["14"] },
-    { "id": 64, "tasks": ["15.1"] },
-    { "id": 65, "tasks": ["15.2"] },
-    { "id": 66, "tasks": ["15.3"] },
-    { "id": 67, "tasks": ["15.4"] },
-    { "id": 68, "tasks": ["15.7"] },
-    { "id": 69, "tasks": ["16"] }
+    { "id": 33, "tasks": ["21.1"] },
+    { "id": 34, "tasks": ["21.2"] },
+    { "id": 35, "tasks": ["21.3"] },
+    { "id": 36, "tasks": ["21.4"] },
+    { "id": 37, "tasks": ["15.5", "15.6"] },
+    { "id": 38, "tasks": ["17.4", "17.5"] },
+    { "id": 39, "tasks": ["17.1"] },
+    { "id": 40, "tasks": ["17.2"] },
+    { "id": 41, "tasks": ["17.3"] },
+    { "id": 42, "tasks": ["17.6"] },
+    { "id": 43, "tasks": ["18.1"] },
+    { "id": 44, "tasks": ["18.2"] },
+    { "id": 45, "tasks": ["18.3"] },
+    { "id": 46, "tasks": ["18.4"] },
+    { "id": 47, "tasks": ["18.5"] },
+    { "id": 48, "tasks": ["19.1"] },
+    { "id": 49, "tasks": ["19.2"] },
+    { "id": 50, "tasks": ["8.1"] },
+    { "id": 51, "tasks": ["8.3"] },
+    { "id": 52, "tasks": ["8.4"] },
+    { "id": 53, "tasks": ["11.1", "11.2", "11.3", "11.7"] },
+    { "id": 54, "tasks": ["11.4", "11.5", "11.6"] },
+    { "id": 55, "tasks": ["11.8"] },
+    { "id": 56, "tasks": ["11.9"] },
+    { "id": 57, "tasks": ["11.10"] },
+    { "id": 58, "tasks": ["11.11"] },
+    { "id": 59, "tasks": ["11.12"] },
+    { "id": 60, "tasks": ["12"] },
+    { "id": 61, "tasks": ["13.1", "13.2", "13.7"] },
+    { "id": 62, "tasks": ["13.3"] },
+    { "id": 63, "tasks": ["13.4"] },
+    { "id": 64, "tasks": ["13.5", "13.6"] },
+    { "id": 65, "tasks": ["13.8"] },
+    { "id": 66, "tasks": ["13.9"] },
+    { "id": 67, "tasks": ["14"] },
+    { "id": 68, "tasks": ["15.1"] },
+    { "id": 69, "tasks": ["15.2"] },
+    { "id": 70, "tasks": ["15.3"] },
+    { "id": 71, "tasks": ["15.4"] },
+    { "id": 72, "tasks": ["15.7"] },
+    { "id": 73, "tasks": ["16"] }
   ]
 }
 ```
