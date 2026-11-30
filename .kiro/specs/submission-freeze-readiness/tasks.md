@@ -554,7 +554,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - If the smoke fails for a reason in runtime code, report the failure instead of changing the v3 prompt to reach the case's expected answer
     - _Requirements: 2.1, 2.2, 2.3, 2.6, 2.7, 2.11, 2.12, 6.4, 24.4, 24.6_
 
-  - [-] 18.4 Run two paired controlled benchmark pairs (v1 then v3, twice)
+  - [x] 18.4 Run two paired controlled benchmark pairs (v1 then v3, twice)
     - Real-model task. Run only if 18.3 succeeded. Use only `nvidia/nemotron-3.5-super-vl:free`, stay within the measured free allowance, never print the key, and make no activation, rollback or forced-activation call
     - For each pair, run v1 and then v3 with `suite:"controlled"`, `split:"dev"`, the same updated runtime, model, endpoint snapshot, scorer and case set. Run `.venv/bin/python -m app.model_probe --capacity-only` before EACH of the four benchmarks. Require remaining allowance of at least the worst case plus the reserve of 10 (v1: cases × v1 `max_steps`; v3: cases × v3 `max_steps`). Record the remaining and needed requests each time. If capacity is short, record it, report the earliest run time after 00:00 UTC and wait. No retries beyond this plan
     - Record per pair: benchmark ids, per-case run and evaluation ids, per-case root-cause accuracy, successful abstentions (`insufficient_evidence_handling` or healthy handling pass), unanswered runs with reasons, trace errors (tool errors, invented ids, citation integrity), request consumption, zero cost and served-model verification, and the variability between the two pairs
@@ -562,7 +562,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Describe the results as small-sample, development-suite results
     - _Requirements: 2.11, 2.12, 4.1, 4.2, 4.3, 4.4, 4.5, 4.7, 4.8, 4.9, 5.4, 5.5, 5.6, 5.7, 6.4, 11.3, 24.6_
 
-  - [ ] 18.5 Review the v3 evidence with the reliability-reviewer
+  - [-] 18.5 Review the v3 evidence with the reliability-reviewer
     - Invoke the read-only `reliability-reviewer` agent on the v3 config, gate results, benchmarks, comparisons, traces and guard verdicts. It makes no edits
     - Record the exact tools it used, its verdict and its findings in `docs/KIRO_BUILD_LOG.md`
     - _Requirements: 19.4, 19.5_
