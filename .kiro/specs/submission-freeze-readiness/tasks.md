@@ -474,7 +474,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Show the Phase 1 comparison only if both benchmarks completed. Otherwise show only the guard refusing a Stub_Run comparison, with `protocol-stub` visible and narration identifying it as a test double
     - _Requirements: 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 25.1, 25.2_
 
-  - [-] 15.6 Prepare the GitHub and hackathon submission materials
+  - [x] 15.6 Prepare the GitHub and hackathon submission materials
     - Owner decision of 2026-11-29: execute this task right after Task 10 together with 15.5, ahead of Tasks 11 and 12. Use placeholders only for results not yet available (v3 results). Finalize after the v3 report. Never fabricate a result. Link `docs/KIRO_USAGE.md` only once 15.4 has created it, otherwise leave a marked placeholder
     - Update the `README.md` setup instructions. Confirm `LICENSE`, and confirm that `THIRD_PARTY_NOTICES.md` includes PetShop CC-BY-4.0 and Loghub attribution
     - Write the Devpost text, the Kiro-usage explanation linking `docs/KIRO_USAGE.md`, and the Frankenstein category rationale in `docs/SUBMISSION.md`
@@ -513,7 +513,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Add tests for the reserve at 0 (unchanged behaviour) and at N, and for deadline and `max_tool_calls` enforcement while the reserve is active
     - _Requirements: 12.1, 12.2, 24.6, 24.7_
 
-  - [ ] 17.4 Extend the config loader with optional fields and keep the v1 and v2 hashes unchanged
+  - [-] 17.4 Extend the config loader with optional fields and keep the v1 and v2 hashes unchanged
     - Execute this sub-task first within Task 17, because 17.2 and 17.3 read its fields
     - Confirm that `load_config` and `backend/app/improvement/versions.py` accept the new optional fields `final_answer_reserve_steps` and `repair_turns`, and reasoning controls only if the endpoint supports them (see 17.5). Add validation (types, non-negative integers, bounds against `max_steps`) and safe defaults that keep v1 and v2 behaviour unchanged
     - Add a test asserting that the computed config hashes of v1 and v2 equal the recorded values (v1 `46ccadde…9526`, v2 `0a53c2ea…6bfe99`; take the full values from the Phase 1 Build_Log entry) and that `investigator.v1.*` and `investigator.v2.*` are not edited

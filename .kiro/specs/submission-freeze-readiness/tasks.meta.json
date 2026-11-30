@@ -631,6 +631,18 @@
         "executionId": "4d896a05-4c71-4012-8a93-fa7a4f8f82a7",
         "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
         "timestamp": 1796023347907
+      },
+      {
+        "executionId": "4d896a05-4c71-4012-8a93-fa7a4f8f82a7",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796023796731
+      }
+    ],
+    "17.4 Extend the config loader with optional fields and keep the v1 and v2 hashes unchanged": [
+      {
+        "executionId": "4d896a05-4c71-4012-8a93-fa7a4f8f82a7",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796023797245
       }
     ]
   }
