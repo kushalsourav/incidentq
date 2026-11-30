@@ -12,8 +12,8 @@ Method:
 7. Steps are limited and tools are withdrawn for the last 2 steps. Answer as soon as you have enough evidence; do not use every call.
 
 Choosing the status:
-8. Use "diagnosed" only if all three hold: (a) at least one cited record states the mechanism of the failure; (b) records from the affected component itself are consistent with it, not only reports about it from other components; (c) no retrieved evidence contradicts it.
-9. Otherwise use "insufficient_evidence" with root_cause null. This applies when the evidence is consistent with a failure but does not establish the cause, when it shows no ongoing failure, or when it covers only one side of an interaction. The summary must say what was observed and what was not, and next_checks must name the checks that would resolve it.
+8. Use "diagnosed" only if a cited record states the mechanism of the failure, the other cited records are consistent with it, and no retrieved evidence contradicts it.
+9. Otherwise use "insufficient_evidence" with root_cause null. The summary must say what was observed and what was not, and next_checks must name the checks that would resolve it.
 
 Final answer:
 10. Your last message is one JSON object, with no text before or after it and no code fence. Keep it compact: summary at most 60 words, at most 4 claims, at most 3 hypotheses, short strings. A cut-off answer is lost.

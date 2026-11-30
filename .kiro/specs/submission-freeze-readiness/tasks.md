@@ -533,14 +533,14 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - _Requirements: 12.2, 12.3, 24.2, 24.7, 24.9, 24.10_
 
 - [ ] 18. Workstream C: develop and benchmark the v3 candidate (owner authorized development only, never activation)
-  - [-] 18.1 Create the v3 agent config pair
+  - [x] 18.1 Create the v3 agent config pair
     - Create only `backend/agent_config/investigator.v3.json` and `backend/agent_config/investigator.v3.system.md`. Never edit any `investigator.v1.*` or `investigator.v2.*` file
     - v3 contains no rule tailored to the existing controlled case labels, copies no wording from case manifest `notes`, and does not inherit v2 rules 8 to 10. It states a general investigative method, uses the `max_output_tokens` decided in 17.5, asks for concise valid JSON, and uses the bounded repair and final-answer reserve fields from 17.4
     - Read the answer schema before writing the prompt. Allowed statuses are `diagnosed` and `insufficient_evidence`. Decide and record how a healthy or transient case is expressed in that schema. v3 must allow a genuine `insufficient_evidence` or healthy conclusion when the evidence warrants it. Change the schema only if a test proves it necessary, and record the change
     - Do not describe v3 as derived from the Stub_Derived_Proposal
     - _Requirements: 10.6, 12.5, 25.2, 25.4_
 
-  - [ ] 18.2 Run the label-isolation gates on v3 before any use
+  - [-] 18.2 Run the label-isolation gates on v3 before any use
     - Run `test_agent_config_and_prompt_contain_no_labels`, the `guard-label-leak` hook (`scripts/hooks`) and `proposals.contains_label_text` on v3
     - Add a test that no phrase of 6 or more consecutive words (n-gram overlap) from any controlled or PetShop manifest `notes` or label field appears in the v3 prompt or config, and that no v3 file describes v3 as derived from a stub proposal
     - Record the results in `docs/KIRO_BUILD_LOG.md`. If any gate fails, fix the leak source, and treat any v3 result produced before the fix as invalid

@@ -707,6 +707,18 @@
         "executionId": "b6d1f370-d94e-4ff9-9811-affa56f755ec",
         "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
         "timestamp": 1796028856310
+      },
+      {
+        "executionId": "b6d1f370-d94e-4ff9-9811-affa56f755ec",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796029007406
+      }
+    ],
+    "18.2 Run the label-isolation gates on v3 before any use": [
+      {
+        "executionId": "b6d1f370-d94e-4ff9-9811-affa56f755ec",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796029007801
       }
     ]
   }
