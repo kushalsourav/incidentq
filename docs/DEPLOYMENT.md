@@ -28,6 +28,19 @@ curl -s http://127.0.0.1:3000/health                              # expect "read
 docker compose down -v
 ```
 
+## Building the demo snapshot
+Status (2026-11-30): the builder and its tests are written, **not run and not tested**. Nothing below is verified yet (Task 13.6 is the first real run).
+```bash
+python scripts/demo/build_snapshot.py --source backend/data/incidentiq.sqlite --out build/demo/incidentiq.demo.sqlite   # add --include-heldout to keep held-out cases
+sha256sum build/demo/incidentiq.demo.sqlite     # must equal "snapshot.sha256" in build/demo/incidentiq.demo.manifest.json
+```
+- Stop the backend first. The source is opened read-only and immutable (the backup API), so the builder refuses a source with a non-empty `-wal` file.
+- Excluded: `sources`, `source_syncs`, `notifications`, every `app_settings` key except `active_agent_version`, every incident that is not `controlled-synthetic` or an authentic `public-dataset` (so uploads and live connectors), and held-out incidents and benchmarks unless `--include-heldout` is given. Everything that depends on an excluded row is removed with it, and a benchmark with any excluded case is removed as a whole.
+- Kept rows are copied unchanged (same keys, hashes and scores). The build fails with exit 3 if a secret pattern is found (only the table, column and category are printed) and with exit 4 if verification fails. Exit 2 means a usage problem or a refused path (the source and `backend/data` are never written).
+- Never commit the snapshot or its manifest. `build/` is in `.gitignore`. Check `git status` before committing.
+- Same source and same `--timestamp` (or `SOURCE_DATE_EPOCH`) give identical rows, and the same file hash with the same SQLite version. Compare `snapshot.content_sha256` across machines.
+- The snapshot is in rollback-journal mode. Mount it read-only only after confirming how the backend start-up behaves on it (Task 13.8).
+
 ## Before any public hosting (owner decision)
 1. Choose a host. Not chosen; it may involve paid services, so it needs approval.
 2. Put a reverse proxy in front of the frontend container: TLS, HSTS, GET/HEAD only on `/api/*`, a 1 MiB body limit and per-IP rate limiting (for example 60 requests per minute). Example nginx snippet:

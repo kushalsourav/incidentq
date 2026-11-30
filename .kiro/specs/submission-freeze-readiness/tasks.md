@@ -339,19 +339,19 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - In `backend/tests/test_boundaries.py`, use Hypothesis to inject Label-derived strings and Observed_Symptom_Data strings into each field. Assert that the first are flagged and the second are not. Use at least 100 examples
     - **Validates: Requirements 10.12**
 
-  - [-] 11.6 Write the Heldout_Controlled_Cases
+  - [x] 11.6 Write the Heldout_Controlled_Cases
     - First record written scenario descriptions (at least one insufficient-evidence scenario and one healthy or transient scenario) in `datasets/controlled/HELDOUT_SCENARIOS.md`. Use services, message wording and failure shapes that differ from `case_002`, `case_004` and `backend/agent_config/investigator.v2.system.md`
     - Then add `datasets/controlled/case_00N.jsonl` and `case_00N_manifest.json` files with `kind:"controlled-synthetic"`, `split:"heldout"` and `schema_version:2`. Use ids, titles and file names that contain no expected-outcome word
     - Run `scripts/hooks/check.sh manifests` and fix every INVALID line. Record whether `validate-benchmark-manifests` fired
     - Record in `docs/KIRO_BUILD_LOG.md` that the cases are synthetic, who wrote them, and that they were written after v2
     - _Requirements: 9.1, 9.2, 9.3, 9.4, 10.1, 19.2_
 
-  - [ ] 11.7 Test split isolation for controlled benchmarks
+  - [x] 11.7 Test split isolation for controlled benchmarks
     - In `backend/tests/test_improvement.py`, assert that `benchmark.create(suite="controlled", split="dev")` selects only the four Controlled_Dev_Suite cases after the held-out cases are added, and that `split="heldout"` selects only held-out cases
     - If either assertion fails, fix the case selection under Requirement 12
     - _Requirements: 9.5, 12.1_
 
-  - [ ] 11.8 Run the Gate_Checks on every artifact created in this spec
+  - [x] 11.8 Run the Gate_Checks on every artifact created in this spec
     - Run `test_agent_config_and_prompt_contain_no_labels`, the `guard-label-leak` hook and `proposals.contains_label_text` on every agent config and proposal created in this spec
     - If a check fails, record the failing check, the artifact and the affected run, benchmark and evaluation ids. Mark those results invalid in the Build_Log and in reports only (rows stay unchanged), exclude them from reports, promotion evidence and Submission_Materials, and fix the leak source before any held-out benchmark
     - _Requirements: 10.5, 10.6, 10.23, 10.24, 10.25, 10.26, 10.27, 10.28_
@@ -390,7 +390,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Check that the tag created in 8.1 exists with `git tag --list`. If it is missing, block every container change until it is created
     - _Requirements: 24.2, 24.8_
 
-  - [ ] 13.2 Implement the Snapshot_Builder
+  - [-] 13.2 Implement the Snapshot_Builder
     - Create `scripts/demo/build_snapshot.py`. It copies the source database with `sqlite3.Connection.backup`, leaving the source unchanged, then removes the following from the copy:
       - incidents with provenance `user-upload`, `live-cloudwatch` or `live-opensearch`, and their evidence, runs, evaluations and notifications
       - every row of `sources` and `source_syncs`, and every stored credential or connector configuration

@@ -779,6 +779,44 @@
         "executionId": "c3fd43de-c071-4df3-8f2b-a8c2d6b57316",
         "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
         "timestamp": 1796040501822
+      },
+      {
+        "executionId": "c3fd43de-c071-4df3-8f2b-a8c2d6b57316",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796042268076
+      }
+    ],
+    "11.7 Test split isolation for controlled benchmarks": [
+      {
+        "executionId": "c3fd43de-c071-4df3-8f2b-a8c2d6b57316",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796042268503
+      }
+    ],
+    "11.8 Run the Gate_Checks on every artifact created in this spec": [
+      {
+        "executionId": "c3fd43de-c071-4df3-8f2b-a8c2d6b57316",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796042268994
+      }
+    ],
+    "19.1 Run the held-out paired benchmark (conditional)": [
+      {
+        "executionId": "c3fd43de-c071-4df3-8f2b-a8c2d6b57316",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796042269333
+      },
+      {
+        "executionId": "6beb7475-183b-42b6-a269-7225696839b5",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796051274459
+      }
+    ],
+    "13.2 Implement the Snapshot_Builder": [
+      {
+        "executionId": "6beb7475-183b-42b6-a269-7225696839b5",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796051274825
       }
     ]
   }
