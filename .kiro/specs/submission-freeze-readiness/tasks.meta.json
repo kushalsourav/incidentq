@@ -643,6 +643,25 @@
         "executionId": "4d896a05-4c71-4012-8a93-fa7a4f8f82a7",
         "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
         "timestamp": 1796023797245
+      },
+      {
+        "executionId": "4d896a05-4c71-4012-8a93-fa7a4f8f82a7",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796024447913
+      }
+    ],
+    "17.5 Verify the endpoint output-token constraint and decide the v3 `max_output_tokens`": [
+      {
+        "executionId": "4d896a05-4c71-4012-8a93-fa7a4f8f82a7",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796024448522
+      }
+    ],
+    "17.1 Handle several tool calls in one model turn": [
+      {
+        "executionId": "b6d1f370-d94e-4ff9-9811-affa56f755ec",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796027088923
       }
     ]
   }

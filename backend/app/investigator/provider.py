@@ -36,6 +36,7 @@ class ModelResponse:
     finish_reason: str | None = None
     cost: float | None = None            # provider-reported cost when available (OpenRouter usage.cost)
     extra_tool_calls: int = 0            # tool calls beyond the first, ignored because tools run one at a time
+    extra_calls: list[ToolCallRequest] = field(default_factory=list)  # the well-formed ignored calls (ids and names only matter)
     upstream_provider: str | None = None  # serving provider reported by a router such as OpenRouter
     retries: int = 0                     # 429 retries spent on this call
     waited_s: float = 0.0                # time spent waiting on pacing and backoff
@@ -45,7 +46,9 @@ class ModelProvider(Protocol):
     name: str
     model_id: str
 
-    def complete(self, messages: list[dict], tools: list[dict], *, temperature: float, max_tokens: int, timeout: float) -> ModelResponse: ...
+    def complete(self, messages: list[dict], tools: list[dict], *, temperature: float, max_tokens: int, timeout: float) -> ModelResponse:
+        """Providers used with `final_answer_reserve_steps` > 0 must also accept `tool_choice="none"` (a keyword-only argument)."""
+        ...
 
 
 class PolicyBreach(ProviderError):

@@ -4,10 +4,14 @@ The config hash is the sha256 of the raw file bytes, so adding OPTIONAL fields t
 hash of a file that does not contain them (v1 and v2 hashes are pinned in tests/test_agent_config.py).
 
 Optional top-level fields (all absent in v1 and v2; the defaults reproduce the runner's behaviour before they existed):
-- final_answer_reserve_steps: int, 0 <= n < limits.max_steps, default 0. Steps kept for the final answer (Task 17.3).
-- repair_turns: int 0..2, default 1. Repair turns allowed after an invalid final answer (Task 17.2).
-- parallel_tool_call_policy: "first_only" (default: run the first call, ignore the rest) or "first_only_ack_ignored"
-  (same, but answer each ignored call id with a not-executed tool result) (Task 17.1).
+- final_answer_reserve_steps: int, 0 <= n < limits.max_steps, default 0 (Task 17.3). With n > 0 the runner withholds tools
+  (`tool_choice: "none"`, tools stay listed so the tool history stays valid) once only n steps remain, or once max_tool_calls is
+  used up, and adds one "Give your final structured answer now" user message. A tool call returned anyway is not executed.
+- repair_turns: int 0..2, default 1. Repair turns allowed after an invalid final answer (Task 17.2). A final answer cut off by
+  the output limit (finish_reason "length") gets a compact-JSON repair message and ends `answer_truncated` when no repair is left.
+- parallel_tool_call_policy: "first_only" (default: run the first call, leave the rest out of the transcript) or
+  "first_only_ack_ignored" (same, but the assistant message lists every call and each ignored call id is answered with a
+  not-executed tool result) (Task 17.1).
 - reasoning: object with one of `effort` or `max_tokens`, plus optional `exclude`/`enabled` booleans, default None.
   The endpoint lists `reasoning` in supported_parameters (Task 17.5). It is validated here only; the provider does
   not send it yet.

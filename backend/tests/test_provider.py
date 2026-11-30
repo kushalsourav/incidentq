@@ -110,6 +110,26 @@ def test_records_served_model_generation_cost_and_finish_reason(monkeypatch):
     r = call(openrouter())
     assert (r.served_model, r.generation_id, r.finish_reason, r.cost, r.upstream_provider) == ("vendor/model-a-20261015", "gen-abc", "tool_calls", 0, "Vendor")
     assert r.tool_call.id == "c1" and r.extra_tool_calls == 1
+    assert [(c.id, c.name) for c in r.extra_calls] == [("c2", "list_services")], r.extra_calls
+
+
+def test_extra_tool_calls_tolerate_malformed_entries(monkeypatch):
+    body = {"model": "vendor/model-a", "choices": [{"finish_reason": "tool_calls", "message": {"content": None, "tool_calls": [
+        {"id": "c1", "type": "function", "function": {"name": "list_services", "arguments": "{}"}},
+        {"id": "c2", "function": {"arguments": "{}"}}, "junk", {"function": {"name": "get_evidence", "arguments": "not json"}}]}}]}
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: response(200, body))
+    r = call(openrouter())
+    assert r.extra_tool_calls == 3 and [(c.name, c.arguments) for c in r.extra_calls] == [("get_evidence", "not json")]
+    assert r.extra_calls[0].id and r.extra_calls[0].id != "c1"
+
+
+def test_tool_choice_is_sent_only_when_requested(monkeypatch):
+    seen = []
+    monkeypatch.setattr(httpx, "post", lambda url, json, timeout, headers: seen.append(json) or response(200, {"choices": [{"message": {"content": "ok"}}]}))
+    p = openrouter()
+    call(p)
+    p.complete([{"role": "user", "content": "x"}], [{"name": "t", "description": "d", "parameters": {}}], temperature=0, max_tokens=10, timeout=5, tool_choice="none")
+    assert "tool_choice" not in seen[0] and seen[1]["tool_choice"] == "none" and seen[1]["tools"], "tools stay in the request so the tool history stays valid"
 
 
 def test_openrouter_headers_and_single_tool_call_request(monkeypatch):

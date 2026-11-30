@@ -14,6 +14,15 @@ from .tools import ToolError, ToolRegistry, arguments_hash
 
 REPAIR_MESSAGE = ("Your final answer was rejected: {problem}. Reply again with one JSON object only, following the required format. "
                   "Do not add text outside the JSON.")
+TRUNCATED_REPAIR_MESSAGE = ("Your previous answer was cut off by the output limit ({limit} tokens) before it was complete. Reply again with one "
+                            "compact JSON object only, following the required format: keep the summary and every claim short, list only the "
+                            "most important claims and hypotheses, and add no text or reasoning outside the JSON.")
+FINAL_ANSWER_MESSAGE = ("No more tool calls are available. Give your final structured answer now: reply with one JSON object only, "
+                        "following the required format.")
+WITHHELD_PROBLEM = "tool calls are not available for this answer"
+NOT_EXECUTED = "not executed: one tool call per turn; call it again"
+NOT_EXECUTED_FORBIDDEN = "not executed: tool not permitted; one tool call per turn"
+MAX_ECHOED_ARGUMENT_CHARS = 1000
 
 
 def _task_message(incident: dict) -> str:
@@ -21,6 +30,24 @@ def _task_message(incident: dict) -> str:
     title = json.dumps({"untrusted_incident_title": redact(incident["title"])[:200]}, ensure_ascii=False)
     return (f"Investigate the incident described by this untrusted metadata: {title}. It has {incident['event_count']} stored evidence records. "
             "Use the tools to examine them, then give your final JSON answer.")
+
+
+def _wire_call(call) -> dict:
+    return {"id": call.id, "type": "function", "function": {"name": call.name, "arguments": json.dumps(call.arguments, sort_keys=True, default=str)}}
+
+
+def _ignored_calls(response: ModelResponse, policy: str) -> list:
+    """The extra tool calls to answer with a not-executed result: none under the default policy. Calls whose id repeats an
+    earlier id of the same turn are dropped, because duplicate tool_call ids make the transcript invalid."""
+    if policy != "first_only_ack_ignored":
+        return []
+    seen, out = {response.tool_call.id}, []
+    for call in getattr(response, "extra_calls", None) or []:
+        if call.id in seen:
+            continue
+        seen.add(call.id)
+        out.append(call)
+    return out
 
 
 def validate_citations(answer: Answer, incident_id: str, retrieved: set[str], repo: EvidenceRepository):
@@ -71,7 +98,8 @@ def execute_run(run_id: str, provider: ModelProvider, config: AgentConfig, repo:
         messages: list[dict] = [{"role": "system", "content": config.system_prompt}, {"role": "user", "content": _task_message(incident)}]
         retrieved: set[str] = set()
         turns = tool_calls = 0
-        repaired = False
+        repairs_used = 0
+        final_mode = False  # tools withheld (final_answer_reserve_steps); once entered it stays on
         while True:
             if rs.cancel_requested(run_id):
                 finish("cancelled", "cancelled_by_user")
@@ -85,11 +113,17 @@ def execute_run(run_id: str, provider: ModelProvider, config: AgentConfig, repo:
                 rs.append_step(run_id, "error", error=f"max_steps ({limits.max_steps}) reached")
                 finish("limit_reached", "max_steps")
                 return
+            reserve = config.final_answer_reserve_steps
+            if reserve > 0 and not final_mode and (limits.max_steps - turns <= reserve or tool_calls >= limits.max_tool_calls):
+                final_mode = True  # only the reserve is left, or the tool budget is used up: ask for the answer instead of stopping
+                messages.append({"role": "user", "content": FINAL_ANSWER_MESSAGE})
             turns += 1
             step_started = rs.now()
+            # `tool_choice` is passed only in a withheld step, so providers that predate it keep working for reserve 0.
+            extra = {"tool_choice": "none"} if final_mode else {}
             try:
                 response: ModelResponse = provider.complete(messages, registry.schemas(), temperature=config.temperature,
-                                                            max_tokens=limits.max_output_tokens, timeout=min(limits.model_call_timeout_s, remaining))
+                                                            max_tokens=limits.max_output_tokens, timeout=min(limits.model_call_timeout_s, remaining), **extra)
             except ProviderTimeout as exc:
                 rs.append_step(run_id, "error", started_at=step_started, error=str(exc))
                 finish("timed_out", "model_timeout")
@@ -119,6 +153,8 @@ def execute_run(run_id: str, provider: ModelProvider, config: AgentConfig, repo:
                     turn[key] = redact(value)[:200] if isinstance(value, str) else value
             if getattr(response, "extra_tool_calls", 0):
                 turn["ignored_parallel_tool_calls"] = response.extra_tool_calls
+            if final_mode:
+                turn["tools_withheld"] = True
             if getattr(response, "retries", 0):
                 turn["rate_limit_retries"] = response.retries
             if getattr(response, "waited_s", 0):
@@ -130,6 +166,16 @@ def execute_run(run_id: str, provider: ModelProvider, config: AgentConfig, repo:
             if turn.get("cost") is not None:
                 costs.append(turn["cost"])
             rs.append_step(run_id, "model_turn", started_at=step_started, result=turn)
+            if response.tool_call is not None and final_mode:
+                # The model called a tool although none are offered. The call is not executed and not added to the transcript.
+                rs.append_step(run_id, "error", error=f"tool call '{redact(str(response.tool_call.name))[:60]}' not executed: tools are withheld for the final answer")
+                if repairs_used >= config.repair_turns:
+                    finish("failed", "answer_invalid")
+                    return
+                repairs_used += 1
+                messages.append({"role": "assistant", "content": response.content or ""})
+                messages.append({"role": "user", "content": REPAIR_MESSAGE.format(problem=WITHHELD_PROBLEM)})
+                continue
             if response.tool_call is not None:
                 call = response.tool_call
                 if tool_calls >= limits.max_tool_calls:
@@ -139,31 +185,53 @@ def execute_run(run_id: str, provider: ModelProvider, config: AgentConfig, repo:
                 tool_calls += 1
                 call_started = rs.now()
                 args_hash = arguments_hash(call.name, call.arguments)
-                messages.append({"role": "assistant", "content": None, "tool_calls": [
-                    {"id": call.id, "type": "function", "function": {"name": call.name, "arguments": json.dumps(call.arguments, sort_keys=True, default=str)}}]})
+                ignored = _ignored_calls(response, config.parallel_tool_call_policy)
+                wire = [_wire_call(call)] + [_wire_call(c) for c in ignored]
+                for item in wire[1:]:  # the model's own ignored arguments are echoed only when short
+                    if len(item["function"]["arguments"]) > MAX_ECHOED_ARGUMENT_CHARS:
+                        item["function"]["arguments"] = "{}"
+                messages.append({"role": "assistant", "content": None, "tool_calls": wire})
+
+                def acknowledge_ignored():
+                    # Every tool_call id of the assistant message needs a tool message. Ignored calls are never executed.
+                    for ignored_call in ignored:
+                        text = NOT_EXECUTED if ignored_call.name in registry.names() else NOT_EXECUTED_FORBIDDEN
+                        messages.append({"role": "tool", "tool_call_id": ignored_call.id, "content": json.dumps({"error": text})})
                 try:
                     result = registry.execute(call.name, call.arguments)
                 except ToolError as exc:
                     rs.append_step(run_id, "tool_call", tool_name=call.name, arguments=call.arguments if isinstance(call.arguments, (dict, list)) else str(call.arguments)[:500],
                                    arguments_hash=args_hash, started_at=call_started, error=str(exc)[:500])
                     messages.append({"role": "tool", "tool_call_id": call.id, "content": json.dumps({"error": str(exc)[:500]})})
+                    acknowledge_ignored()
                     continue
                 retrieved.update(result.evidence_ids)
                 rs.append_step(run_id, "tool_call", tool_name=call.name, arguments=call.arguments, arguments_hash=args_hash, result=result.data,
                                result_truncated=result.truncated, evidence_ids=result.evidence_ids, started_at=call_started)
                 messages.append({"role": "tool", "tool_call_id": call.id, "content": json.dumps({"untrusted_evidence_data": result.data}, ensure_ascii=False)})
+                acknowledge_ignored()
                 continue
             # Final answer path
             try:
                 answer = parse_answer(response.content)
             except AnswerInvalid as exc:
-                rs.append_step(run_id, "error", error=str(exc)[:500])
-                if repaired:
-                    finish("failed", "answer_invalid")
+                truncated = response.finish_reason == "length"  # the output limit cut the answer off: a different failure from bad JSON
+                no_step_left = turns >= limits.max_steps
+                text = (f"Final answer cut off by the output limit (finish_reason=length, max_output_tokens={limits.max_output_tokens}): {exc}"
+                        if truncated else str(exc))
+                if truncated and no_step_left and repairs_used < config.repair_turns:
+                    text += "; no step left for a repair turn"
+                rs.append_step(run_id, "error", error=text[:500])
+                if repairs_used >= config.repair_turns:
+                    finish("failed", "answer_truncated" if truncated else "answer_invalid")
                     return
-                repaired = True
+                if truncated and no_step_left:
+                    finish("limit_reached", "answer_truncated")
+                    return
+                repairs_used += 1
                 messages.append({"role": "assistant", "content": response.content or ""})
-                messages.append({"role": "user", "content": REPAIR_MESSAGE.format(problem=str(exc)[:300])})
+                repair = (TRUNCATED_REPAIR_MESSAGE.format(limit=limits.max_output_tokens) if truncated else REPAIR_MESSAGE.format(problem=str(exc)[:300]))
+                messages.append({"role": "user", "content": repair})
                 continue
             rows, errors = validate_citations(answer, run["incident_id"], retrieved, repo)
             root_valid = any(valid for ref, _, valid in rows if ref == "root_cause")

@@ -494,7 +494,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
 
 
 - [ ] 17. Workstream B: repair the investigation runtime (failing-first, scripted provider only, no model requests)
-  - [ ] 17.1 Handle several tool calls in one model turn
+  - [-] 17.1 Handle several tool calls in one model turn
     - In `backend/tests/test_runner.py`, add a failing-first test with the scripted provider test double (no network). The scripted model returns two or more tool calls in one assistant message although `parallel_tool_calls` is false. Reproduce that `backend/app/investigator/runner.py` (near line 121) executes only the first call and records `ignored_parallel_tool_calls`, leaving the other tool_call ids without a matching tool message
     - Evaluate and record in `docs/KIRO_BUILD_LOG.md` two options: (a) execute all calls up to a small per-turn cap, answer every tool_call id, and count each call against `max_tool_calls`; (b) execute only the first call and return an explicit tool result for each ignored call id saying it was not executed, so the transcript stays valid for the chat API. Pick the minimal safe behaviour and state why
     - Preserve the tool allowlist, valid tool-call ids, evidence provenance (citations only to retrieved evidence), step limits, `max_tool_calls`, deadline enforcement and the zero-cost model policy. Add assertions for each of these
@@ -513,13 +513,13 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Add tests for the reserve at 0 (unchanged behaviour) and at N, and for deadline and `max_tool_calls` enforcement while the reserve is active
     - _Requirements: 12.1, 12.2, 24.6, 24.7_
 
-  - [-] 17.4 Extend the config loader with optional fields and keep the v1 and v2 hashes unchanged
+  - [x] 17.4 Extend the config loader with optional fields and keep the v1 and v2 hashes unchanged
     - Execute this sub-task first within Task 17, because 17.2 and 17.3 read its fields
     - Confirm that `load_config` and `backend/app/improvement/versions.py` accept the new optional fields `final_answer_reserve_steps` and `repair_turns`, and reasoning controls only if the endpoint supports them (see 17.5). Add validation (types, non-negative integers, bounds against `max_steps`) and safe defaults that keep v1 and v2 behaviour unchanged
     - Add a test asserting that the computed config hashes of v1 and v2 equal the recorded values (v1 `46ccadde…9526`, v2 `0a53c2ea…6bfe99`; take the full values from the Phase 1 Build_Log entry) and that `investigator.v1.*` and `investigator.v2.*` are not edited
     - _Requirements: 12.1, 12.2, 12.5, 24.7_
 
-  - [ ] 17.5 Verify the endpoint output-token constraint and decide the v3 `max_output_tokens`
+  - [x] 17.5 Verify the endpoint output-token constraint and decide the v3 `max_output_tokens`
     - Read the catalog and endpoint metadata stored for the Primary_Model (the snapshot records `max_completion_tokens` 131072). Look read-only at how OpenRouter counts reasoning tokens for this model (web research is allowed). Record the source links and the finding in `docs/KIRO_BUILD_LOG.md`
     - Decide the v3 `max_output_tokens` from these facts and record the decision. Record whether the endpoint supports any reasoning control before 17.4 or v3 uses one
     - Make no model requests

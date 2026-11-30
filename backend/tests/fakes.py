@@ -13,8 +13,8 @@ class ScriptedProvider:
         self.script = list(script)
         self.requests: list[dict] = []
 
-    def complete(self, messages, tools, *, temperature, max_tokens, timeout):
-        self.requests.append({"messages": copy.deepcopy(messages), "tools": copy.deepcopy(tools), "timeout": timeout})
+    def complete(self, messages, tools, *, temperature, max_tokens, timeout, tool_choice=None):
+        self.requests.append({"messages": copy.deepcopy(messages), "tools": copy.deepcopy(tools), "timeout": timeout, "tool_choice": tool_choice})
         if not self.script:
             raise AssertionError("scripted provider exhausted")
         item = self.script.pop(0)
@@ -40,6 +40,17 @@ class FakeSource:
 
 def tool(name, args=None, call_id="c1"):
     return ModelResponse(tool_call=ToolCallRequest(call_id, name, {} if args is None else args), tokens_in=10, tokens_out=5)
+
+
+def multi(*calls):
+    """One assistant turn with several tool calls. Each call is (name, args, id). The first is `tool_call`, the rest are the ignored extras."""
+    reqs = [ToolCallRequest(cid, name, {} if args is None else args) for name, args, cid in calls]
+    return ModelResponse(tool_call=reqs[0], extra_calls=reqs[1:], extra_tool_calls=len(reqs) - 1, tokens_in=10, tokens_out=5)
+
+
+def length(content=None, tool_call=None):
+    """A response cut off by the output limit (finish_reason 'length')."""
+    return ModelResponse(content=content, tool_call=tool_call, finish_reason="length", tokens_in=10, tokens_out=2000)
 
 
 def final(**fields):

@@ -44,6 +44,24 @@ def _error_text(err) -> str:
     return f"error code {code}" if code else "no error code"
 
 
+def _extra_calls(raw_calls: list) -> list[ToolCallRequest]:
+    """The tool calls after the first. Malformed entries are skipped (they are still counted in extra_tool_calls).
+    Arguments are kept only because ToolCallRequest carries them; the runner never executes these calls."""
+    out = []
+    for index, raw in enumerate(raw_calls[1:], start=1):
+        function = raw.get("function") if isinstance(raw, dict) else None
+        if not isinstance(function, dict) or not isinstance(function.get("name"), str) or not function["name"]:
+            continue
+        text = function.get("arguments") or "{}"
+        try:
+            arguments = json.loads(text)
+        except (json.JSONDecodeError, TypeError):
+            arguments = text
+        call_id = raw.get("id") if isinstance(raw.get("id"), str) and raw.get("id") else f"call_{index}"
+        out.append(ToolCallRequest(id=call_id, name=function["name"], arguments=arguments))
+    return out
+
+
 class OpenAICompatibleProvider:
     def __init__(self, model_id: str, api_key: str, base_url: str, verification_id: str | None = None):
         self.model_id = model_id
@@ -109,16 +127,18 @@ class OpenAICompatibleProvider:
                 pass
         return min(self.max_wait_s, 2.0 * (2 ** attempt)) * (0.8 + 0.4 * random.random())
 
-    def _body(self, messages, tools, temperature, max_tokens) -> dict:
+    def _body(self, messages, tools, temperature, max_tokens, tool_choice=None) -> dict:
         body = {"model": self.model_id, "messages": messages, "temperature": temperature, "max_tokens": max_tokens,
                 "tools": [{"type": "function", "function": t} for t in tools], "parallel_tool_calls": False}
+        if tool_choice is not None:  # e.g. "none" for a final-answer step; the tools stay listed so earlier tool messages remain valid
+            body["tool_choice"] = tool_choice
         if self.is_openrouter:
             # Refuse rather than route to a paid endpoint or a different provider; no `models` fallback list is sent.
             body["provider"] = {"allow_fallbacks": False, "max_price": {"prompt": 0, "completion": 0, "request": 0, "image": 0}}
         return body
 
-    def complete(self, messages, tools, *, temperature, max_tokens, timeout):
-        body = self._body(messages, tools, temperature, max_tokens)
+    def complete(self, messages, tools, *, temperature, max_tokens, timeout, tool_choice=None):
+        body = self._body(messages, tools, temperature, max_tokens, tool_choice)
         waited, retries = 0.0, 0
         # `timeout` bounds the whole call, including pacing and 429 back-off, so the runner's total_timeout_s holds.
         deadline = time.monotonic() + timeout
@@ -189,6 +209,7 @@ class OpenAICompatibleProvider:
                 except json.JSONDecodeError:
                     arguments = text
                 call = ToolCallRequest(id=raw.get("id") or "call_0", name=raw["function"]["name"], arguments=arguments)
+            extras = _extra_calls(message.get("tool_calls") or [])
             content = message.get("content")
             if isinstance(content, list):  # some providers return content parts
                 content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
@@ -196,7 +217,7 @@ class OpenAICompatibleProvider:
             return ModelResponse(content=content, tool_call=call, tokens_in=usage.get("prompt_tokens"), tokens_out=usage.get("completion_tokens"),
                                  served_model=served, generation_id=data.get("id") if isinstance(data.get("id"), str) else None,
                                  finish_reason=choice.get("finish_reason"), cost=cost,
-                                 extra_tool_calls=max(0, len(message.get("tool_calls") or []) - 1), upstream_provider=upstream,
+                                 extra_tool_calls=max(0, len(message.get("tool_calls") or []) - 1), extra_calls=extras, upstream_provider=upstream,
                                  retries=retries, waited_s=round(waited, 3))
         except ProviderError:
             raise

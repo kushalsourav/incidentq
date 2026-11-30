@@ -280,3 +280,305 @@ def test_pacing_and_429_retries_stay_within_total_timeout(client, monkeypatch):
         f"run took {elapsed:.1f} s of synthetic time (sleeps {clock.slept}) but total_timeout_s is {config.limits.total_timeout_s}; "
         f"status={run['status']} failure_reason={run['failure_reason']}")
     assert run["status"] in ("failed", "timed_out") and run["failure_reason"] in ("rate_limited", "model_timeout", "total_timeout")
+
+
+# ---- Task 17: runner repairs (failing-first, scripted provider only) ----------------------------------------------------
+
+from types import SimpleNamespace  # noqa: E402
+from app.investigator import runner as runner_mod  # noqa: E402
+from app.investigator.tools import ToolRegistry  # noqa: E402
+from tests.fakes import length, multi  # noqa: E402
+
+ACK = "first_only_ack_ignored"
+INSUFFICIENT = final(status="insufficient_evidence", summary="cannot tell", next_checks=["more logs"], confidence=0.2)
+
+
+def configured(limits=None, **fields):
+    c = load_config()
+    if limits:
+        c = dataclasses.replace(c, limits=dataclasses.replace(c.limits, **limits))
+    return dataclasses.replace(c, **fields)
+
+
+def kinds(run):
+    return [s["kind"] for s in rs.list_steps(run["id"])]
+
+
+def assistant_and_tool_messages(messages):
+    """Return (tool_calls ids of the last assistant message that has tool calls, ids answered by the tool messages after it)."""
+    idx = max(i for i, m in enumerate(messages) if m["role"] == "assistant" and m.get("tool_calls"))
+    asked = [c["id"] for c in messages[idx]["tool_calls"]]
+    answered = []
+    for m in messages[idx + 1:]:
+        if m["role"] != "tool":
+            break
+        answered.append(m["tool_call_id"])
+    return asked, answered, messages[idx + 1:]
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+    def time(self):
+        return 1_800_000_000.0 + self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+# 17.1 -----------------------------------------------------------------------------------------------------------------
+
+THREE = lambda: multi(("list_services", {}, "c1"), ("search_evidence", {"query": "pool"}, "c2"), ("service_summary", {"service": "payment-api"}, "c3"))  # noqa: E731
+
+
+def test_first_only_transcript_stays_protocol_valid(client):
+    """Characterisation: under the default policy the ignored calls are left out of the assistant message, so every id is answered."""
+    p = ScriptedProvider([THREE(), INSUFFICIENT])
+    run = start(p)
+    asked, answered, _ = assistant_and_tool_messages(p.requests[1]["messages"])
+    assert asked == ["c1"] and answered == ["c1"]
+    assert [s["tool_name"] for s in rs.list_steps(run["id"]) if s["kind"] == "tool_call"] == ["list_services"]
+    assert json.loads(rs.list_steps(run["id"])[0]["result_json"])["ignored_parallel_tool_calls"] == 2
+
+
+def test_ack_policy_answers_every_ignored_tool_call_id(client):
+    p = ScriptedProvider([THREE(), INSUFFICIENT])
+    run = start(p, config=configured(parallel_tool_call_policy=ACK))
+    assert run["status"] == "succeeded"
+    asked, answered, tool_msgs = assistant_and_tool_messages(p.requests[1]["messages"])
+    assert asked == ["c1", "c2", "c3"], f"assistant message lists {asked}"
+    assert answered == ["c1", "c2", "c3"], f"tool messages answer {answered}; every tool_call id needs a matching tool message"
+    assert "untrusted_evidence_data" in tool_msgs[0]["content"]  # the first call ran
+    for m in tool_msgs[1:]:
+        assert "not executed: one tool call per turn; call it again" in m["content"]
+    steps = [s for s in rs.list_steps(run["id"]) if s["kind"] == "tool_call"]
+    assert [s["tool_name"] for s in steps] == ["list_services"], "ignored calls must never be executed"
+
+
+def test_ack_policy_counts_only_executed_calls_against_max_tool_calls(client):
+    p = ScriptedProvider([THREE(), THREE(), THREE(), INSUFFICIENT])
+    run = start(p, config=configured(limits={"max_tool_calls": 2}, parallel_tool_call_policy=ACK))
+    assert run["status"] == "limit_reached" and run["failure_reason"] == "max_tool_calls"
+    assert len([s for s in rs.list_steps(run["id"]) if s["kind"] == "tool_call"]) == 2
+    assert len(p.requests) == 3  # two executed calls, the third call is refused at the limit
+
+
+def test_ack_policy_never_executes_ignored_calls_and_enforces_the_allowlist(client, monkeypatch):
+    executed = []
+    real = ToolRegistry.execute
+
+    def spy(self, name, args):
+        executed.append(name)
+        return real(self, name, args)
+    monkeypatch.setattr(ToolRegistry, "execute", spy)
+    p = ScriptedProvider([multi(("list_services", {}, "c1"), ("run_shell", {"cmd": "cat /etc/passwd"}, "c2"), ("get_evidence", {"evidence_id": "x"}, "c3")), INSUFFICIENT])
+    run = start(p, config=configured(parallel_tool_call_policy=ACK))
+    assert executed == ["list_services"], f"executed {executed}"
+    _, answered, tool_msgs = assistant_and_tool_messages(p.requests[1]["messages"])
+    assert answered == ["c1", "c2", "c3"]
+    assert "not permitted" in tool_msgs[1]["content"] and "cat /etc/passwd" not in tool_msgs[1]["content"]
+    assert [t["name"] for t in p.requests[1]["tools"]] == [t["name"] for t in p.requests[0]["tools"]]
+    assert run["status"] == "succeeded"
+
+
+def test_ack_policy_ignored_call_does_not_grant_citation_provenance(client, evidence_ids):
+    ids = evidence_ids(INC)
+    p = ScriptedProvider([multi(("search_evidence", {"query": "pool"}, "c1"), ("get_evidence", {"evidence_id": ids[4]}, "c2")),
+                          final(status="diagnosed", root_cause="pool exhaustion", root_cause_evidence_ids=[ids[2], ids[4]])])
+    run = start(p, config=configured(parallel_tool_call_policy=ACK))
+    assert run["status"] == "succeeded"
+    assert {(e["evidence_id"], e["reason"]) for e in run["citation_errors"]} == {(ids[4], "not_retrieved_in_run")}
+
+
+def test_ack_policy_keeps_step_accounting_and_acks_after_a_tool_error(client):
+    plain = start(ScriptedProvider([THREE(), INSUFFICIENT]))
+    acked = start(ScriptedProvider([THREE(), INSUFFICIENT]), config=configured(parallel_tool_call_policy=ACK))
+    assert kinds(plain) == kinds(acked) == ["model_turn", "tool_call", "model_turn"]
+    p = ScriptedProvider([multi(("get_evidence", {"evidence_id": "nope"}, "c1"), ("list_services", {}, "c2")), INSUFFICIENT])
+    err = start(p, config=configured(parallel_tool_call_policy=ACK))
+    _, answered, tool_msgs = assistant_and_tool_messages(p.requests[1]["messages"])
+    assert answered == ["c1", "c2"] and '"error"' in tool_msgs[0]["content"] and err["status"] == "succeeded"
+
+
+def test_ack_policy_drops_duplicate_ignored_ids(client):
+    p = ScriptedProvider([multi(("list_services", {}, "c1"), ("list_services", {}, "c1"), ("list_services", {}, "c2"), ("list_services", {}, "c2")), INSUFFICIENT])
+    start(p, config=configured(parallel_tool_call_policy=ACK))
+    asked, answered, _ = assistant_and_tool_messages(p.requests[1]["messages"])
+    assert asked == ["c1", "c2"] == answered, f"tool_call ids must be unique: {asked}"
+
+
+# 17.2 -----------------------------------------------------------------------------------------------------------------
+
+TRUNCATED_JSON = '{"status": "diagnosed", "summary": "The pool was exhaus'
+
+
+@pytest.mark.parametrize("cut", [length(content=None), length(content=""), length(content=TRUNCATED_JSON)], ids=["none", "empty", "truncated_json"])
+def test_length_finish_gets_a_truncation_specific_repair(client, cut):
+    p = ScriptedProvider([cut, INSUFFICIENT])
+    run = start(p)
+    assert run["status"] == "succeeded", run
+    repair = p.requests[1]["messages"][-1]
+    assert repair["role"] == "user" and "cut off" in repair["content"] and "output limit" in repair["content"] and "compact" in repair["content"], repair["content"]
+    errors = [s["error"] for s in rs.list_steps(run["id"]) if s["kind"] == "error"]
+    assert len(errors) == 1 and "finish_reason=length" in errors[0] and "max_output_tokens" in errors[0], errors
+
+
+def test_generic_invalid_json_keeps_the_original_repair_message(client):
+    p = ScriptedProvider([raw("not json"), INSUFFICIENT])
+    start(p)
+    content = p.requests[1]["messages"][-1]["content"]
+    assert content.startswith("Your final answer was rejected: Final answer is not valid JSON") and "cut off" not in content
+
+
+def test_second_length_finish_fails_with_a_truncation_reason(client):
+    p = ScriptedProvider([length(content=TRUNCATED_JSON), length(content=None), INSUFFICIENT])
+    run = start(p)
+    assert (run["status"], run["failure_reason"]) == ("failed", "answer_truncated"), run
+    assert len(p.requests) == 2 and run["answer"] is None
+
+
+def test_repair_turns_zero_allows_no_repair(client):
+    p = ScriptedProvider([length(content=None), INSUFFICIENT])
+    run = start(p, config=configured(repair_turns=0))
+    assert (run["status"], run["failure_reason"]) == ("failed", "answer_truncated") and len(p.requests) == 1
+    p2 = ScriptedProvider([raw("nope"), INSUFFICIENT])
+    run2 = start(p2, config=configured(repair_turns=0))
+    assert (run2["status"], run2["failure_reason"]) == ("failed", "answer_invalid") and len(p2.requests) == 1
+
+
+def test_repair_turns_two_allows_exactly_two_repairs(client):
+    p = ScriptedProvider([length(), length(content=TRUNCATED_JSON), INSUFFICIENT])
+    assert start(p, config=configured(repair_turns=2))["status"] == "succeeded" and len(p.requests) == 3
+    p2 = ScriptedProvider([length(), length(), length(), INSUFFICIENT])
+    run = start(p2, config=configured(repair_turns=2))
+    assert run["failure_reason"] == "answer_truncated" and len(p2.requests) == 3
+
+
+def test_length_finish_with_a_complete_valid_answer_is_accepted(client):
+    r = final(status="insufficient_evidence", summary="ok")
+    r.finish_reason = "length"
+    assert start(ScriptedProvider([r]))["status"] == "succeeded"
+
+
+def test_length_finish_on_the_last_step_ends_with_a_truncation_reason_not_max_steps(client):
+    p = ScriptedProvider([tool("list_services", {}), length(content=TRUNCATED_JSON), INSUFFICIENT])
+    run = start(p, config=configured(limits={"max_steps": 2}))
+    assert (run["status"], run["failure_reason"]) == ("limit_reached", "answer_truncated"), run
+    assert len(p.requests) == 2
+    assert "no step left" in [s["error"] for s in rs.list_steps(run["id"]) if s["kind"] == "error"][-1]
+
+
+def test_length_repair_respects_the_total_deadline(client, monkeypatch):
+    clock = FakeClock()
+    monkeypatch.setattr(runner_mod, "time", SimpleNamespace(monotonic=clock.monotonic, time=clock.time, sleep=clock.sleep))
+
+    def slow_length(messages):
+        clock.now += 100.0
+        return length(content=None)
+    p = ScriptedProvider([slow_length, INSUFFICIENT])
+    run = start(p, config=configured(limits={"total_timeout_s": 60.0}))
+    assert (run["status"], run["failure_reason"]) == ("timed_out", "total_timeout") and len(p.requests) == 1
+
+
+# 17.3 -----------------------------------------------------------------------------------------------------------------
+
+NOW = "Give your final structured answer now"
+
+
+def tool_loop(n):
+    return [tool("search_evidence", {"query": str(i)}, f"c{i}") for i in range(n)]
+
+
+def test_reserve_zero_keeps_the_tool_loop_behaviour(client):
+    p = ScriptedProvider(tool_loop(5))
+    run = start(p, config=configured(limits={"max_steps": 3}))
+    assert (run["status"], run["failure_reason"]) == ("limit_reached", "max_steps") and len(p.requests) == 3
+    assert all(r["tool_choice"] is None for r in p.requests)
+    assert not any(NOW in str(r["messages"]) for r in p.requests)
+
+
+def test_reserve_withholds_tools_and_gets_a_final_answer(client):
+    p = ScriptedProvider(tool_loop(3) + [INSUFFICIENT])
+    run = start(p, config=configured(limits={"max_steps": 5}, final_answer_reserve_steps=2))
+    assert run["status"] == "succeeded", run
+    assert [r["tool_choice"] for r in p.requests] == [None, None, None, "none"], "tools must be withheld once only the reserve remains"
+    last_user = p.requests[3]["messages"][-1]
+    assert last_user["role"] == "user" and NOW in last_user["content"]
+    assert sum(NOW in m.get("content", "") for m in p.requests[3]["messages"] if m["role"] == "user") == 1
+    assert [t["name"] for t in p.requests[3]["tools"]] == [t["name"] for t in p.requests[0]["tools"]]  # schemas stay valid for the tool history
+    turns = [json.loads(s["result_json"]) for s in rs.list_steps(run["id"]) if s["kind"] == "model_turn"]
+    assert [t.get("tools_withheld") for t in turns] == [None, None, None, True]
+
+
+def test_reserve_message_is_added_once_and_every_reserved_step_withholds_tools(client):
+    p = ScriptedProvider(tool_loop(2) + [raw("nope"), INSUFFICIENT])
+    run = start(p, config=configured(limits={"max_steps": 5}, final_answer_reserve_steps=3))
+    assert run["status"] == "succeeded"
+    assert [r["tool_choice"] for r in p.requests] == [None, None, "none", "none"]
+    assert sum(NOW in m.get("content", "") for m in p.requests[3]["messages"] if m["role"] == "user") == 1
+
+
+def test_reserve_runs_never_exceed_max_steps(client):
+    p = ScriptedProvider(tool_loop(10))
+    run = start(p, config=configured(limits={"max_steps": 4}, final_answer_reserve_steps=1))
+    assert (run["status"], run["failure_reason"]) == ("limit_reached", "max_steps") and len(p.requests) == 4
+    assert [r["tool_choice"] for r in p.requests] == [None, None, None, "none"]
+
+
+def test_tool_call_in_a_withheld_step_is_not_executed(client):
+    p = ScriptedProvider(tool_loop(2) + [tool("get_evidence", {"evidence_id": "x"}, "bad"), INSUFFICIENT])
+    run = start(p, config=configured(limits={"max_steps": 4}, final_answer_reserve_steps=2))
+    assert run["status"] == "succeeded"
+    assert len([s for s in rs.list_steps(run["id"]) if s["kind"] == "tool_call"]) == 2
+    msgs = p.requests[3]["messages"]
+    assert not any(c["id"] == "bad" for m in msgs for c in (m.get("tool_calls") or [])), "a withheld tool call must not enter the transcript"
+    assert msgs[-1]["role"] == "user"
+
+
+def test_persistent_tool_calls_in_withheld_steps_fail_as_invalid(client):
+    p = ScriptedProvider(tool_loop(2) + [tool("list_services", {}, "b1"), tool("list_services", {}, "b2")])
+    run = start(p, config=configured(limits={"max_steps": 4}, final_answer_reserve_steps=2))
+    assert (run["status"], run["failure_reason"]) == ("failed", "answer_invalid") and len(p.requests) == 4
+
+
+def test_reserve_combined_with_a_length_finish_repair(client):
+    p = ScriptedProvider(tool_loop(2) + [length(content=None), INSUFFICIENT])
+    run = start(p, config=configured(limits={"max_steps": 4}, final_answer_reserve_steps=2))
+    assert run["status"] == "succeeded", run
+    assert [r["tool_choice"] for r in p.requests] == [None, None, "none", "none"]
+    assert "cut off" in p.requests[3]["messages"][-1]["content"]
+
+
+def test_reserve_combined_with_a_length_finish_on_the_last_step(client):
+    p = ScriptedProvider(tool_loop(1) + [length(content=TRUNCATED_JSON), INSUFFICIENT])
+    run = start(p, config=configured(limits={"max_steps": 2}, final_answer_reserve_steps=1))
+    assert (run["status"], run["failure_reason"]) == ("limit_reached", "answer_truncated") and len(p.requests) == 2
+
+
+def test_exhausted_tool_budget_forces_a_final_answer_when_a_reserve_is_configured(client):
+    p = ScriptedProvider(tool_loop(2) + [INSUFFICIENT])
+    run = start(p, config=configured(limits={"max_steps": 8, "max_tool_calls": 2}, final_answer_reserve_steps=1))
+    assert run["status"] == "succeeded", run
+    assert [r["tool_choice"] for r in p.requests] == [None, None, "none"]
+    assert len([s for s in rs.list_steps(run["id"]) if s["kind"] == "tool_call"]) == 2
+
+
+def test_exhausted_tool_budget_without_a_reserve_still_stops(client):
+    run = start(ScriptedProvider(tool_loop(4)), config=configured(limits={"max_tool_calls": 2}))
+    assert (run["status"], run["failure_reason"]) == ("limit_reached", "max_tool_calls")
+
+
+def test_reserve_respects_the_total_deadline(client, monkeypatch):
+    clock = FakeClock()
+    monkeypatch.setattr(runner_mod, "time", SimpleNamespace(monotonic=clock.monotonic, time=clock.time, sleep=clock.sleep))
+
+    def slow_tool(messages):
+        clock.now += 40.0
+        return tool("list_services", {}, "slow")
+    p = ScriptedProvider([slow_tool, slow_tool, INSUFFICIENT])
+    run = start(p, config=configured(limits={"max_steps": 6, "total_timeout_s": 60.0}, final_answer_reserve_steps=3))
+    assert (run["status"], run["failure_reason"]) == ("timed_out", "total_timeout") and len(p.requests) == 2
