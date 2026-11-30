@@ -27,6 +27,10 @@ export function useApp(): AppState {
   return value
 }
 
+/** Like useApp, but returns null outside <AppProvider> instead of throwing (used by the read-only helper, which must not break isolated component tests). */
+export function useOptionalApp(): AppState | null {
+  return useContext(Ctx)
+}
 /** Shared client state: incident list, API health and the evaluation-derived stat. Data comes only from the FastAPI backend. */
 export function AppProvider({ children }: { children: ReactNode }) {
   const [incidents, setIncidents] = useState<Incident[]>([])

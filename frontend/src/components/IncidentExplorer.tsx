@@ -6,10 +6,12 @@ import { ArrowRight, FileText, ScanSearch, Search, UploadCloud } from 'lucide-re
 import { API, api, type Evidence, type Incident } from '@/lib/api'
 import { hrefFor } from '@/lib/nav'
 import { ProvenanceDetails, sourceBadge } from './Provenance'
+import { useReadOnly, writeGuard } from './readOnly'
 
 type Props = { incidents: Incident[]; activeId: string; onError: (message: string) => void; onUploaded: (id: string) => Promise<void> }
 
 export function IncidentExplorer({ incidents, activeId, onError, onUploaded }: Props) {
+  const readOnly = useReadOnly()
   const [evidence, setEvidence] = useState<Evidence[]>([])
   const [query, setQuery] = useState('')
   const [title, setTitle] = useState('My infrastructure incident')
@@ -56,9 +58,10 @@ export function IncidentExplorer({ incidents, activeId, onError, onUploaded }: P
       </div>
     </section>
     <section className="panel upload"><div className="panel-title"><div><h2><UploadCloud size={18} /> Import an incident</h2><small>Supports UTF-8 JSONL, JSON, LOG, TXT and CSV • OTLP/JSON traces and metrics • logs and metric records ({'{"metric", "value"}'}) • 2 MiB maximum • detection runs automatically</small></div><span className="pill">LOCAL DEVELOPMENT</span></div>
-      <form onSubmit={e => void upload(e)} className="upload-form"><label>Incident title<input value={title} onChange={e => setTitle(e.target.value)} maxLength={200} required /></label>
-        <label>Evidence file<input id="upload-file" type="file" accept=".json,.jsonl,.log,.txt,.csv" onChange={e => setFile(e.target.files?.[0] || null)} required /></label>
-        <button disabled={!file || busy} className="primary" type="submit"><FileText size={15} />{busy ? 'Importing...' : 'Import evidence'}</button></form>
+      <form onSubmit={e => void upload(e)} className="upload-form"><label>Incident title<input {...writeGuard(readOnly)} value={title} onChange={e => setTitle(e.target.value)} maxLength={200} required /></label>
+        <label>Evidence file<input id="upload-file" {...writeGuard(readOnly)} type="file" accept=".json,.jsonl,.log,.txt,.csv" onChange={e => setFile(e.target.files?.[0] || null)} required /></label>
+        <button {...writeGuard(readOnly, !file || busy)} className="primary" type="submit"><FileText size={15} />{busy ? 'Importing...' : 'Import evidence'}</button></form>
+      {readOnly && <p className="hint" role="note">Uploads are disabled in this read-only demo.</p>}
       <p className="hint">Basic redaction only. Uploaded incidents have no ground truth, so their evaluations are always unverified. Do not upload confidential production logs.</p></section>
   </>
 }

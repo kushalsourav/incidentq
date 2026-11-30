@@ -6,6 +6,7 @@ import { Radar } from 'lucide-react'
 import { api, type DetectionRun, type DetectionRunSummary, type HistoryEvent, type IncidentDetail, type TimeSeries } from '@/lib/api'
 import { hrefFor } from '@/lib/nav'
 import { useApp } from '../AppProvider'
+import { useReadOnly, writeGuard } from '../readOnly'
 import { sourceBadge } from '../Provenance'
 import { CorrelationPanel } from './CorrelationPanel'
 import { DetectionPanel } from './DetectionPanel'
@@ -16,6 +17,7 @@ const BUCKETS = [10, 60, 300, 3600]
 
 export function DetectionScreen({ incidentId }: { incidentId: string }) {
   const { incidents, reload } = useApp()
+  const readOnly = useReadOnly()
   const [incident, setIncident] = useState<IncidentDetail | null>(null)
   const [runs, setRuns] = useState<DetectionRunSummary[]>([])
   const [run, setRun] = useState<DetectionRun | null>(null)
@@ -78,10 +80,10 @@ export function DetectionScreen({ incidentId }: { incidentId: string }) {
     </div>
     <div className="panel">
       <div className="panel-title"><div><h2>Detection</h2><small>Deterministic rules with versioned thresholds. No model is called.</small></div>
-        <button type="button" className="primary" disabled={busy || merged} onClick={() => void detect()}><Radar size={14} />{busy ? 'Detecting…' : 'Run detection'}</button></div>
+        <button type="button" className="primary" {...writeGuard(readOnly, busy || merged)} onClick={() => void detect()}><Radar size={14} />{busy ? 'Detecting…' : 'Run detection'}</button></div>
       {runs.length > 1 && <div className="history" aria-label="Detection runs">{runs.map((r, i) => <button type="button" key={r.id} className={'hist' + (r.id === run?.id ? ' active' : '')} onClick={() => void selectRun(r.id)}>
         {i === 0 ? 'Latest' : new Date(r.created_at).toLocaleTimeString()} · {r.anomaly_count}</button>)}</div>}
-      {run ? <DetectionPanel run={run} /> : <p className="empty">No detection run yet.{merged ? '' : ' Run detection to analyze this incident.'}</p>}
+      {run ? <DetectionPanel run={run} /> : <p className="empty">No detection run yet.{merged || readOnly ? '' : ' Run detection to analyze this incident.'}</p>}
     </div>
     {run && <div className="panel">
       <div className="panel-title"><div><h2>Correlation</h2><small>Anomalies grouped across services by time proximity or shared identifiers.</small></div></div>

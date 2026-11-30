@@ -4,6 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { postJson, SEVERITIES, STATUS_TRANSITIONS, type HistoryEvent, type Incident, type IncidentDetail } from '@/lib/api'
 import { hrefFor } from '@/lib/nav'
+import { useReadOnly, writeGuard } from '../readOnly'
 
 type Props = { incident: IncidentDetail; others: Incident[]; history: HistoryEvent[]; onChanged: () => Promise<void> | void }
 
@@ -24,6 +25,7 @@ function describe(e: HistoryEvent): string {
 }
 
 export function IncidentManagement({ incident, others, history, onChanged }: Props) {
+  const readOnly = useReadOnly()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
@@ -46,34 +48,34 @@ export function IncidentManagement({ incident, others, history, onChanged }: Pro
       {merged && <p className="warn-box">This incident was merged into <Link href={hrefFor({ screen: 'detection', incidentId: incident.merged_into! })}>{incident.merged_into}</Link>. It is read-only; its evidence is analyzed with the target.</p>}
       <div><span className="muted">Status</span> <b className="ml-1 uppercase tracking-wide">{incident.status}</b>
         {!merged && <div className="mt-2 flex flex-wrap items-center gap-2">
-          <input aria-label="Reason for status change" placeholder="Reason (optional)" maxLength={500} value={reason} onChange={e => setReason(e.target.value)}
+          <input aria-label="Reason for status change" placeholder="Reason (optional)" maxLength={500} {...writeGuard(readOnly)} value={reason} onChange={e => setReason(e.target.value)}
             className="min-w-40 flex-1 rounded-lg border border-[#34495d] bg-[#0f1824] p-2 text-[#d6e6f2]" />
           {next.length === 0 && <small className="muted">No transitions available.</small>}
-          {next.map(s => <button type="button" key={s} disabled={busy} className="ghost" onClick={() => void act(`${base}/status`, { status: s, reason: reason || undefined }, () => setReason(''))}>
+          {next.map(s => <button type="button" key={s} {...writeGuard(readOnly, busy)} className="ghost" onClick={() => void act(`${base}/status`, { status: s, reason: reason || undefined }, () => setReason(''))}>
             {incident.status === 'resolved' ? 'Reopen as investigating' : `Mark ${s}`}</button>)}
         </div>}
         <small className="muted mt-1 block">Diagnosed is set by a person after reviewing an investigation. It does not mean resolved.</small>
       </div>
       <label className="flex items-center gap-2"><span className="muted w-24">Severity</span>
-        <select aria-label="Severity" disabled={busy || merged} value={incident.severity} onChange={e => void act(`${base}/severity`, { severity: e.target.value })}
+        <select aria-label="Severity" {...writeGuard(readOnly, busy || merged)} value={incident.severity} onChange={e => void act(`${base}/severity`, { severity: e.target.value })}
           className="rounded border border-[#34495d] bg-[#0f1824] px-2 py-1.5 text-[#d6e6f2]">{SEVERITIES.map(s => <option key={s} value={s}>{s}</option>)}</select></label>
       <form className="flex items-center gap-2" onSubmit={e => { e.preventDefault(); void act(`${base}/services`, { services: services.split(',').map(s => s.trim()).filter(Boolean) }) }}>
         <span className="muted w-24">Affected services</span>
-        <input aria-label="Affected services" disabled={merged} value={services} onChange={e => setServices(e.target.value)} placeholder="comma separated"
+        <input aria-label="Affected services" {...writeGuard(readOnly, merged)} value={services} onChange={e => setServices(e.target.value)} placeholder="comma separated"
           className="flex-1 rounded-lg border border-[#34495d] bg-[#0f1824] p-2 text-[#d6e6f2]" />
-        <button className="ghost" type="submit" disabled={busy || merged}>Save</button>
+        <button className="ghost" type="submit" {...writeGuard(readOnly, busy || merged)}>Save</button>
       </form>
       <form className="flex flex-col gap-2" onSubmit={e => { e.preventDefault(); void act(`${base}/notes`, { text: note }, () => setNote('')) }}>
-        <textarea aria-label="Note" value={note} onChange={e => setNote(e.target.value)} maxLength={2000} rows={2} placeholder="Add an observation or external reference"
+        <textarea aria-label="Note" {...writeGuard(readOnly)} value={note} onChange={e => setNote(e.target.value)} maxLength={2000} rows={2} placeholder="Add an observation or external reference"
           className="rounded-lg border border-[#34495d] bg-[#0f1824] p-2 text-[#d6e6f2]" />
-        <button className="ghost self-start" type="submit" disabled={busy || !note.trim()}>Add note</button>
+        <button className="ghost self-start" type="submit" {...writeGuard(readOnly, busy || !note.trim())}>Add note</button>
       </form>
       {!merged && <form className="flex items-center gap-2" onSubmit={e => { e.preventDefault(); if (mergeSource) void act(`${base}/merge`, { source_incident_id: mergeSource }, () => setMergeSource('')) }}>
         <span className="muted w-24">Merge duplicate</span>
-        <select aria-label="Duplicate incident to merge" value={mergeSource} onChange={e => setMergeSource(e.target.value)} className="flex-1 rounded border border-[#34495d] bg-[#0f1824] px-2 py-1.5 text-[#d6e6f2]">
+        <select aria-label="Duplicate incident to merge" {...writeGuard(readOnly)} value={mergeSource} onChange={e => setMergeSource(e.target.value)} className="flex-1 rounded border border-[#34495d] bg-[#0f1824] px-2 py-1.5 text-[#d6e6f2]">
           <option value="">Choose an incident…</option>{mergeCandidates.map(o => <option key={o.id} value={o.id}>{o.title} ({o.id})</option>)}
         </select>
-        <button className="ghost" type="submit" disabled={busy || !mergeSource}>Merge into this</button>
+        <button className="ghost" type="submit" {...writeGuard(readOnly, busy || !mergeSource)}>Merge into this</button>
       </form>}
     </div>
     <div>

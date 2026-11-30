@@ -66,7 +66,7 @@ Written 2026-11-30 (Task 13.9) under the owner instruction "write code, config a
 ### Prerequisites that are not met yet
 1. Task 13.6: the snapshot builder (`scripts/demo/build_snapshot.py`) has been written but never run. No snapshot exists (`build/` is absent).
 2. Task 13.8: the public-demo Compose stack has never been started with a snapshot. Its checks (both containers up, `/health` `read_only:true`, same data after a restart) are still open.
-3. The compose gaps listed under "TODO (not applied)" below.
+3. The items still open under "TODO" below. The compose override and the start-up changes were written on 2026-11-30 and have not been run.
 4. The checklist in `docs/SECURITY_REVIEW.md`.
 
 ### Target architecture
@@ -82,31 +82,31 @@ Internet --443/80--> Caddy (host, automatic TLS) --http--> 127.0.0.1:3000 (Next.
 - `INCIDENTIQ_PUBLIC_DEMO=on` must reach **both** services. The compose file already passes it to both (`${INCIDENTIQ_PUBLIC_DEMO:-off}`). In this mode the backend answers every method except GET, HEAD and OPTIONS with 403 (`readonly.py`), and the Next.js proxy answers any non-GET with 403 and any method other than GET and POST with 405 (`backend-proxy.ts`). `INCIDENTIQ_PUBLIC_DEMO=on` also forces read-only mode when `INCIDENTIQ_READ_ONLY` is unset.
 - **No model credentials.** Use an empty `backend/.env.compose` (`touch backend/.env.compose && chmod 600 backend/.env.compose`). Do not set `INCIDENTIQ_MODEL_*` or any connector variable anywhere. The saved real-model runs display from the snapshot without a model. The investigator then reports itself unavailable ("Read-only demo instance").
 - **Data: the demo snapshot only, never the real database.** Build it from `backend/data/incidentiq.sqlite` with `scripts/demo/build_snapshot.py` (see "Building the demo snapshot" above). It drops connector sources, notifications, settings, uploads and live-connector incidents, and held-out cases unless `--include-heldout` is given. Never mount `backend/data/` into a container. The `.dockerignore` already excludes it from the build context.
-- There is no `public-demo` compose profile in the repository. The existing file is used with environment variables.
+- **Written, not run (2026-11-30):** `docker-compose.public-demo.yml` is an override of `docker-compose.yml` (a second file, not a profile). Use it as `docker compose -p incidentiq-demo -f docker-compose.yml -f docker-compose.public-demo.yml ...`. It sets `INCIDENTIQ_PUBLIC_DEMO=on` and `INCIDENTIQ_READ_ONLY=on` on both services as fixed values, `INCIDENTIQ_SCHEDULER=off`, removes the credentials secret (no `backend/.env.compose` needed, no `env_file`, no model variable), seeds the data volume from the snapshot on the first start only, adds health checks, makes the frontend wait for a healthy backend and keeps the restart policy. The default `docker-compose.yml` is unchanged.
 
-### Why the snapshot cannot be mounted read-only today (TODO, not applied)
-By reading the code (not by running it):
-- `app/store.py` `initialize()` runs `PRAGMA journal_mode = WAL` and `CREATE TABLE IF NOT EXISTS` on start-up, and `lifespan` in `app/main.py` then calls `recover_interrupted()`, `recover_benchmarks()` and `seed_controlled_cases()`. A `:ro` bind mount of the snapshot, or a read-only directory, would make start-up fail or leave the stack unusable. The snapshot is in rollback-journal mode, so the backend would also switch the copy to WAL and create `-wal` and `-shm` files next to it.
-- `seed_controlled_cases()` reads every `datasets/controlled/*_manifest.json` that has no `suite` other than `controlled`. The five held-out manifests (`case_005` to `case_009`, incident ids `hold_a` to `hold_e`) have no `suite` key, so they count as controlled and would be inserted into the demo database on first start, although the snapshot was built without them. The backend image also copies `datasets/controlled/` (manifests with evaluator-only labels) into the container filesystem. The backend container is not published, but this undermines the "no held-out data in the demo" intent.
-- Nothing in `docker-compose.yml` copies a snapshot into the `incidentiq-data` volume.
-
-Until those are changed, the interim procedure below puts a **writable copy** of the snapshot into the data volume. It stays read-only at the HTTP layer, but start-up routines can still write to the copy, and the held-out incidents would still appear unless the TODO items are done. **Do not describe the result as "mounted read-only".**
-
+### What is applied and what is not (written 2026-11-30, none of it run)
+Applied in code (by reading and writing code only; no test, container or model was run):
+- **Held-out cases are not seeded in public-demo mode.** `seed_controlled_cases()` in `backend/app/cases.py` skips manifests with `split: heldout` when `INCIDENTIQ_PUBLIC_DEMO` or `INCIDENTIQ_READ_ONLY` makes the backend read-only. `INCIDENTIQ_SEED_HELDOUT=off` (also `0`, `false`, `no`) does the same outside that mode; `on` cannot turn seeding back on in read-only mode. Without any of these, all nine controlled cases are still seeded. The benchmark case selection (`labeled_incidents`) already intersects manifest ids with the incidents in the database, so absent held-out incidents are skipped, not an error. Tests were written in `backend/tests/test_heldout_cases.py`, not run.
+- **The snapshot reaches the data volume without a manual step.** `docker-compose.public-demo.yml` bind-mounts the host snapshot read-only at `/snapshot/incidentiq.demo.sqlite` (host path from `INCIDENTIQ_DEMO_SNAPSHOT`, default `./build/demo/incidentiq.demo.sqlite`; the mount fails instead of creating a directory when the file is missing). `backend/demo_entrypoint.sh` copies it to `/data/incidentiq.sqlite` only when the volume has no database yet, then starts uvicorn. A restart keeps the database in the volume. It refuses to start with neither a database nor a valid SQLite snapshot, so the demo never starts empty. Tests in `backend/tests/test_public_demo_compose.py`, not run.
+- **Health checks and start order.** Both services have a health check; the frontend `depends_on` the backend with `service_healthy`. The frontend check is `GET /health` through the Next.js proxy.
+- **Write controls in the UI** are disabled when `/health` says `read_only: true` (`frontend/src/components/readOnly.tsx`). The server still answers 403 whatever the UI shows.
+Still true, by reading the code:
+- The database in the volume is a **writable copy**, not a read-only mount. `app/store.py` `initialize()` runs `PRAGMA journal_mode = WAL` and `CREATE TABLE IF NOT EXISTS`, and `lifespan` in `app/main.py` calls `recover_interrupted()` and `recover_benchmarks()`. These need a writable data volume, which the volume is. The snapshot is in rollback-journal mode, so the copy is switched to WAL and `-wal` and `-shm` files appear next to it. The code change that would allow a true `:ro` mount (skip pragma, migrations and recovery in public-demo mode, open with `mode=ro`) is **not made** (TODO 1). **Do not describe the result as "mounted read-only".**
+- The backend image still copies `datasets/controlled/` (manifests with evaluator-only labels) into its filesystem (TODO 3). The backend is not published.
+- If the volume already holds a database (for example from a local run of the base compose file), the snapshot is not copied. Use a dedicated project name (`-p incidentiq-demo`) so the volume is new.
 ### Steps for the operator (all unverified, each needs owner approval first)
 1. Build the snapshot on a trusted machine with the backend stopped: `python scripts/demo/build_snapshot.py --source backend/data/incidentiq.sqlite --out build/demo/incidentiq.demo.sqlite`. Check `sha256sum` against the manifest. Do not commit `build/`.
 2. Copy `docker-compose.yml`, `backend/`, `frontend/`, `datasets/controlled/` and `build/demo/incidentiq.demo.sqlite` to the host (not `backend/data`, not any `.env`).
-3. Create the empty secrets file and an environment file for compose:
+3. Nothing to create for secrets: the override removes the secrets file. Optional `.env` for the port and the snapshot path (no model or connector variables):
    ```bash
-   touch backend/.env.compose && chmod 600 backend/.env.compose
-   printf 'INCIDENTIQ_PUBLIC_DEMO=on\nINCIDENTIQ_WEB_PORT=3000\n' > .env      # no model or connector variables
+   printf 'INCIDENTIQ_WEB_PORT=3000\n' > .env
    ```
-4. Create the volume and place the snapshot copy in it (the volume name is prefixed with the compose project name; check with `docker volume ls`):
+4. Start (the data volume is created and filled from the snapshot on the first start):
    ```bash
-   docker compose create
-   docker run --rm -v <project>_incidentiq-data:/data -v "$PWD/build/demo:/snapshot:ro" python:3.12-slim \
-     sh -c 'cp /snapshot/incidentiq.demo.sqlite /data/incidentiq.sqlite && chown 10001 /data/incidentiq.sqlite && chmod 600 /data/incidentiq.sqlite'
+   docker compose -p incidentiq-demo -f docker-compose.yml -f docker-compose.public-demo.yml up -d --build
+   docker compose -p incidentiq-demo -f docker-compose.yml -f docker-compose.public-demo.yml ps     # both "healthy" after about a minute
    ```
-5. Start: `docker compose up -d --build`. Both services have `restart: unless-stopped`. The backend image has a health check (`/health`, every 30 s); the frontend has none (see TODO).
+5. Both services have `restart: unless-stopped` and a health check. See "Exact commands for the owner" below for the checks.
 6. Install Caddy on the host from the official package repository, put the Caddyfile below in `/etc/caddy/Caddyfile`, run `sudo systemctl enable --now caddy`, then `sudo caddy validate --config /etc/caddy/Caddyfile`.
 
 ### Caddyfile example (placeholder domain `demo.example.com`; not tested)
@@ -164,7 +164,7 @@ demo.example.com {
 - Docker can publish ports around `ufw`. The compose file binds the frontend to `127.0.0.1` and publishes nothing for the backend, so confirm with `ss -ltnp` that only Caddy listens on a public address, and that nothing listens publicly on 3000 or 8000.
 
 ### Persistence and restart
-- Data lives in the named volume `incidentiq-data`, which survives `docker compose restart` and `docker compose down` (it is deleted by `docker compose down -v`). The volume holds a copy of the snapshot, so losing it loses nothing that the snapshot file does not have.
+- Data lives in the named volume `incidentiq-data` (prefixed by the project name, `incidentiq-demo_incidentiq-data` with `-p incidentiq-demo`), which survives `docker compose restart` and `docker compose down` (it is deleted by `docker compose down -v`). The volume holds a copy of the snapshot (copied only on the first start), so losing it loses nothing that the snapshot file does not have.
 - Containers use `restart: unless-stopped`. Enable Docker and Caddy at boot: `sudo systemctl enable docker caddy`.
 - Reboot test (to be run, not yet run): reboot the host, then repeat the verification below and confirm the same incidents, runs, evaluations and scores.
 
@@ -176,7 +176,7 @@ curl -sI http://$D/ | head -n 3                                           # redi
 curl -s https://$D/health                                                 # expect "read_only": true and ai_investigator_available false
 curl -s -o /dev/null -w '%{http_code}\n' -X POST https://$D/api/incidents -d '{}'          # expect 403
 curl -s -o /dev/null -w '%{http_code}\n' -X DELETE https://$D/api/incidents/sample_checkout  # expect 403
-curl -s https://$D/api/incidents | python3 -m json.tool | grep -c '"hold_'                 # expect 0 held-out incidents (see TODO)
+curl -s https://$D/api/incidents | python3 -m json.tool | grep -c '"hold_'                 # expect 0 held-out incidents
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/api/incidents -X POST -d '{}'  # on the host, bypassing Caddy: expect 403 from the Next.js proxy
 docker compose exec backend env | cut -d= -f1 | grep -i -E 'MODEL|KEY|TOKEN|SECRET|PASSWORD' || echo "no credential variable names"
 docker compose exec backend sh -c 'wc -c < /run/secrets/incidentiq.env'    # expect 0
@@ -186,21 +186,58 @@ Then open the site in a browser, load the incident list, open a saved run and co
 
 ### Rollback
 1. Stop serving: `sudo systemctl stop caddy` (or remove the DNS record). This is enough to take the demo offline.
-2. `docker compose down` (add `-v` only to delete the data volume; the snapshot file on the host is unaffected).
-3. To go back to a previous snapshot: stop the stack, repeat step 4 of the operator steps with the older file, start again.
+2. `docker compose -p incidentiq-demo -f docker-compose.yml -f docker-compose.public-demo.yml down` (add `-v` only to delete the data volume; the snapshot file on the host is unaffected).
+3. To go back to a previous snapshot: `docker compose -p incidentiq-demo -f docker-compose.yml -f docker-compose.public-demo.yml down -v` (this deletes the demo volume), point `INCIDENTIQ_DEMO_SNAPSHOT` at the older file and start again.
 4. To return to local-only use: remove the `.env` file and run `docker compose up -d` as in "Running the demo stack locally".
 
 ### Costs and approvals
 - Needs owner approval before any step that creates cost or exposure: a host (virtual machine or similar, usually a recurring monthly fee), a domain (usually a yearly fee), DNS changes, and opening ports. Caddy and the certificate authorities listed are free of charge. Any inference cost is zero by design, because the demo has no model credential.
 - **No cost has been incurred, no resource was created and no approval was requested.**
 
-### TODO (not applied): compose and code changes this plan needs
-These were intentionally not made (Task 8 and code changes are deferred; `docker-compose.yml`, the Dockerfiles and secret permissions were not touched).
-1. **Read-only snapshot at start-up.** Add a public-demo branch to `lifespan` and `initialize()` that skips the `journal_mode = WAL` pragma, migrations, `recover_*` and seeding when `INCIDENTIQ_PUBLIC_DEMO` is on (and opens the database with `mode=ro` in that mode). Then mount the snapshot `:ro` (for example `./build/demo/incidentiq.demo.sqlite:/data/incidentiq.sqlite:ro`) and drop the manual copy step. Needs tests.
-2. **Held-out seeding.** Make `seed_controlled_cases()` skip manifests with `split: heldout` (or skip seeding entirely in public-demo mode). Needs a test that a start-up on the snapshot does not create `hold_*` incidents.
-3. **Labels in the image.** Decide whether the backend image should contain `datasets/controlled/` at all in a public build, because it carries evaluator-only labels (a separate image or a build argument).
-4. **Compose default.** `INCIDENTIQ_PUBLIC_DEMO` defaults to `off`. For a public stack add a `public-demo` profile or a second override file that defaults it to `on` for both services, and declares the snapshot mount.
-5. **Frontend health check** (`HEALTHCHECK` in `frontend/Dockerfile` or `healthcheck:` in compose), so `restart: unless-stopped` plus a dependent proxy can react to a hung Next.js process.
-6. **Optional: Caddy as a compose service** on the `internal` network, publishing only 80 and 443, if the operator prefers a single `docker compose up`. Not needed for the host-installed variant above.
-7. **Pin base images by digest** and re-run `npm audit --omit=dev` and `pip-audit -r backend/requirements.txt`.
-8. **Secrets file permission** (Task 8, deferred): not relevant while the secrets file is empty, but required before any credentialed deployment.
+### Exact commands for the owner (none has been run; run them only with approval)
+Local checks of the compose stack (Task 13.8 verification). `C` is shorthand for the compose command with the override:
+```bash
+C="docker compose -p incidentiq-demo -f docker-compose.yml -f docker-compose.public-demo.yml"
+# 1. Build the snapshot (backend stopped; the source is never written)
+python scripts/demo/build_snapshot.py --source backend/data/incidentiq.sqlite --out build/demo/incidentiq.demo.sqlite
+sha256sum build/demo/incidentiq.demo.sqlite          # compare with "snapshot.sha256" in build/demo/incidentiq.demo.manifest.json
+# 2. Validate and start
+docker compose version                               # the override needs v2.24 or newer for the !reset and !override tags
+$C config > /dev/null && echo config-ok
+$C up -d --build
+$C ps                                                # backend and frontend: healthy
+# 3. Read-only checks
+curl -s http://127.0.0.1:3000/health                 # expect "read_only": true and "ai_investigator_available": false
+curl -s http://127.0.0.1:3000/api/incidents | python3 -m json.tool | grep -c '"hold_'      # expect 0
+curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:3000/api/incidents/sample_checkout/detections    # expect 403 (the proxy)
+$C exec backend python -c "import urllib.request as u,urllib.error as e
+r=u.Request('http://127.0.0.1:8000/api/incidents/sample_checkout/detections',method='POST')
+try: u.urlopen(r)
+except e.HTTPError as x: print(x.code)"             # expect 403 (the backend itself)
+$C exec backend env | cut -d= -f1 | grep -i -E 'MODEL|KEY|TOKEN|SECRET|PASSWORD' || echo "no credential variable names"
+$C exec backend ls /run/secrets 2>&1 | head -n 2      # expect no incidentiq.env
+ss -ltnp | grep -E ':(3000|8000)\b'                   # only 127.0.0.1:3000; nothing on 8000
+# 4. Restart and persistence: same incidents, runs, evaluations and scores before and after
+curl -s http://127.0.0.1:3000/api/incidents > /tmp/before.json
+$C restart
+$C ps
+curl -s http://127.0.0.1:3000/api/incidents > /tmp/after.json && diff /tmp/before.json /tmp/after.json && echo same
+$C logs backend | grep demo-init                      # first start: "copied the demo snapshot"; after a restart: "keeping it"
+$C down && $C up -d                                   # a full down/up keeps the volume
+$C logs backend | grep demo-init | tail -n 1          # "keeping it"
+# 5. Cleanup (deletes the demo volume and images built for it; the snapshot file on the host is kept)
+$C down -v --rmi local
+rm -f /tmp/before.json /tmp/after.json
+```
+If `$C config` fails on `!reset` or `!override`, upgrade Docker Compose; do not edit the base file.
+### TODO and status of the compose and code changes this plan needs
+Status on 2026-11-30: items marked **applied (not run)** were written under "write code only" and have never been built or started.
+1. **Read-only snapshot at start-up (open).** A true `:ro` mount needs a public-demo branch in `lifespan` and `initialize()` that skips the WAL pragma, migrations, `recover_*` and seeding and opens the database with `mode=ro`. Not made. The override copies the snapshot into a writable volume instead.
+2. **Held-out seeding: applied (not run).** `seed_controlled_cases()` skips `split: heldout` manifests in read-only mode and with `INCIDENTIQ_SEED_HELDOUT=off`. Tests written, not run.
+3. **Labels in the image (open).** Decide whether the backend image should contain `datasets/controlled/` at all in a public build, because it carries evaluator-only labels (a separate image or a build argument).
+4. **Compose default / public-demo variant: applied (not run).** `docker-compose.public-demo.yml` (a second file, not a profile) turns public-demo mode on for both services, removes the secret, copies the snapshot into the volume on the first start and declares the snapshot mount. The default file is unchanged.
+5. **Frontend health check: applied (not run)** in the override (`GET /health` through the proxy). The base file and `frontend/Dockerfile` still have none.
+6. **Optional: Caddy as a compose service (open, optional)** on the `internal` network, publishing only 80 and 443. Not needed for the host-installed variant above.
+7. **Pin base images by digest (open, Task 13.7)** and re-run `npm audit --omit=dev` and `pip-audit -r backend/requirements.txt`.
+8. **Secrets file permission (Task 8, deferred).** Not relevant while there is no secret; required before any credentialed deployment. Container user ids were not changed.
+9. **Write controls disabled in the UI: applied (not run).** Server-side 403 and the proxy refusal are unchanged.

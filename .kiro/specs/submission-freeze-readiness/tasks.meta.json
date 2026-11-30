@@ -829,6 +829,18 @@
         "executionId": "6beb7475-183b-42b6-a269-7225696839b5",
         "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
         "timestamp": 1796051859343
+      },
+      {
+        "executionId": "04ce019f-09dc-4bd5-bbca-795216b9f5ca",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796053467481
+      }
+    ],
+    "13.8 Verify the public-demo Compose stack": [
+      {
+        "executionId": "04ce019f-09dc-4bd5-bbca-795216b9f5ca",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796053467899
       }
     ]
   }

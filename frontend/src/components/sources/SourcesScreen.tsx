@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, postJson, type Dataset, type Source, type SyncRow } from '@/lib/api'
 import { hrefFor } from '@/lib/nav'
 import { useApp } from '../AppProvider'
+import { useReadOnly, WriteOnly, writeGuard } from '../readOnly'
 
 const FRESH: Record<Source['freshness'], { label: string; cls: string }> = {
   never_synced: { label: 'never synced (status unknown)', cls: 'bg-[#35343f] text-[#b4b0c6]' },
@@ -14,6 +15,7 @@ const FRESH: Record<Source['freshness'], { label: string; cls: string }> = {
 }
 
 export function DatasetsPanel({ onImported }: { onImported: () => void }) {
+  const readOnly = useReadOnly()
   const [items, setItems] = useState<Dataset[] | null>(null)
   const [result, setResult] = useState('')
   const [error, setError] = useState('')
@@ -43,7 +45,7 @@ export function DatasetsPanel({ onImported }: { onImported: () => void }) {
       <p className="muted"><a href={d.upstream} target="_blank" rel="noreferrer noopener">upstream</a> · pinned commit <code>{d.commit.slice(0, 10)}</code></p>
       {d.fetched ? <p className="mt-2">Fetched {d.fetched.files} file(s) on {new Date(d.fetched.fetched_at).toLocaleString()} · {d.available_issues} case(s) available · {d.imported} imported</p>
         : <p className="warn-box mt-2">Not fetched on this machine. Run <code>{d.fetch_command}</code>, then import.</p>}
-      <button type="button" className="ghost mt-2" disabled={!d.fetched || busy !== ''} onClick={() => void doImport(d.id)}>{busy === d.id ? 'Importing…' : 'Import'}</button>
+      <button type="button" className="ghost mt-2" {...writeGuard(readOnly, !d.fetched || busy !== '')} onClick={() => void doImport(d.id)}>{busy === d.id ? 'Importing…' : 'Import'}</button>
     </section>)}</div>}
   </div>
 }
@@ -60,6 +62,7 @@ function SyncHistory({ sourceId }: { sourceId: string }) {
 
 export function SourcesScreen() {
   const { reload, refreshNotifications } = useApp()
+  const readOnly = useReadOnly()
   const [sources, setSources] = useState<Source[] | null>(null)
   const [scheduler, setScheduler] = useState(false)
   const [error, setError] = useState('')
@@ -107,14 +110,15 @@ export function SourcesScreen() {
             <span className={`rounded px-1.5 py-0.5 text-[10px] uppercase ${FRESH[s.freshness].cls}`}>{FRESH[s.freshness].label}</span>
             {s.last_success_at && <span className="muted">last success {new Date(s.last_success_at).toLocaleString()}</span>}
             <span className="ml-auto flex gap-2">
-              <button type="button" className="ghost !py-1" disabled={busy !== '' || s.syncing} onClick={() => void sync(s.id)}>{busy === s.id ? 'Syncing…' : 'Sync now'}</button>
-              <button type="button" className="ghost !py-1" onClick={() => void toggle(s)}>{s.enabled ? 'Disable' : 'Enable'}</button></span>
+              <button type="button" className="ghost !py-1" {...writeGuard(readOnly, busy !== '' || s.syncing)} onClick={() => void sync(s.id)}>{busy === s.id ? 'Syncing…' : 'Sync now'}</button>
+              <button type="button" className="ghost !py-1" {...writeGuard(readOnly)} onClick={() => void toggle(s)}>{s.enabled ? 'Disable' : 'Enable'}</button></span>
           </div>
           <code className="mt-1 block text-[10.5px] text-[#8ea2b4]">{s.kind === 'cloudwatch_logs' ? `${s.config.region} ${s.config.log_group_name}` : `${s.config.url}/${s.config.index}`}
             {s.config.password_env ? ` · ${s.config.password_env} ${s.config.password_env_set ? 'set' : 'NOT set'}` : ''}</code>
           {s.current_incident_id && <Link className="mt-1 inline-block" href={hrefFor({ screen: 'detection', incidentId: s.current_incident_id })}>Open monitoring incident</Link>}
           <details className="mt-1"><summary className="cursor-pointer text-[#8ea5b8]">Sync history</summary><SyncHistory key={`${s.id}-${s.last_sync?.id ?? ''}`} sourceId={s.id} /></details>
         </li>)}</ul>}
+      <WriteOnly fallback={<p className="hint border-t border-[#27384b]" role="note">Adding sources is disabled in this read-only demo.</p>}>
       <form onSubmit={e => void create(e)} className="flex flex-wrap items-end gap-2 border-t border-[#27384b] p-5 text-xs" aria-label="Add source">
         <label className="flex flex-col gap-1">Kind<select aria-label="Source kind" value={kind} onChange={e => setKind(e.target.value as typeof kind)} className={input}>
           <option value="cloudwatch_logs">CloudWatch Logs</option><option value="opensearch">OpenSearch</option></select></label>
@@ -137,6 +141,7 @@ export function SourcesScreen() {
         <label className="flex items-center gap-1"><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} /> auto-investigate new anomalies (bounded daily)</label>
         <button className="primary" type="submit">Add source</button>
       </form>
+      </WriteOnly>
       <p className="hint">Without a level field, levels are read from JSON messages or a level word in the text; otherwise events are stored as INFO, which detection does not treat as errors.</p>
       <p className="hint">Credentials are never entered here: CloudWatch uses the backend&apos;s AWS credential chain (needs logs:FilterLogEvents); OpenSearch reads the password from the named backend environment variable, and its host must be in INCIDENTIQ_OPENSEARCH_ALLOWED_HOSTS.</p>
     </div>

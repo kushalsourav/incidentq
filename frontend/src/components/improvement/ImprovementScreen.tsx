@@ -6,6 +6,7 @@ import { ApiError, api, postJson, type AgentVersions, type Benchmark, type Compa
 import { hrefFor } from '@/lib/nav'
 import { useApp } from '../AppProvider'
 import { ChipList } from '../EvidenceChip'
+import { isReadOnly, WriteOnly, writeGuard } from '../readOnly'
 
 const OUTCOME_STYLE: Record<string, string> = { improved: 'text-[#8fe0bb]', regressed: 'text-[#ef9c99]', unchanged: 'text-[#9daebe]', incomparable: 'text-[#f3c682]' }
 const REASON_TEXT: Record<string, string> = {
@@ -48,6 +49,7 @@ export function ComparisonTable({ comparison }: { comparison: Comparison }) {
 
 export function ImprovementScreen() {
   const { health } = useApp()
+  const readOnly = isReadOnly(health)
   const [versions, setVersions] = useState<AgentVersions | null>(null)
   const [proposals, setProposals] = useState<Proposal[]>([])
   const [benchmarks, setBenchmarks] = useState<Benchmark[]>([])
@@ -115,8 +117,8 @@ export function ImprovementScreen() {
             <td><code className="text-[11px]">{v.config_hash?.slice(0, 10) ?? '—'} / {v.prompt_hash?.slice(0, 10) ?? '—'}</code></td>
             <td>{v.valid ? 'loadable' : <span className="text-[#ef9c99]">broken: {v.error}</span>}</td>
             <td className="flex flex-wrap justify-end gap-2 py-1.5">
-              <button type="button" className="ghost !py-1" disabled={busy || !v.valid || !available || benchmarkRunning} title={!available ? health?.ai_investigator_reason ?? '' : benchmarkRunning ? 'A benchmark is running' : ''} onClick={() => void startBenchmark(v.version)}>Run benchmark</button>
-              {v.version !== versions.active_version && <button type="button" className="ghost !py-1" disabled={busy || !v.valid} onClick={() => void activate(v.version)}>Activate…</button>}
+              <button type="button" className="ghost !py-1" title={!available ? health?.ai_investigator_reason ?? '' : benchmarkRunning ? 'A benchmark is running' : ''} {...writeGuard(readOnly, busy || !v.valid || !available || benchmarkRunning)} onClick={() => void startBenchmark(v.version)}>Run benchmark</button>
+              {v.version !== versions.active_version && <button type="button" className="ghost !py-1" {...writeGuard(readOnly, busy || !v.valid)} onClick={() => void activate(v.version)}>Activate…</button>}
             </td></tr>)}</tbody></table>
         <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
           <label className="flex items-center gap-1">Benchmark suite<select aria-label="Benchmark suite" value={suite} onChange={e => setSuite(e.target.value)} className="rounded border border-[#34495d] bg-[#0f1824] px-2 py-1 text-[#d6e6f2]">
@@ -132,14 +134,14 @@ export function ImprovementScreen() {
             <option value="">choose…</option>{completed.map(b => <option key={b.id} value={b.id}>{b.agent_version} · {b.model_id} · {new Date(b.created_at).toLocaleTimeString()}</option>)}</select></label>
           <label className="flex items-center gap-1">Candidate<select aria-label="Candidate benchmark" value={candidate} onChange={e => setCandidate(e.target.value)} className="rounded border border-[#34495d] bg-[#0f1824] px-2 py-1 text-[#d6e6f2]">
             <option value="">choose…</option>{completed.map(b => <option key={b.id} value={b.id}>{b.agent_version} · {b.model_id} · {new Date(b.created_at).toLocaleTimeString()}</option>)}</select></label>
-          <input aria-label="Promotion reason" placeholder="Reason (needed if nothing improved, or to force)" value={reason} onChange={e => setReason(e.target.value)} maxLength={1000}
+          <input aria-label="Promotion reason" {...writeGuard(readOnly)} placeholder="Reason (needed if nothing improved, or to force)" value={reason} onChange={e => setReason(e.target.value)} maxLength={1000}
             className="min-w-64 flex-1 rounded-lg border border-[#34495d] bg-[#0f1824] p-2 text-[#d6e6f2]" />
-          <button type="button" className="ghost" disabled={busy} onClick={() => void run(() => postJson('/api/agent-versions/rollback', { reason: reason || undefined }), 'Rolled back to the previous version.')}>Roll back</button>
+          <button type="button" className="ghost" {...writeGuard(readOnly, busy)} onClick={() => void run(() => postJson('/api/agent-versions/rollback', { reason: reason || undefined }), 'Rolled back to the previous version.')}>Roll back</button>
         </div>
         {blocked && <div className="warn-box mt-3" role="alert" aria-label="Promotion blocked"><b>Promotion of {blocked.version} blocked.</b><ul>{blocked.reasons.map(r => <li key={r}>{reasonText(r)}</li>)}</ul>
           {blocked.reasons.length === 1 && blocked.reasons[0] === 'no_improvement_needs_reason'
-            ? <button type="button" className="ghost mt-2" disabled={busy || !reason.trim()} onClick={() => void activate(blocked.version)}>Activate with the reason above</button>
-            : <button type="button" className="ghost mt-2" disabled={busy || !reason.trim()} onClick={() => void activate(blocked.version, true)}>Force with the reason above</button>}</div>}
+            ? <button type="button" className="ghost mt-2" {...writeGuard(readOnly, busy || !reason.trim())} onClick={() => void activate(blocked.version)}>Activate with the reason above</button>
+            : <button type="button" className="ghost mt-2" {...writeGuard(readOnly, busy || !reason.trim())} onClick={() => void activate(blocked.version, true)}>Force with the reason above</button>}</div>}
         <details className="mt-3 text-xs"><summary className="cursor-pointer text-[#8ea5b8]">Version history ({versions.history.length})</summary><ol className="mt-1" aria-label="Version history">
           {versions.history.map(h => <li key={h.id} className="border-b border-[#223142] py-1"><span className="muted mr-2">{new Date(h.at).toLocaleString()}</span><b>{h.kind}</b> {h.version}
             {Array.isArray(h.data.reasons) ? ` (${(h.data.reasons as string[]).map(reasonText).join('; ')})` : ''}{h.data.reason ? `: ${h.data.reason}` : ''}</li>)}</ol></details>
@@ -171,12 +173,12 @@ export function ImprovementScreen() {
         <p className="mt-1">Regression cases: {selected.body.regression_cases.join(', ')}</p>
         <details className="mt-2"><summary className="cursor-pointer text-[#8ea5b8]">Kiro task (Markdown)</summary><pre className="mt-1 max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-[#0f1824] p-2 text-[11px]" aria-label="Kiro task">{task}</pre>
           <button type="button" className="ghost mt-1" onClick={() => void navigator.clipboard?.writeText(task)}>Copy</button></details>
-        {selected.status === 'pending' && <div className="mt-3 flex flex-wrap items-center gap-2">
+        {selected.status === 'pending' && <WriteOnly fallback={<p className="muted mt-3" role="note">Proposal status: {selected.status}. Marking it applied or rejected is disabled in this read-only demo.</p>}><div className="mt-3 flex flex-wrap items-center gap-2">
           <select aria-label="Applied version" value={applyVersion} onChange={e => setApplyVersion(e.target.value)} className="rounded border border-[#34495d] bg-[#0f1824] px-2 py-1 text-[#d6e6f2]">
             <option value="">version that implements it…</option>{versions?.items.filter(v => v.valid && v.version !== selected.source_agent_version).map(v => <option key={v.version} value={v.version}>{v.version}</option>)}</select>
           <button type="button" className="ghost" disabled={busy || !applyVersion} onClick={() => void run(async () => { await postJson(`/api/proposals/${selected.id}/status`, { status: 'applied', applied_version: applyVersion }); await openProposal(selected.id) }, 'Proposal marked applied.')}>Mark applied</button>
           <button type="button" className="ghost" disabled={busy || !reason.trim()} title="Uses the reason field above" onClick={() => void run(async () => { await postJson(`/api/proposals/${selected.id}/status`, { status: 'rejected', reason }); await openProposal(selected.id) }, 'Proposal rejected.')}>Reject (reason above)</button>
-        </div>}
+        </div></WriteOnly>}
         {selected.history && <p className="muted mt-2">History: {selected.history.map(h => h.kind).join(' → ')}</p>}
       </div>}
     </div>

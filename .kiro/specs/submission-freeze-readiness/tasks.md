@@ -426,7 +426,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Run `npm audit --omit=dev` and `pip-audit -r backend/requirements.txt` and record the results in `docs/KIRO_BUILD_LOG.md`
     - _Requirements: 16.4_
 
-  - [ ] 13.8 Verify the public-demo Compose stack
+  - [-] 13.8 Verify the public-demo Compose stack
     - With `INCIDENTIQ_PUBLIC_DEMO=on`, the snapshot mounted and an empty or absent secrets file, run `docker compose config`, build and start
     - Confirm that both containers run, that `/health` returns `read_only:true`, and that the incident list loads through the frontend on `127.0.0.1`. Confirm that saved runs show their model ids with no model variables set
     - Confirm that the container environments and the mounted secrets file hold no model or connector credential, reporting variable names only
@@ -447,7 +447,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
   - _Requirements: 13.9, 24.2, 24.7, 24.9, 24.10_
 
 - [ ] 15. Phase 4: Kiro proof and submission materials
-  - [-] 15.1 Register the MCP server and invoke its tools from Kiro
+  - [ ] 15.1 Register the MCP server and invoke its tools from Kiro
     - Ask the User to create `.kiro/settings/mcp.json` from `backend/mcp_server/kiro-mcp.json`, or to approve the write, because agent writes to `.kiro/settings/` are denied
     - Invoke `list_incidents`, `get_investigation`, `get_evaluation` and `compare_benchmarks` from Kiro against stored real-model records. Record the tool names, arguments and a result summary in `docs/KIRO_BUILD_LOG.md`
     - If the server does not connect, record the error and describe MCP as tested over stdio but not connected in Kiro. Confirm that the tool set is read-only

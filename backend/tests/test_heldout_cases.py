@@ -55,3 +55,85 @@ def test_heldout_evaluation_is_withheld_by_the_service_and_by_mcp_for_the_real_d
     assert {r["id"] for r in held_rows} == HELDOUT
     for row in held_rows:
         assert not OUTCOME_WORD.search(json.dumps(row)), row["id"]
+
+
+# --- Public-demo prerequisite A: held-out seeding is skipped in read-only mode and by INCIDENTIQ_SEED_HELDOUT=off (written first, not run) ---
+import pytest
+from app.cases import seed_controlled_cases, skip_heldout_seeding
+from app.improvement.proposals import labeled_incidents
+from app.store import initialize, list_incidents
+
+
+@pytest.fixture(autouse=False)
+def clean_modes(monkeypatch):
+    for name in ("INCIDENTIQ_READ_ONLY", "INCIDENTIQ_PUBLIC_DEMO", "INCIDENTIQ_SEED_HELDOUT"):
+        monkeypatch.delenv(name, raising=False)
+    return monkeypatch
+
+
+def _seed_ids():
+    initialize()
+    seed_controlled_cases()
+    return {i["id"] for i in list_incidents()}
+
+
+def test_normal_mode_seeds_all_nine_controlled_cases(clean_modes):
+    assert not skip_heldout_seeding()
+    assert _seed_ids() == DEV | HELDOUT
+
+
+@pytest.mark.parametrize("env", [{"INCIDENTIQ_READ_ONLY": "on"}, {"INCIDENTIQ_PUBLIC_DEMO": "on"}])
+def test_read_only_and_public_demo_seed_only_the_four_dev_cases(clean_modes, env):
+    for k, v in env.items():
+        clean_modes.setenv(k, v)
+    assert skip_heldout_seeding()
+    assert _seed_ids() == DEV
+
+
+@pytest.mark.parametrize("value", ["off", "OFF", "0", "false", "no"])
+def test_seed_heldout_off_skips_heldout_in_normal_mode(clean_modes, value):
+    clean_modes.setenv("INCIDENTIQ_SEED_HELDOUT", value)
+    assert _seed_ids() == DEV
+
+
+@pytest.mark.parametrize("value", ["on", "1", ""])
+def test_seed_heldout_other_values_keep_the_default(clean_modes, value):
+    clean_modes.setenv("INCIDENTIQ_SEED_HELDOUT", value)
+    assert _seed_ids() == DEV | HELDOUT
+
+
+def test_seed_heldout_on_cannot_override_read_only(clean_modes):
+    clean_modes.setenv("INCIDENTIQ_READ_ONLY", "on")
+    clean_modes.setenv("INCIDENTIQ_SEED_HELDOUT", "on")
+    assert _seed_ids() == DEV
+
+
+def test_existing_heldout_incidents_are_not_deleted_when_seeding_is_skipped(clean_modes):
+    assert _seed_ids() == DEV | HELDOUT
+    clean_modes.setenv("INCIDENTIQ_PUBLIC_DEMO", "on")
+    seed_controlled_cases()  # seeding never deletes
+    assert {i["id"] for i in list_incidents()} == DEV | HELDOUT
+
+
+def test_benchmark_selection_tolerates_absent_heldout_incidents(clean_modes):
+    clean_modes.setenv("INCIDENTIQ_PUBLIC_DEMO", "on")
+    _seed_ids()
+    assert set(labeled_incidents("controlled", "heldout")) == set()  # manifests exist, incidents do not: skipped, no error
+    assert set(labeled_incidents("controlled", "dev")) == DEV
+    assert set(labeled_incidents("controlled")) == DEV
+
+
+@pytest.fixture
+def public_demo_client(clean_modes):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    clean_modes.setenv("INCIDENTIQ_PUBLIC_DEMO", "on")  # set before the app starts: lifespan seeds at start-up
+    with TestClient(app) as c:
+        yield c
+
+
+def test_public_demo_start_up_serves_no_heldout_incident(public_demo_client):
+    items = public_demo_client.get("/api/incidents").json()["items"]
+    assert {i["id"] for i in items} == DEV
+    assert public_demo_client.get("/api/incidents/hold_a").status_code == 404
+    assert public_demo_client.post("/api/benchmarks", json={}).status_code == 403  # benchmarks cannot start in read-only mode

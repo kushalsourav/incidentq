@@ -1,0 +1,70 @@
+# Public read-only demo override. NOT a deployment, NOT tested (written 2026-11-30 under the owner instruction "write code only"; nothing
+# in this file has been run, including `docker compose config`).
+#
+#   docker compose -p incidentiq-demo -f docker-compose.yml -f docker-compose.public-demo.yml up -d --build
+#
+# Use a dedicated project name (-p) so this stack gets its own data volume. The snapshot is copied only into an EMPTY volume, so reusing the
+# volume of a local development stack would serve that stack's database instead.
+#
+# What this changes compared with docker-compose.yml (which is left as it was):
+#   - INCIDENTIQ_PUBLIC_DEMO=on, INCIDENTIQ_READ_ONLY=on and INCIDENTIQ_SCHEDULER=off are set to fixed values on BOTH services
+#     (the backend refuses writes with 403, the Next.js proxy refuses them too). Values from .env or the shell are not used for these.
+#   - No model or connector credential: no env_file, no secret (the base file's secret is removed here, so backend/.env.compose is not needed),
+#     and no INCIDENTIQ_MODEL_* variable. Saved real-model runs display from the snapshot; the investigator reports itself unavailable.
+#   - The backend data volume starts from the DEMO SNAPSHOT: backend/demo_entrypoint.sh copies the snapshot (mounted read-only from the host)
+#     into the volume only if the volume has no database yet. Restarts keep the database in the volume. The database is a writable COPY,
+#     not a read-only mount: start-up still applies the WAL pragma, migrations and recovery routines to it, which needs a writable data volume.
+#   - Held-out controlled cases are not seeded at start-up (public-demo mode skips them; INCIDENTIQ_SEED_HELDOUT=off is set as well).
+#   - Health checks for both services; the frontend waits until the backend is healthy.
+#   - Unchanged from the base file: the backend publishes no port (reachable only on the internal network), the frontend publishes only
+#     127.0.0.1:${INCIDENTIQ_WEB_PORT:-3000} so a reverse proxy such as Caddy on the host fronts it, both images run as non-root users
+#     (10001 and 10002), the backend root file system is read-only with all capabilities dropped, and restart is unless-stopped.
+#
+# Requires Docker Compose v2.24 or newer for the !reset and !override tags (not checked on this machine).
+# The snapshot comes from scripts/demo/build_snapshot.py (output under build/, which is git-ignored). If the host file is missing, `up` fails
+# instead of creating a directory in its place (create_host_path: false).
+services:
+  backend:
+    entrypoint: ["sh", "/app/backend/demo_entrypoint.sh"]
+    # Setting an entrypoint discards the image CMD, so the CMD from backend/Dockerfile is repeated here.
+    command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+    environment:
+      INCIDENTIQ_PUBLIC_DEMO: "on"
+      INCIDENTIQ_READ_ONLY: "on"
+      INCIDENTIQ_SCHEDULER: "off"
+      INCIDENTIQ_SEED_HELDOUT: "off"
+      INCIDENTIQ_OPENSEARCH_ALLOWED_HOSTS: ""
+      INCIDENTIQ_DEMO_SNAPSHOT_FILE: /snapshot/incidentiq.demo.sqlite
+    secrets: !reset []   # no credentials of any kind in the public demo
+    volumes:
+      - type: bind
+        source: ${INCIDENTIQ_DEMO_SNAPSHOT:-./build/demo/incidentiq.demo.sqlite}
+        target: /snapshot/incidentiq.demo.sqlite
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+  frontend:
+    environment:
+      INCIDENTIQ_API_URL: http://backend:8000
+      INCIDENTIQ_PUBLIC_DEMO: "on"
+      INCIDENTIQ_READ_ONLY: "on"
+    depends_on: !override
+      backend:
+        condition: service_healthy
+    # GET /health through the Next.js proxy: proves the web process answers and that it can reach the backend. node:24-slim has no curl or wget.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+# The base file declares a top-level secret that reads backend/.env.compose. Nothing uses it any more; drop it so that file is not needed.
+secrets: !reset null

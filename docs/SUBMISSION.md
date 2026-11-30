@@ -130,7 +130,7 @@ Model output varies between runs, so a rerun will produce new ids and may produc
 - Local only. The API has no authentication and must not be exposed publicly (unauthenticated ingestion). No public deployment exists, and hosting needs owner approval.
 - Incident ids `ctrl_insufficient` and `ctrl_healthy` hint at the expected outcomes. They are visible through the MCP server and read API, not to the investigator.
 - `GET /api/evaluations/{id}` returns ground truth for development cases by design.
-- In read-only mode, UI write buttons other than the run buttons are visible but blocked by the server (HTTP 403).
+- In read-only mode, write controls are disabled in the UI and also blocked by the server (HTTP 403). The UI change was written without being run: its component tests have not been executed yet. Before `/health` has answered, controls are not yet disabled; the server still refuses the request.
 - The frontend proxy and the backend each have their own `INCIDENTIQ_PUBLIC_DEMO` setting.
 - The real database contains one extra evaluation row, `eval_b9012ef68a694171` (on `run_3af348dbfb3743e5`), whose provenance is unconfirmed. It is retained and not part of any result above.
 - Live CloudWatch and OpenSearch connectors, authentication and roles, and the credentialed Docker secret mount are not verified or not built (see section 4).

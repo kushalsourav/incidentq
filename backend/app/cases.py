@@ -6,7 +6,9 @@ This module deliberately reads just `incident_id`, `title`, `kind` and `evidence
 from __future__ import annotations
 import json
 import logging
+import os
 from pathlib import Path
+from . import readonly
 from .benchmark_dir import manifest_paths
 from .ingestion import insert_incident, parse_evidence
 from .store import get_incident
@@ -32,12 +34,28 @@ def load_case_public(manifest_path: Path) -> dict:
     return public
 
 
+SEED_OFF_VALUES = {"off", "0", "false", "no"}
+def skip_heldout_seeding() -> bool:
+    """True when held-out controlled cases must not be inserted at start-up.
+    Read-only or public-demo mode always skips them (INCIDENTIQ_SEED_HELDOUT cannot turn them back on there), because the
+    demo snapshot is built without them. Outside that mode, INCIDENTIQ_SEED_HELDOUT=off (also 0, false, no) skips them
+    too. Unset, or any other value, keeps the normal behaviour: all controlled cases are seeded."""
+    if readonly.enabled():
+        return True
+    return os.environ.get("INCIDENTIQ_SEED_HELDOUT", "").strip().lower() in SEED_OFF_VALUES
 def seed_controlled_cases() -> list[str]:
-    """Insert controlled cases that are not yet present. Never modifies or deletes existing incidents."""
+    """Insert controlled cases that are not yet present. Never modifies or deletes existing incidents.
+    Manifests with split `heldout` are skipped when `skip_heldout_seeding()` is true. Only the non-label `suite` and `split`
+    keys are read here; `ground_truth` is not touched. Benchmarks tolerate the absent incidents: `labeled_incidents()`
+    intersects manifest ids with the incidents present in the database."""
     seeded: list[str] = []
+    skip_heldout = skip_heldout_seeding()
     for manifest in manifest_paths():
-        if json.loads(manifest.read_text(encoding="utf-8")).get("suite", "controlled") != "controlled":
+        raw = json.loads(manifest.read_text(encoding="utf-8"))
+        if raw.get("suite", "controlled") != "controlled":
             continue  # public-dataset cases are created by their importers, not seeded at start-up
+        if skip_heldout and raw.get("split", "dev") == "heldout":
+            continue
         case = load_case_public(manifest)
         if get_incident(case["incident_id"]) or not case["evidence_path"].exists():
             continue

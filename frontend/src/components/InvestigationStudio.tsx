@@ -7,6 +7,7 @@ import { api, isActive, type Health, type Run, type Step } from '@/lib/api'
 import { hrefFor, useNavigate } from '@/lib/nav'
 import { RunReport, StatusBadge } from './RunReport'
 import { TraceView } from './TraceView'
+import { isReadOnly, writeGuard } from './readOnly'
 
 type Props = { incidentId: string; runId?: string; health: Health | null; onChanged?: () => void; pollMs?: number }
 
@@ -52,6 +53,7 @@ export function InvestigationStudio({ incidentId, runId, health, onChanged, poll
     if (status && !isActive(status)) { void loadRuns(); onChanged?.() }
   }, [status]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const readOnly = isReadOnly(health)
   const hasActive = runs.some(r => isActive(r.status)) || (run ? isActive(run.status) : false)
   const available = health?.ai_investigator_available === true
   const disabledReason = !health ? 'Checking the API…' : !available ? (health.ai_investigator_reason ?? 'The AI investigator is not available.') : hasActive ? 'An investigation is already running for this incident.' : ''
@@ -75,8 +77,8 @@ export function InvestigationStudio({ incidentId, runId, health, onChanged, poll
     <div className="panel">
       <div className="panel-title"><div><h2>AI Investigation Studio</h2><small>Incident {incidentId}. Read-only tools, bounded steps, every step saved.</small></div>
         <div className="actions">
-          {run && isActive(run.status) && <button type="button" className="ghost" onClick={() => void cancel()}><Square size={14} /> Cancel</button>}
-          <button type="button" className="primary" disabled={busy || !!disabledReason} onClick={() => void start()}><Play size={14} />{busy ? 'Starting…' : 'Run investigation'}</button>
+          {run && isActive(run.status) && <button type="button" className="ghost" {...writeGuard(readOnly)} onClick={() => void cancel()}><Square size={14} /> Cancel</button>}
+          <button type="button" className="primary" {...writeGuard(readOnly, busy || !!disabledReason)} onClick={() => void start()}><Play size={14} />{busy ? 'Starting…' : 'Run investigation'}</button>
         </div></div>
       {disabledReason && <p className="hint" role="status">{disabledReason}</p>}
       {error && <div className="error" role="alert">{error}</div>}

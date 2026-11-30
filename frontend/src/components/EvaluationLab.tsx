@@ -7,10 +7,12 @@ import { api, isActive, type Evaluation, type Run } from '@/lib/api'
 import { hrefFor } from '@/lib/nav'
 import { StatusBadge } from './RunReport'
 import { ScoreCard } from './ScoreCard'
+import { useReadOnly, writeGuard } from './readOnly'
 
 type Props = { incidentId: string; runId?: string; onChanged?: () => void }
 
 export function EvaluationLab({ incidentId, runId, onChanged }: Props) {
+  const readOnly = useReadOnly()
   const [runs, setRuns] = useState<Run[]>([])
   const [loaded, setLoaded] = useState(false)
   const [history, setHistory] = useState<Evaluation[]>([])
@@ -58,7 +60,7 @@ export function EvaluationLab({ incidentId, runId, onChanged }: Props) {
   return <section className="studio">
     <div className="panel">
       <div className="panel-title"><div><h2>Evaluation Lab</h2><small>Deterministic metrics computed from the saved run. No model is called.</small></div>
-        <button type="button" className="primary" disabled={!selectedRun || active || busy} onClick={() => void evaluate()}><ClipboardCheck size={14} />{busy ? 'Evaluating…' : history.length ? 'Re-evaluate' : 'Evaluate run'}</button></div>
+        <button type="button" className="primary" {...writeGuard(readOnly, !selectedRun || active || busy)} onClick={() => void evaluate()}><ClipboardCheck size={14} />{busy ? 'Evaluating…' : history.length ? 'Re-evaluate' : 'Evaluate run'}</button></div>
       {active && <p className="hint" role="status">This run has not finished. Evaluate after it reaches a final status.</p>}
       {error && <div className="error" role="alert">{error}</div>}
       <div className="runlist">
@@ -74,7 +76,7 @@ export function EvaluationLab({ incidentId, runId, onChanged }: Props) {
       {history.length > 1 && <div className="history" aria-label="Evaluation history">{history.map((h, i) => <button type="button" key={h.id} className={'hist' + (h.id === selectedEval ? ' active' : '')} onClick={() => setSelectedEval(h.id)}>
         {i === 0 ? 'Latest' : `Earlier ${i}`} · {h.overall_score != null ? h.overall_score.toFixed(1) : 'not scored'}</button>)}</div>}
       {report && report.failures.length > 0 && <div className="flex flex-wrap items-center gap-2 px-5 pt-3 text-xs">
-        <button type="button" className="ghost" disabled={busy} onClick={() => void propose(report.id)}>Create improvement proposal</button>
+        <button type="button" className="ghost" {...writeGuard(readOnly, busy)} onClick={() => void propose(report.id)}>Create improvement proposal</button>
         {proposalId && <Link href="/improvements">Proposal {proposalId} created. Open the Improvement Loop →</Link>}</div>}
       {report ? <ScoreCard evaluation={report} /> : <p className="empty">{history.length ? 'Loading evaluation…' : 'This run has not been evaluated yet.'}</p>}
     </div>}
