@@ -719,6 +719,18 @@
         "executionId": "b6d1f370-d94e-4ff9-9811-affa56f755ec",
         "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
         "timestamp": 1796029007801
+      },
+      {
+        "executionId": "b6d1f370-d94e-4ff9-9811-affa56f755ec",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796029692747
+      }
+    ],
+    "18.3 Run one controlled smoke investigation with v3": [
+      {
+        "executionId": "b6d1f370-d94e-4ff9-9811-affa56f755ec",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796029693217
       }
     ]
   }

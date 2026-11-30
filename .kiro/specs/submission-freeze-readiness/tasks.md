@@ -540,13 +540,13 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Do not describe v3 as derived from the Stub_Derived_Proposal
     - _Requirements: 10.6, 12.5, 25.2, 25.4_
 
-  - [-] 18.2 Run the label-isolation gates on v3 before any use
+  - [x] 18.2 Run the label-isolation gates on v3 before any use
     - Run `test_agent_config_and_prompt_contain_no_labels`, the `guard-label-leak` hook (`scripts/hooks`) and `proposals.contains_label_text` on v3
     - Add a test that no phrase of 6 or more consecutive words (n-gram overlap) from any controlled or PetShop manifest `notes` or label field appears in the v3 prompt or config, and that no v3 file describes v3 as derived from a stub proposal
     - Record the results in `docs/KIRO_BUILD_LOG.md`. If any gate fails, fix the leak source, and treat any v3 result produced before the fix as invalid
     - _Requirements: 10.6, 10.23, 10.24, 10.25, 10.26, 10.27, 10.28_
 
-  - [ ] 18.3 Run one controlled smoke investigation with v3
+  - [-] 18.3 Run one controlled smoke investigation with v3
     - Real-model task. Use only `nvidia/nemotron-3.5-super-vl:free`, stay within the measured free allowance, never print, log, commit or pass the key value, label or prefix, and make no activation call. Pass `agent_version` explicitly; do not activate v3
     - Choose one controlled dev case before running and record the choice and the reason in `docs/KIRO_BUILD_LOG.md`
     - First run `.venv/bin/python -m app.model_probe --capacity-only`, keep the reserve at 10 or more, confirm the remaining allowance covers the case's v3 worst case (`max_steps`) plus the reserve, and confirm the catalog verification is fresh (run `model_policy.verify_model` again if it is not). Confirm zero cost and the served model after the run
