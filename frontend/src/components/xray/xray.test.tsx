@@ -38,6 +38,7 @@ function stubApi(items: Evidence[], opts: { total?: number; fail?: boolean } = {
       const page = items.slice(offset, offset + limit)
       return new Response(JSON.stringify({ items: page, total, limit, offset, truncated: offset + page.length < total && page.length > 0 }))
     }
+    if (u.pathname === '/api/incidents/inc1/investigations') return new Response(JSON.stringify({ items: [] }))  // the Investigation Lens: no saved runs
     if (u.pathname === '/api/incidents/inc1') return new Response(JSON.stringify({ id: 'inc1', title: 'Checkout outage' }))
     return new Response('{}', { status: 404 })
   })

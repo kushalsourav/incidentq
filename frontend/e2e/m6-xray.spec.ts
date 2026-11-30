@@ -55,3 +55,27 @@ test('an unknown ?evidence id gets a clear notice and X-Ray made no write reques
   await expect(page.getByText(/was not found in the loaded evidence/)).toBeVisible()
   expect(nonGet).toEqual([])
 })
+
+test('the Investigation and Trust lenses read a saved run: cited events are ringed and a chip selects the same event', async () => {
+  // The run is created through the protocol-stub model in the throwaway e2e database. The X-Ray page itself only reads.
+  const started = await page.request.post('/api/incidents/sample_checkout/investigations')
+  const runId = (await started.json()).id as string
+  await expect.poll(async () => (await (await page.request.get(`/api/investigations/${runId}`)).json()).status, { timeout: 20_000 }).toBe('succeeded')
+  nonGet.length = 0
+  await page.goto('/xray/sample_checkout')
+  const lens = page.getByRole('region', { name: 'Investigation Lens' })
+  await expect(lens.getByText('payment-api connection pool exhaustion')).toBeVisible()
+  await expect(lens).toContainText('Saved run, not live')
+  await expect(lens).toContainText(runId)
+  await expect(lens).toContainText('protocol-stub')
+  await expect(page.locator('[data-cited-ring="valid"]').first()).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Marker legend' })).toContainText('Cited by the saved run')
+  await lens.getByRole('button', { name: /^Select evidence ev_.* on the canvas$/ }).first().click()
+  await expect(page.getByTestId('inspector-message')).not.toBeEmpty()
+  await expect(page.locator('[data-key][aria-pressed="true"]')).toHaveCount(1)
+  const trust = page.getByRole('region', { name: 'Trust Lens' })
+  await expect(trust).toContainText('No evaluation yet')
+  await expect(trust).toContainText('self-reported by the model, not independently verified')
+  await expect(trust.getByRole('button')).toHaveCount(0)
+  expect(nonGet).toEqual([])
+})

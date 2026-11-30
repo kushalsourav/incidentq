@@ -2,10 +2,12 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { api, type Evidence, type EvidencePage, type Incident } from '@/lib/api'
+import { api, type Evidence, type EvidencePage, type Incident, type Run } from '@/lib/api'
 import { hrefFor } from '@/lib/nav'
 import { EventInspector } from './EventInspector'
 import { FilterBar } from './FilterBar'
+import { InvestigationLens } from './InvestigationLens'
+import { TrustLens } from './TrustLens'
 import { Glyph, XRayCanvas, type XRayCanvasHandle } from './XRayCanvas'
 import { SEVERITY_ORDER, buildXRayModel, filterEvents, type CitationLinks, type Severity } from './xrayModel'
 import { DEFAULT_FILTERS, SEVERITY_STYLE, formatDuration, formatUtc, resolveRange, toEventFilter, type FilterState } from './xrayView'
@@ -32,7 +34,7 @@ type Props = {
   incidentId: string
   /** From `?evidence=<id>`: selected and focused once the evidence has loaded. */
   evidenceId?: string
-  /** Saved-run citations (Investigation Lens, Task 20.6). Cited ids are ringed on the canvas and the inspector shows their validity. */
+  /** Citations that override the Investigation Lens's own (kept for tests). Cited ids are ringed on the canvas and the inspector shows their validity. */
   citations?: CitationLinks | null
   /** Extra panel under the inspector (Investigation Lens and Trust Lens). */
   sidePanel?: ReactNode
@@ -45,11 +47,15 @@ export function XRayScreen({ incidentId, evidenceId, citations, sidePanel }: Pro
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [missingId, setMissingId] = useState<string | null>(null)
+  const [lensRun, setLensRun] = useState<Run | null>(null)
+  const [lensCitations, setLensCitations] = useState<CitationLinks | null>(null)
+  const [flagged, setFlagged] = useState<ReadonlySet<string> | null>(null)
+  const [onlyCited, setOnlyCited] = useState(false)
   const canvas = useRef<XRayCanvasHandle>(null)
 
   useEffect(() => {
     const controller = new AbortController()
-    setLoad({ phase: 'loading' }); setSelectedId(null); setMissingId(null); setFilters(DEFAULT_FILTERS)
+    setLoad({ phase: 'loading' }); setSelectedId(null); setMissingId(null); setFilters(DEFAULT_FILTERS); setOnlyCited(false)
     loadEvidence(incidentId, controller.signal)
       .then(r => { if (!controller.signal.aborted) setLoad({ phase: 'ready', ...r }) })
       .catch(e => { if (!controller.signal.aborted) setLoad({ phase: 'error', message: e instanceof Error ? e.message : String(e) }) })
@@ -67,8 +73,15 @@ export function XRayScreen({ incidentId, evidenceId, citations, sidePanel }: Pro
 
   const { range, error: rangeError } = resolveRange(filters, model.domain)
   const eventFilter = toEventFilter(filters, range, model.services, presentSeverities)
-  const timed = useMemo(() => filterEvents(model.events, eventFilter), [model, filters, range?.start, range?.end]) // eslint-disable-line react-hooks/exhaustive-deps
-  const untimed = useMemo(() => filterEvents(model.untimed, eventFilter), [model, filters, range?.start, range?.end]) // eslint-disable-line react-hooks/exhaustive-deps
+  const filteredTimed = useMemo(() => filterEvents(model.events, eventFilter), [model, filters, range?.start, range?.end]) // eslint-disable-line react-hooks/exhaustive-deps
+  const filteredUntimed = useMemo(() => filterEvents(model.untimed, eventFilter), [model, filters, range?.start, range?.end]) // eslint-disable-line react-hooks/exhaustive-deps
+  const loadedIds = useMemo(() => new Set(rawById.keys()), [rawById])
+  const cit = citations ?? lensCitations
+  const citedIds = useMemo(() => (cit ? new Set(cit.links.map(l => l.id)) : undefined), [cit])
+  const invalidIds = useMemo(() => (cit ? new Set(cit.invalidIds) : undefined), [cit])
+  const onlyCitedActive = onlyCited && !!citedIds && citedIds.size > 0
+  const timed = useMemo(() => (onlyCitedActive ? filteredTimed.filter(e => citedIds?.has(e.id)) : filteredTimed), [filteredTimed, onlyCitedActive, citedIds])
+  const untimed = useMemo(() => (onlyCitedActive ? filteredUntimed.filter(e => citedIds?.has(e.id)) : filteredUntimed), [filteredUntimed, onlyCitedActive, citedIds])
   const viewDomain = range ?? model.domain
 
   // Select (and focus) the evidence named in the URL once it has loaded; say so when it is not among the loaded rows.
@@ -90,11 +103,10 @@ export function XRayScreen({ incidentId, evidenceId, citations, sidePanel }: Pro
   const capped = load.phase === 'ready' && loaded < total
   const selected = selectedId ? rawById.get(selectedId) ?? null : null
   const visibleIds = useMemo(() => new Set([...timed, ...untimed].map(e => e.id)), [timed, untimed])
-  const citedIds = useMemo(() => (citations ? new Set(citations.links.map(l => l.id)) : undefined), [citations])
-  const invalidIds = useMemo(() => (citations ? new Set(citations.invalidIds) : undefined), [citations])
+  const selectEvent = useCallback((id: string) => { setSelectedId(id); canvas.current?.focusEvent(id) }, [])
   const emptyText = model.events.length === 0
     ? `None of the ${model.total} loaded evidence rows has a usable timestamp, so there is no time axis to draw. They are listed below as untimed.`
-    : 'No timed events match the current filters.'
+    : onlyCitedActive ? 'No cited event is timed and passes the current filters. Turn off "Show only cited events" to see all events.' : 'No timed events match the current filters.'
   const span = model.domain
   const tile = 'flex flex-col gap-0.5 rounded-lg border border-[#27384b] bg-[#101a27] px-3 py-2'
 
@@ -119,12 +131,15 @@ export function XRayScreen({ incidentId, evidenceId, citations, sidePanel }: Pro
         {missingId && <p className="warn-box mx-5 mb-3" role="status">Evidence <code>{missingId}</code> was not found in the loaded evidence ({loaded} of {total} rows).{capped ? ` It may be among the ${total - loaded} rows that were not loaded.` : ' It does not belong to this incident.'}</p>}
         <FilterBar state={filters} onChange={setFilters} services={model.services} severities={presentSeverities} kinds={model.kinds} rangeError={rangeError} shown={timed.length + untimed.length} total={loaded} />
         <div className="grid gap-3 p-3 min-[900px]:grid-cols-[minmax(0,1fr)_380px]">
-          <div className="panel min-w-0">
-            <XRayCanvas ref={canvas} events={timed} lanes={model.lanes} untimed={untimed} domain={viewDomain} selectedId={selectedId} highlightIds={citedIds} invalidIds={invalidIds}
+          <div className="panel min-w-0 min-[900px]:self-start">
+            <XRayCanvas ref={canvas} events={timed} lanes={model.lanes} untimed={untimed} domain={viewDomain} selectedId={selectedId} highlightIds={citedIds} invalidIds={invalidIds} flaggedIds={flagged ?? undefined}
               emptyText={emptyText} onSelect={setSelectedId} />
             <div className="border-t border-[#27384b] px-4 py-3 text-[11px] text-[#9daebe]">
               <ul style={{ listStyle: 'none', paddingLeft: 0 }} className="m-0 flex flex-wrap gap-x-4 gap-y-1" aria-label="Marker legend">
                 {SEVERITY_ORDER.map(s => <li key={s} className="flex items-center gap-1.5"><svg width="16" height="16" viewBox="-8 -8 16 16" aria-hidden><Glyph severity={s} r={5} /></svg>{SEVERITY_STYLE[s].label}<span className="text-[#6f8296]">({SEVERITY_STYLE[s].shapeName})</span></li>)}
+                {citedIds && citedIds.size > 0 && <li className="flex items-center gap-1.5"><svg width="20" height="20" viewBox="-10 -10 20 20" aria-hidden><circle r={8} fill="none" stroke="#8fe0bb" strokeWidth={1.8} strokeDasharray="5 3" strokeLinecap="round" /></svg>Cited by the saved run<span className="text-[#6f8296]">(dashed ring)</span></li>}
+                {invalidIds && invalidIds.size > 0 && <li className="flex items-center gap-1.5"><svg width="20" height="20" viewBox="-10 -10 20 20" aria-hidden><circle r={8} fill="none" stroke="#ff8a8a" strokeWidth={1.8} strokeDasharray="0.5 3.5" strokeLinecap="round" /></svg>Cited, citation rejected<span className="text-[#6f8296]">(dotted ring)</span></li>}
+                {flagged && flagged.size > 0 && <li className="flex items-center gap-1.5"><svg width="20" height="20" viewBox="-10 -10 20 20" aria-hidden><rect x={-8} y={-8} width={16} height={16} rx={2} fill="none" stroke="#f0b45a" strokeWidth={2} /></svg>Flagged by evaluator<span className="text-[#6f8296]">(square outline)</span></li>}
                 <li className="flex items-center gap-1.5"><svg width="30" height="16" viewBox="-15 -8 30 16" aria-hidden><rect x={-13} y={-8} width={26} height={16} rx={8} fill="#162433" stroke="#9daebe" strokeWidth={1.6} /><text textAnchor="middle" y={4} fontSize="10" fontWeight="700" fill="#e8f1f8">3</text></svg>Cluster of nearby events</li>
               </ul>
               <p className="mt-2 text-[#f0d9a3]" role="note">Position shows when evidence was recorded; proximity is not causation.</p>
@@ -132,10 +147,15 @@ export function XRayScreen({ incidentId, evidenceId, citations, sidePanel }: Pro
             </div>
           </div>
           <div className="flex min-w-0 flex-col gap-3 min-[900px]:sticky min-[900px]:top-3 min-[900px]:self-start">
-            <EventInspector evidence={selected} incidentId={incidentId} citation={selectedId ? citations?.byId[selectedId] ?? null : null}
+            <EventInspector evidence={selected} incidentId={incidentId} citation={selectedId ? cit?.byId[selectedId] ?? null : null}
               hiddenByFilters={!!selected && !visibleIds.has(selected.id)} onClear={clearSelection} />
             {sidePanel}
           </div>
+        </div>
+        <div className="grid items-start gap-3 px-3 pb-3 min-[900px]:grid-cols-2">
+          <InvestigationLens incidentId={incidentId} loadedIds={loadedIds} capped={capped} selectedId={selectedId} onSelectEvent={selectEvent}
+            onRunChange={setLensRun} onCitationsChange={setLensCitations} onlyCited={onlyCited} onOnlyCitedChange={setOnlyCited} />
+          <TrustLens incidentId={incidentId} run={lensRun} loadedIds={loadedIds} capped={capped} selectedId={selectedId} onSelectEvent={selectEvent} onFlaggedChange={setFlagged} />
         </div>
       </>}
     </div>

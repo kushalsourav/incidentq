@@ -3,7 +3,7 @@
 import type { Evaluation, Metric } from '@/lib/api'
 import { ChipList } from './EvidenceChip'
 
-const METRIC_STATUS: Record<string, string> = { pass: 'Pass', fail: 'Fail', unverified: 'Unverified', not_applicable: 'Not applicable', withheld: 'Withheld' }
+export const METRIC_STATUS: Record<string, string> = { pass: 'Pass', fail: 'Fail', unverified: 'Unverified', not_applicable: 'Not applicable', withheld: 'Withheld' }
 
 function MetricRow({ m }: { m: Metric }) {
   return <details className={'metric ' + m.status}>

@@ -24,8 +24,10 @@ type Props = {
   selectedId: string | null
   /** Evidence ids to ring as cited (reserved for the Investigation Lens). */
   highlightIds?: ReadonlySet<string>
-  /** Cited ids whose citation check failed (ringed differently). */
+  /** Cited ids whose citation check failed (dotted ring instead of dashed). */
   invalidIds?: ReadonlySet<string>
+  /** Evidence ids flagged by the evaluator (square outline). */
+  flaggedIds?: ReadonlySet<string>
   /** Shown instead of the plot when there is nothing to plot. */
   emptyText?: string
   onSelect: (id: string | null) => void
@@ -49,7 +51,7 @@ export function Glyph({ severity, r = 6 }: { severity: Severity; r?: number }) {
 
 type Item = { key: string; kind: 'event' | 'cluster'; x: number; lane: number; ids: string[]; severity: Severity; event?: XEvent; cluster?: Cluster }
 
-export const XRayCanvas = forwardRef<XRayCanvasHandle, Props>(function XRayCanvas({ events, lanes, untimed, domain, selectedId, highlightIds, invalidIds, emptyText, onSelect }, ref) {
+export const XRayCanvas = forwardRef<XRayCanvasHandle, Props>(function XRayCanvas({ events, lanes, untimed, domain, selectedId, highlightIds, invalidIds, flaggedIds, emptyText, onSelect }, ref) {
   const rootRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const nodes = useRef(new Map<string, Element>())
@@ -176,9 +178,12 @@ export const XRayCanvas = forwardRef<XRayCanvasHandle, Props>(function XRayCanva
                 const exact = selectedId !== null && it.ids.includes(selectedId)
                 const cited = !!highlightIds && it.ids.some(id => highlightIds.has(id))
                 const bad = !!invalidIds && it.ids.some(id => invalidIds.has(id))
+                const flagged = !!flaggedIds && it.ids.some(id => flaggedIds.has(id))
                 const st = SEVERITY_STYLE[it.severity]
-                const label = it.kind === 'event' ? eventLabel(it.event as XEvent)
+                const base = it.kind === 'event' ? eventLabel(it.event as XEvent)
                   : `Cluster of ${it.ids.length} events in ${l.service}, ${formatClock((it.cluster as Cluster).start)} to ${formatClock((it.cluster as Cluster).end)} UTC, highest severity ${st.label}. Press Enter to list the members.`
+                const notes = [cited ? (bad ? 'cited by the saved run, citation rejected' : 'cited by the saved run') : '', flagged ? 'flagged by the evaluator' : ''].filter(Boolean).join('; ')
+                const label = notes ? `${base} (${notes})` : base
                 return <g key={it.key} ref={ref$(it.key)} data-key={it.key} data-kind={it.kind} data-severity={it.severity} data-shape={st.shape} data-event-id={it.kind === 'event' ? it.ids[0] : undefined}
                   transform={`translate(${it.x},${cy})`} role="button" tabIndex={it.key === currentKey ? 0 : -1} aria-label={label}
                   aria-pressed={it.kind === 'event' ? exact : undefined} aria-expanded={it.kind === 'cluster' ? openCluster === it.key : undefined}
@@ -189,7 +194,8 @@ export const XRayCanvas = forwardRef<XRayCanvasHandle, Props>(function XRayCanva
                   <circle r={14} fill="transparent" />
                   <circle r={it.kind === 'cluster' ? 15 : 12} fill="none" stroke="#9fe3ff" strokeWidth={2.5} className="opacity-0 group-focus-visible:opacity-100" />
                   {selected && <circle r={it.kind === 'cluster' ? 14 : 11} fill="none" stroke="#ffffff" strokeWidth={2} data-selected-ring />}
-                  {cited && <circle r={16} fill="none" stroke={bad ? '#ff8a8a' : '#8fe0bb'} strokeWidth={1.5} strokeDasharray="3 3" data-cited-ring={bad ? 'invalid' : 'valid'} />}
+                  {cited && <circle r={16} fill="none" stroke={bad ? '#ff8a8a' : '#8fe0bb'} strokeWidth={1.8} strokeDasharray={bad ? '0.5 3.5' : '5 3'} strokeLinecap="round" data-cited-ring={bad ? 'invalid' : 'valid'} />}
+                  {flagged && <rect x={-19} y={-19} width={38} height={38} rx={3} fill="none" stroke="#f0b45a" strokeWidth={2} data-flagged-ring />}
                   {it.kind === 'event' ? <Glyph severity={it.severity} /> : <>
                     <rect x={-13} y={-9} width={26} height={18} rx={9} fill="#162433" stroke={st.color} strokeWidth={1.8} />
                     <text textAnchor="middle" y={4} fontSize="10.5" fontWeight="700" fill="#e8f1f8">{it.ids.length > 99 ? '99+' : it.ids.length}</text></>}
