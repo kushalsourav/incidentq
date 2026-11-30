@@ -65,7 +65,18 @@ type Props = {
   onFlaggedChange: (ids: ReadonlySet<string> | null) => void
 }
 
-const TONE = { ok: 'border-[#2f7a5a] bg-[#1f4235] text-[#8fe0bb]', neutral: 'border-[#5b5580] bg-[#2d2a3a] text-[#c5bff0]', bad: 'border-[#874e54] bg-[#38252b] text-[#f4b6b7]' }
+const TONE = { ok: 'border-[#2f7a5a] bg-[#1f4235] text-[#8fe0bb]', neutral: 'border-[#5b5580] bg-[#2d2a3a] text-[#c5bff0]', bad: 'border-[#874e54] bg-[#38252b] text-[#f4b6b7]', warn: 'border-[#6b5a33] bg-[#332d1e] text-[#f0d9a3]' }
+
+/**
+ * Colour of the verification pill. Success green is only for a verified evaluation that has a score and was not capped: "Verified" beside "Not scored"
+ * or beside a capped score reads as success when it is not, so those cases get the neutral or warning tone. The wording is not changed.
+ */
+export function pillTone(view: VerificationView, overallScore: number | null, capApplied: boolean): 'ok' | 'neutral' | 'bad' | 'warn' {
+  if (view.tone === 'bad') return 'bad'
+  if (capApplied) return 'warn'
+  if (view.tone === 'ok' && overallScore === null) return 'neutral'
+  return view.tone
+}
 
 export function TrustLens({ incidentId, run, loadedIds, capped, selectedId, onSelectEvent, onFlaggedChange }: Props) {
   const [state, setState] = useState<State>({ phase: 'idle' })
@@ -96,6 +107,8 @@ export function TrustLens({ incidentId, run, loadedIds, capped, selectedId, onSe
   const chips = (ids: readonly string[]) => <EventChips ids={ids} loadedIds={loadedIds} selectedId={selectedId} capped={capped} onSelect={onSelectEvent} />
   const confidence = run?.answer && typeof run.answer.confidence === 'number' && Number.isFinite(run.answer.confidence) ? `${Math.round(run.answer.confidence * 100)}%` : null
   const view = latest ? verificationView(latest.verificationStatus) : null
+  const tone = latest && view ? pillTone(view, latest.overallScore, latest.capApplied) : 'neutral'
+  const noDiagnosis = !run?.answer || run.answer.status !== 'diagnosed'
   const withheld = latest?.metrics.filter(m => m.status === 'withheld').length ?? 0
   const placeholders = latest?.metrics.filter(m => (m.id === 'investigation_coverage' || m.id === 'hypothesis_quality') && m.status === 'not_applicable').map(m => m.id.replace(/_/g, ' ')) ?? []
 
@@ -115,12 +128,14 @@ export function TrustLens({ incidentId, run, loadedIds, capped, selectedId, onSe
 
     {latest && view && <>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-        <span className={'rounded-full border px-3 py-1 text-[11.5px] ' + TONE[view.tone]} data-testid="trust-status" data-status={latest.verificationStatus}>{view.label}</span>
-        <div data-testid="trust-score">{latest.overallScore !== null ? <><strong className="font-display text-2xl">{latest.overallScore.toFixed(1)}</strong>{' '}<span className="text-[#8ea5b8]">/ 100</span></> : <strong className="font-display text-base text-[#9daebe]">Not scored</strong>}</div>
+        <span className={'rounded-full border px-3 py-1 text-[11.5px] ' + TONE[tone]} data-testid="trust-status" data-status={latest.verificationStatus} data-tone={tone}>Verification: {view.label}</span>
+        <div data-testid="trust-score">{latest.overallScore !== null
+          ? <><strong className="font-display text-2xl">{latest.overallScore.toFixed(1)}</strong>{' '}<span className="text-[#8ea5b8]">/ 100</span>{latest.capApplied && <span className="ml-1.5 text-[11.5px] text-[#f0d9a3]">(capped)</span>}</>
+          : <><strong className="font-display text-base text-[#9daebe]">Not scored</strong><span className="text-[11.5px] text-[#9daebe]"> — {noDiagnosis ? 'no answer to score' : 'no overall score was stored'}</span></>}</div>
       </div>
       <p className="mt-2 text-[11.5px] text-[#c9d6e4]">{view.detail}</p>
       {!view.known && <p className="warn-box mt-2" role="note">Unknown status “{latest.verificationStatus}”. Shown as served; it is not treated as verified.</p>}
-      {latest.capApplied && <p className="warn-box mt-2" role="note">Score cap applied: a critical failure limited this score.</p>}
+      {latest.capApplied && <p className="mt-2 rounded-lg border-2 border-[#d4a05c] bg-[#332d1e] px-3 py-2 text-[12px] font-semibold text-[#f6dfaa]" role="note" data-testid="trust-cap">Score cap applied: a critical failure limited this score.</p>}
       {latest.scoreNote && <p className="mt-2 text-[11.5px] text-[#9daebe]" data-testid="trust-score-note">{latest.scoreNote}</p>}
       {state.phase === 'ready' && state.items.length > 1 && <p className="mt-1 text-[11px] text-[#7d92a6]">{state.items.length} evaluations are saved for this run; the latest is shown.</p>}
       {withheld > 0 && <p className="warn-box mt-2" role="note">{withheld} metric{withheld === 1 ? ' is' : 's are'} withheld for this case. No value is available for {withheld === 1 ? 'it' : 'them'}, and nothing is inferred about {withheld === 1 ? 'it' : 'them'}.</p>}

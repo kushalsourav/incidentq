@@ -62,7 +62,8 @@ describe('XRayScreen rendering', () => {
     expect(marker(/^Fatal event, db/)).toHaveAttribute('data-shape', 'diamond')
     expect(marker(/^Info event, api/)).toHaveAttribute('data-shape', 'ring')
     expect(screen.getByText('TIME (UTC) →')).toBeInTheDocument()
-    expect(document.querySelectorAll('svg text').length).toBeGreaterThan(8)
+    // Lane names now sit in a label column beside the plot (Task 21.2), so count the plot's own text (axis) together with the label column.
+    expect(document.querySelectorAll('svg text, [data-testid="xray-lane-labels"] div').length).toBeGreaterThan(8)
     expect(screen.getByText(/proximity is not causation/)).toBeInTheDocument()
     expect(screen.getByRole('list', { name: 'Marker legend' })).toHaveTextContent('filled diamond')
     expect(screen.getByLabelText('Summary')).toHaveTextContent('8 of 8')

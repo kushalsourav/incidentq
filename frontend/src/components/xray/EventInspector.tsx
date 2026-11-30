@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, Copy, Network, X } from 'lucide-react'
 import type { Evidence } from '@/lib/api'
 import { hrefFor } from '@/lib/nav'
@@ -28,7 +28,10 @@ type Props = { evidence: Evidence | null; incidentId: string; citation?: Citatio
 export function EventInspector({ evidence, incidentId, citation, hiddenByFilters, onClear }: Props) {
   const [copied, setCopied] = useState<'idle' | 'ok' | 'failed'>('idle')
   const id = evidence?.id
+  const messageRef = useRef<HTMLPreElement>(null)
+  const [cut, setCut] = useState(false)
   useEffect(() => { setCopied('idle') }, [id])
+  useEffect(() => { const el = messageRef.current; setCut(!!el && el.scrollHeight > el.clientHeight + 1) }, [id, evidence?.message])
   if (!evidence) return <aside className="panel p-4 text-xs text-[#8399ad]" aria-label="Event inspector">
     <h3 className="font-display text-sm text-[#d3e1ec]">Event inspector</h3>
     <p className="mt-2 leading-relaxed">Select an event on the canvas to see the original stored evidence row. Everything shown here is read from the saved record; nothing is generated.</p>
@@ -48,7 +51,8 @@ export function EventInspector({ evidence, incidentId, citation, hiddenByFilters
       {CITATION_TEXT[citation.status]}{citation.invalidReasons.length > 0 && ` Reason: ${citation.invalidReasons.join(', ').replace(/_/g, ' ')}.`}</p>}
     <section aria-label="Stored message">
       <h4 className="mb-1 text-[10px] uppercase tracking-[.12em] text-[#7d92a6]">Message as stored</h4>
-      <pre data-testid="inspector-message" className="m-0 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[#0f1824] p-2.5 font-mono text-[12px] leading-relaxed text-[#e3edf5]">{evidence.message}</pre>
+      <pre ref={messageRef} tabIndex={0} role="group" aria-label="Message text, scrollable" data-testid="inspector-message" className="m-0 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[#0f1824] p-2.5 font-mono text-[12px] leading-relaxed text-[#e3edf5]">{evidence.message}</pre>
+      {cut && <p className="mt-1 text-[11px] text-[#f0d9a3]" data-testid="inspector-message-cue">The message continues below. Scroll inside the box to read all of it.</p>}
     </section>
     <dl className="m-0">
       <Field label="Timestamp (raw)">{evidence.timestamp ?? <em className="text-[#7d92a6]">none stored</em>}</Field>

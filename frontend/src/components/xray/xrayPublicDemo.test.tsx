@@ -69,15 +69,20 @@ describe('X-Ray in public-demo mode with no model variables', () => {
     render(<AppProvider><AppShell><XRayScreen incidentId="ctrl_demo" /></AppShell></AppProvider>)
     expect(await screen.findByText(/Read-only demo: you can browse saved incidents/)).toBeInTheDocument()
     await screen.findByRole('region', { name: 'Incident evidence timeline' })
+    await userEvent.click(await screen.findByRole('tab', { name: /^Investigation/ }))  // Task 21.2: the lenses are tabs
     const lens = await screen.findByRole('region', { name: 'Investigation Lens' })
     expect(await within(lens).findByText('payment-api connection pool exhaustion')).toBeInTheDocument()
     expect(lens).toHaveTextContent(/saved run, not live/i)
     expect(lens).toHaveTextContent(MODEL)
+    await userEvent.click(screen.getByRole('tab', { name: /^Trust/ }))
     const trust = screen.getByRole('region', { name: 'Trust Lens' })
     await waitFor(() => expect(trust).toHaveTextContent(/accuracy unverified|unverified/i))
     expect(trust).toHaveTextContent(/self-reported by the model, not independently verified/)
 
+    await userEvent.click(screen.getByRole('tab', { name: /^Investigation/ }))
     await userEvent.click(within(lens).getAllByRole('button', { name: 'Select evidence ev_b on the canvas' })[0])
+    // A cited id keeps the user in the Investigation tab and shows a one-line summary; the full inspector is one click away.
+    await userEvent.click(within(screen.getByRole('group', { name: 'Selected event' })).getByRole('button', { name: 'Open full inspector' }))
     const inspector = screen.getByRole('complementary', { name: 'Event inspector' })
     expect(within(inspector).getByTestId('inspector-message')).toHaveTextContent('Connection pool wait timeout: all 20 connections occupied')
     await userEvent.keyboard('{Escape}')

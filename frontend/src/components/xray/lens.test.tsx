@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Evidence } from '@/lib/api'
@@ -57,8 +57,9 @@ function stub(f: Fixture) {
   }))
   return calls
 }
-const inv = () => screen.getByRole('region', { name: 'Investigation Lens' })
-const trust = () => screen.getByRole('region', { name: 'Trust Lens' })
+// Task 21.2: the lenses sit in tabs, and only the open tab is available to role queries. These helpers open the tab first, so each test keeps asserting on the lens itself.
+const inv = () => { fireEvent.click(screen.getByRole('tab', { name: /^Investigation/ })); return screen.getByRole('region', { name: 'Investigation Lens' }) }
+const trust = () => { fireEvent.click(screen.getByRole('tab', { name: /^Trust/ })); return screen.getByRole('region', { name: 'Trust Lens' }) }
 const markers = () => [...document.querySelectorAll('[data-key]')]
 async function open(f: Fixture, wait: string | RegExp = 'Investigation Lens') {
   const calls = stub(f)

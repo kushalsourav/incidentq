@@ -63,6 +63,7 @@ test('the Investigation and Trust lenses read a saved run: cited events are ring
   await expect.poll(async () => (await (await page.request.get(`/api/investigations/${runId}`)).json()).status, { timeout: 20_000 }).toBe('succeeded')
   nonGet.length = 0
   await page.goto('/xray/sample_checkout')
+  await page.getByRole('tab', { name: /^Investigation/ }).click()  // Task 21.2: the lenses are tabs of one side panel
   const lens = page.getByRole('region', { name: 'Investigation Lens' })
   await expect(lens.getByText('payment-api connection pool exhaustion')).toBeVisible()
   await expect(lens).toContainText('Saved run, not live')
@@ -71,8 +72,12 @@ test('the Investigation and Trust lenses read a saved run: cited events are ring
   await expect(page.locator('[data-cited-ring="valid"]').first()).toBeVisible()
   await expect(page.getByRole('list', { name: 'Marker legend' })).toContainText('Cited by the saved run')
   await lens.getByRole('button', { name: /^Select evidence ev_.* on the canvas$/ }).first().click()
+  await expect(page.getByRole('tab', { name: /^Investigation/ })).toHaveAttribute('aria-selected', 'true')  // the user keeps their place
+  await expect(page.getByRole('group', { name: 'Selected event' })).toBeVisible()
+  await page.getByRole('button', { name: 'Open full inspector' }).click()
   await expect(page.getByTestId('inspector-message')).not.toBeEmpty()
   await expect(page.locator('[data-key][aria-pressed="true"]')).toHaveCount(1)
+  await page.getByRole('tab', { name: /^Trust/ }).click()
   const trust = page.getByRole('region', { name: 'Trust Lens' })
   await expect(trust).toContainText('No evaluation yet')
   await expect(trust).toContainText('self-reported by the model, not independently verified')
@@ -122,6 +127,7 @@ test('complete path: explorer, incident, X-Ray, mouse selection shows the stored
   if (row.ts_utc) await expect(inspector).toContainText(row.ts_utc.replace('+00:00', 'Z'))
 
   // The cited events of the saved run are ringed and named in the legend and in the markers' accessible names.
+  await page.getByRole('tab', { name: /^Investigation/ }).click()
   const lens = page.getByRole('region', { name: 'Investigation Lens' })
   await expect(lens).toContainText(runId)
   await expect(lens).toContainText('Saved run, not live')
@@ -132,6 +138,9 @@ test('complete path: explorer, incident, X-Ray, mouse selection shows the stored
   const chipId = cited[0]
   await lens.getByRole('button', { name: `Select evidence ${chipId} on the canvas` }).first().click()
   const chipRow = stored.find(r => r.id === chipId) as Row
+  const summary = page.getByRole('group', { name: 'Selected event' })  // the chip keeps the Investigation tab open and summarises the event
+  await expect(summary).toContainText(chipId)
+  await summary.getByRole('button', { name: 'Open full inspector' }).click()
   await expect(inspector.getByText(chipId, { exact: true })).toBeVisible()
   await expect(inspector.getByTestId('inspector-message')).toHaveText(chipRow.message)
   await expect(page.locator(`[data-event-id="${chipId}"]`)).toHaveAttribute('aria-pressed', 'true')

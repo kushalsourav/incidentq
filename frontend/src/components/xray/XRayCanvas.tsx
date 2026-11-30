@@ -35,7 +35,9 @@ type Props = {
 
 /** The global stylesheet sets `ul { list-style: disc; padding-left: 1.2rem }` outside any layer, which beats Tailwind utilities. */
 const PLAIN_LIST = { listStyle: 'none', paddingLeft: 0 } as const
-const LABEL_W = 170, PAD_R = 28, AXIS_H = 46, LANE_H = 46, MIN_W = 560, CLUSTER_PX = 30, BG = '#0f1824'
+/** Lane labels live in a column outside the scrolling plot. Below NARROW_PX the column and the minimum plot width shrink so a phone still shows a usable plot. */
+const NARROW_PX = 640, LABEL_W = 170, LABEL_W_NARROW = 96, MIN_PLOT = 390, MIN_PLOT_NARROW = 320
+const PAD_L = 36, PAD_R = 28, AXIS_H = 46, LANE_H = 46, CLUSTER_PX = 30, BG = '#0f1824'
 
 /** One severity marker glyph centred on (0,0). Colour and shape both encode the severity. */
 export function Glyph({ severity, r = 6 }: { severity: Severity; r?: number }) {
@@ -53,28 +55,39 @@ type Item = { key: string; kind: 'event' | 'cluster'; x: number; lane: number; i
 
 export const XRayCanvas = forwardRef<XRayCanvasHandle, Props>(function XRayCanvas({ events, lanes, untimed, domain, selectedId, highlightIds, invalidIds, flaggedIds, emptyText, onSelect }, ref) {
   const rootRef = useRef<HTMLDivElement>(null)
+  const wrapRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const nodes = useRef(new Map<string, Element>())
   const pending = useRef<string | null>(null)
   const [, force] = useState(0)
   const [measured, setMeasured] = useState(0)
+  const [scrollInfo, setScrollInfo] = useState({ can: false, atStart: true, atEnd: true })
   const [activeKey, setActiveKey] = useState<string | null>(null)
   const [openCluster, setOpenCluster] = useState<string | null>(null)
   const [untimedOpen, setUntimedOpen] = useState(false)
 
-  useEffect(() => {
+  const readScroll = () => {
     const el = scrollRef.current
     if (!el) return
-    const read = () => setMeasured(el.clientWidth)
+    const next = { can: el.scrollWidth > el.clientWidth + 1, atStart: el.scrollLeft <= 1, atEnd: el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 }
+    setScrollInfo(o => (o.can === next.can && o.atStart === next.atStart && o.atEnd === next.atEnd ? o : next))
+  }
+  useEffect(() => {
+    const el = wrapRef.current
+    if (!el) return
+    const read = () => { setMeasured(el.clientWidth); readScroll() }
     read()
     if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(read)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [events.length > 0])
+  }, [events.length > 0]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const width = Math.max(MIN_W, measured)
-  const scale = useMemo(() => createTimeScale(domain, LABEL_W + 22, width - PAD_R), [domain, width])
+  const narrow = measured > 0 && measured < NARROW_PX
+  const labelW = narrow ? LABEL_W_NARROW : LABEL_W
+  const width = Math.max(narrow ? MIN_PLOT_NARROW : MIN_PLOT, measured - labelW)
+  useEffect(() => { readScroll() }, [width, events]) // eslint-disable-line react-hooks/exhaustive-deps
+  const scale = useMemo(() => createTimeScale(domain, PAD_L, width - PAD_R), [domain, width])
   const byId = useMemo(() => new Map([...events, ...untimed].map(e => [e.id, e])), [events, untimed])
   const laneItems = useMemo<{ service: string; items: Item[] }[]>(() => clusterLanes(events, lanes, scale.toX, CLUSTER_PX).map((l, lane) => ({
     service: l.service,
@@ -142,10 +155,10 @@ export const XRayCanvas = forwardRef<XRayCanvasHandle, Props>(function XRayCanva
   const open = all.find(i => i.key === openCluster && i.kind === 'cluster')
   const showBottomAxis = laneItems.length > 6
   const height = AXIS_H + laneItems.length * LANE_H + (showBottomAxis ? AXIS_H - 10 : 10)
-  const axis = niceTicks(domain, Math.max(2, Math.floor((width - LABEL_W - PAD_R) / 96)))
+  const axis = niceTicks(domain, Math.max(2, Math.floor((width - PAD_L - PAD_R) / 96)))
   const plotTop = AXIS_H, plotBottom = AXIS_H + laneItems.length * LANE_H
   const axisAt = (y: number) => <g aria-hidden>
-    <line x1={LABEL_W} x2={width - PAD_R / 2} y1={y} y2={y} stroke="#3a4d61" />
+    <line x1={0} x2={width - PAD_R / 2} y1={y} y2={y} stroke="#3a4d61" />
     {axis.ticks.map(t => <g key={t.ms} transform={`translate(${scale.toX(t.ms)},${y})`}>
       <line y1={y === plotTop ? -5 : 0} y2={y === plotTop ? 0 : 5} stroke="#5b738a" />
       <text y={y === plotTop ? -17 : 18} textAnchor="middle" fontSize="10.5" fill="#b4c4d2">{t.label}</text>
@@ -157,22 +170,32 @@ export const XRayCanvas = forwardRef<XRayCanvasHandle, Props>(function XRayCanva
     onKeyDown={e => { if (e.key === 'Escape') setOpenCluster(null) }}>
     {events.length === 0
       ? <p className="empty" role="status">{emptyText ?? 'No timed events to plot.'}</p>
-      : <div ref={scrollRef} className="overflow-x-auto rounded-t-xl bg-[#0f1824]" data-testid="xray-scroll">
+      : <><div ref={wrapRef} className="flex rounded-t-xl bg-[#0f1824]">
+        <div data-testid="xray-lane-labels" aria-hidden className="relative shrink-0 border-r border-[#27384b]" style={{ width: labelW, height }}>
+          <span className="absolute text-[10.5px] text-[#7d92a6]" style={{ left: narrow ? 8 : 14, top: plotTop - 24 }}>TIME (UTC) →</span>
+          {laneItems.map((l, i) => {
+            const total = l.items.reduce((n, it) => n + it.ids.length, 0)
+            return <div key={l.service} className="absolute inset-x-0 flex flex-col justify-center" title={l.service === 'unknown' ? 'unknown: the source row had no service name' : l.service}
+              style={{ top: plotTop + i * LANE_H, height: LANE_H, paddingLeft: narrow ? 8 : 14, paddingRight: 6, background: i % 2 ? '#111b28' : '#0f1824' }}>
+              <div className="truncate text-xs font-semibold leading-tight text-[#dce9f2]">{l.service}</div>
+              <div className="text-[10px] leading-tight text-[#7d92a6]">{total} event{total === 1 ? '' : 's'}</div>
+            </div>
+          })}
+        </div>
+        <div className="relative min-w-0 flex-1">
+          <div ref={scrollRef} data-testid="xray-scroll" tabIndex={0} role="group" aria-label="Timeline plot, scrolls horizontally" onScroll={readScroll}
+            className="overflow-x-auto outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#9fe3ff]">
         <svg width={width} height={height} role="group" aria-label={`Evidence lanes by service on a UTC time axis, ${laneItems.length} lane${laneItems.length === 1 ? '' : 's'}`} className="block select-none" onKeyDown={onSvgKey}>
-          <text x={14} y={plotTop - 14} fontSize="10.5" fill="#7d92a6" aria-hidden>TIME (UTC) →</text>
           {laneItems.map((l, i) => <g key={l.service} aria-hidden>
             <rect x={0} y={plotTop + i * LANE_H} width={width} height={LANE_H} fill={i % 2 ? '#111b28' : '#0f1824'} />
-            <line x1={LABEL_W} x2={width - PAD_R / 2} y1={plotTop + i * LANE_H + LANE_H / 2} y2={plotTop + i * LANE_H + LANE_H / 2} stroke="#1f2e3f" />
+            <line x1={0} x2={width - PAD_R / 2} y1={plotTop + i * LANE_H + LANE_H / 2} y2={plotTop + i * LANE_H + LANE_H / 2} stroke="#1f2e3f" />
           </g>)}
           {axis.ticks.map(t => <line key={t.ms} aria-hidden x1={scale.toX(t.ms)} x2={scale.toX(t.ms)} y1={plotTop} y2={plotBottom} stroke="#1c2a3a" />)}
-          <line x1={LABEL_W} x2={LABEL_W} y1={plotTop} y2={plotBottom} stroke="#27384b" aria-hidden />
           {axisAt(plotTop)}{showBottomAxis && axisAt(plotBottom)}
           {laneItems.map((l, i) => {
             const cy = plotTop + i * LANE_H + LANE_H / 2
             const total = l.items.reduce((n, it) => n + it.ids.length, 0)
             return <g key={l.service} role="group" aria-label={`Lane ${l.service}, ${total} event${total === 1 ? '' : 's'}`}>
-              <text x={14} y={cy - 2} fontSize="12" fontWeight="600" fill="#dce9f2" aria-hidden>{l.service.length > 21 ? l.service.slice(0, 20) + '…' : l.service}<title>{l.service}</title></text>
-              <text x={14} y={cy + 12} fontSize="10" fill="#7d92a6" aria-hidden>{total} event{total === 1 ? '' : 's'}</text>
               {l.items.map(it => {
                 const selected = selectedItem?.key === it.key
                 const exact = selectedId !== null && it.ids.includes(selectedId)
@@ -204,7 +227,12 @@ export const XRayCanvas = forwardRef<XRayCanvasHandle, Props>(function XRayCanva
             </g>
           })}
         </svg>
-      </div>}
+          </div>
+          {scrollInfo.can && !scrollInfo.atStart && <div aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-[#0f1824] to-transparent" data-testid="xray-fade-left" />}
+          {scrollInfo.can && !scrollInfo.atEnd && <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-[#0f1824] to-transparent" data-testid="xray-fade-right" />}
+        </div>
+      </div>
+      {scrollInfo.can && <p className="border-t border-[#1f2d3d] bg-[#0f1824] px-3 py-1 text-[11px] text-[#9daebe]">Scroll to see more of the timeline</p>}</>}
     {open?.cluster && <section role="region" aria-label="Cluster members" className="border-t border-[#27384b] bg-[#101a27] px-4 py-3 text-xs">
       <div className="flex items-start justify-between gap-2">
         <p className="text-[#c9d6e4]"><b>{open.ids.length} events</b> in <b>{open.cluster.service}</b>, {formatUtc(open.cluster.start)} to {formatUtc(open.cluster.end)} UTC. They are close together on the time axis, so they are grouped. Every member is listed and selectable.</p>
@@ -212,12 +240,12 @@ export const XRayCanvas = forwardRef<XRayCanvasHandle, Props>(function XRayCanva
       </div>
       <ul role="list" style={PLAIN_LIST} className="m-0 mt-2 max-h-60 overflow-y-auto">{open.ids.map(id => {
         const e = byId.get(id) as XEvent
-        return <li key={id}><button type="button" className={'flex w-full items-start gap-2 border-b border-[#1f2d3d] px-2 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#9fe3ff] ' + (selectedId === id ? 'bg-[#223548]' : 'hover:bg-[#162433]')}
+        return <li key={id}><button type="button" className={'flex w-full flex-wrap items-start gap-x-2 gap-y-0.5 border-b border-[#1f2d3d] px-2 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#9fe3ff] sm:flex-nowrap ' + (selectedId === id ? 'bg-[#223548]' : 'hover:bg-[#162433]')}
           aria-pressed={selectedId === id} onClick={() => onSelect(id)}>
           <svg width="16" height="16" viewBox="-8 -8 16 16" aria-hidden className="mt-0.5 shrink-0"><Glyph severity={e.severity} r={5} /></svg>
-          <span className="w-24 shrink-0 text-[#8ea2b4]">{SEVERITY_STYLE[e.severity].label}</span>
-          <span className="w-24 shrink-0 font-mono text-[11px] text-[#9bb0c0]">{e.timeMs === null ? '' : formatClock(e.timeMs)}</span>
-          <span className="min-w-0 flex-1 break-words text-[#dce9f2]">{e.message.length > 140 ? e.message.slice(0, 139) + '…' : e.message}</span></button></li>
+          <span className="shrink-0 text-[#8ea2b4] sm:w-24">{SEVERITY_STYLE[e.severity].label}</span>
+          <span className="shrink-0 font-mono text-[11px] text-[#9bb0c0] sm:w-24">{e.timeMs === null ? '' : formatClock(e.timeMs)}</span>
+          <span className="min-w-0 basis-full break-words text-[#dce9f2] sm:basis-0 sm:flex-1">{e.message.length > 140 ? e.message.slice(0, 139) + '…' : e.message}</span></button></li>
       })}</ul>
     </section>}
     {untimed.length > 0 && <section aria-label="Untimed evidence" className="border-t border-[#27384b] px-4 py-3 text-xs">
@@ -227,11 +255,11 @@ export const XRayCanvas = forwardRef<XRayCanvasHandle, Props>(function XRayCanva
         <b>Untimed evidence ({untimed.length})</b><span className="text-[#8ea2b4]">: no usable timestamp, so not placed on the time axis</span></button>
       {(untimedOpen || events.length === 0) && <ul role="list" style={PLAIN_LIST} className="m-0 mt-2 max-h-60 overflow-y-auto">{untimed.map(e => <li key={e.id}>
         <button type="button" ref={ref$(`un:${e.id}`)} aria-label={eventLabel(e)} aria-pressed={selectedId === e.id} onClick={() => onSelect(e.id)}
-          className={'flex w-full items-start gap-2 border-b border-[#1f2d3d] px-2 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#9fe3ff] ' + (selectedId === e.id ? 'bg-[#223548]' : 'hover:bg-[#162433]')}>
+          className={'flex w-full flex-wrap items-start gap-x-2 gap-y-0.5 border-b border-[#1f2d3d] px-2 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#9fe3ff] sm:flex-nowrap ' + (selectedId === e.id ? 'bg-[#223548]' : 'hover:bg-[#162433]')}>
           <svg width="16" height="16" viewBox="-8 -8 16 16" aria-hidden className="mt-0.5 shrink-0"><Glyph severity={e.severity} r={5} /></svg>
-          <span className="w-24 shrink-0 text-[#8ea2b4]">{SEVERITY_STYLE[e.severity].label}</span>
-          <span className="w-28 shrink-0 text-[#9bb0c0]">{e.service}</span>
-          <span className="min-w-0 flex-1 break-words text-[#dce9f2]">{e.message.length > 140 ? e.message.slice(0, 139) + '…' : e.message}</span></button></li>)}</ul>}
+          <span className="shrink-0 text-[#8ea2b4] sm:w-24">{SEVERITY_STYLE[e.severity].label}</span>
+          <span className="min-w-0 shrink-0 break-words text-[#9bb0c0] sm:w-28">{e.service}</span>
+          <span className="min-w-0 basis-full break-words text-[#dce9f2] sm:basis-0 sm:flex-1">{e.message.length > 140 ? e.message.slice(0, 139) + '…' : e.message}</span></button></li>)}</ul>}
     </section>}
   </div>
 })

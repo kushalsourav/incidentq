@@ -76,17 +76,21 @@ export function InvestigationLens({ incidentId, loadedIds, capped, selectedId, o
   const invalid = links?.links.filter(l => l.invalid) ?? []
   const missing = links?.links.filter(l => l.missing && !l.invalid) ?? []
   const confidence = a ? pct(a.confidence) : null
+  const shownDiagnosed = runs.find(r => r.id === activeId)?.answer?.status === 'diagnosed'
+  const otherDiagnosed = runs.filter(r => r.id !== activeId && r.answer?.status === 'diagnosed').length
 
   return <section className="panel flex min-w-0 flex-col p-4 text-xs" aria-label="Investigation Lens">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div><h3 className="font-display text-sm text-[#d3e1ec]">Investigation Lens</h3>
         <p className="mt-1 text-[11px] text-[#8399ad]">What a saved investigation run claimed, linked to the stored evidence.</p></div>
-      {runs.length > 1 && <label className="flex flex-col gap-1 text-[11px] text-[#9daebe]">Saved run
-        <select className="rounded-md border border-[#304357] bg-[#0f1824] px-2 py-1 text-[11px] text-[#dce9f2]" aria-label="Saved run" value={activeId ?? ''} onChange={e => setChosen(e.target.value)}>
+      {runs.length > 1 && <label className="flex min-w-0 max-w-full flex-col gap-1 text-[11px] text-[#9daebe]">Saved run
+        <select className="w-full min-w-0 max-w-[22rem] overflow-hidden text-ellipsis whitespace-nowrap rounded-md border border-[#304357] bg-[#0f1824] px-2 py-1 text-[11px] text-[#dce9f2]" aria-label="Saved run" value={activeId ?? ''} onChange={e => setChosen(e.target.value)}>
           {runs.map((r, i) => <option key={r.id} value={r.id}>{i === 0 ? 'Latest: ' : ''}{when(r.created_at)} · {r.status.replace(/_/g, ' ')} · {r.model_id}</option>)}
         </select></label>}
     </div>
 
+    {!shownDiagnosed && otherDiagnosed > 0 && <p className="mt-2 rounded-md border border-[#3d6f86] bg-[#16293a] px-3 py-1.5 text-[11.5px] text-[#c9ecff]" role="note" data-testid="lens-other-runs">
+      {otherDiagnosed} other saved run{otherDiagnosed === 1 ? ' has' : 's have'} a diagnosis — choose in the run selector.</p>}
     {list.phase === 'loading' && <p className="empty motion-safe:animate-pulse" role="status">Loading saved runs…</p>}
     {list.phase === 'error' && <div className="mt-3"><div className="error" role="alert">Could not load saved runs: {list.message}</div><button type="button" className="ghost" onClick={retry}>Try again</button></div>}
     {list.phase === 'ready' && runs.length === 0 && <p className="empty" role="status">No saved investigation run exists for this incident. X-Ray never starts one.{' '}

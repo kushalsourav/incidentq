@@ -22,6 +22,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     { screen: 'improvements', label: 'Improvement Loop', icon: <GitCompareArrows size={17} />, href: '/improvements' },
     { screen: 'sources', label: 'Data Sources', icon: <Database size={17} />, href: '/sources' },
   ]
+  const compact = route.screen === 'xray'
   const stat = 'flex flex-col gap-1 rounded-xl border border-[#27384b] bg-[#141d2a] px-5 py-4'
 
   return <div className="flex min-h-screen max-[680px]:block">
@@ -41,7 +42,22 @@ export function AppShell({ children }: { children: ReactNode }) {
         {health && <small className="mt-1 block text-[#75889a]">Evaluator {health.evaluator_version}</small>}
       </div>
     </aside>
-    <main className="min-w-0 max-w-[1600px] flex-1 px-12 py-10 max-[1020px]:px-6 max-[680px]:px-3.5 max-[680px]:py-6">
+    <main className={'min-w-0 max-w-[1600px] flex-1 ' + (compact ? 'px-6 py-3 max-[680px]:px-3.5 max-[680px]:py-3' : 'px-12 py-10 max-[1020px]:px-6 max-[680px]:px-3.5 max-[680px]:py-6')}>
+      {compact ? <>
+        <header className="mb-2 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="font-display text-base font-semibold leading-tight tracking-tight">Observe the evidence. <span className="text-mint">Test the diagnosis.</span></h1>
+            {!health?.read_only && <p className="mt-0.5 text-[11px] text-[#8399ad]">Local development only; the API is unauthenticated.</p>}
+          </div>
+          <div className="flex shrink-0 gap-2">
+            <Link href="/notifications" className="ghost no-underline hover:no-underline !px-2.5 !py-1.5 text-xs" aria-label={unread == null ? 'Notifications (count unavailable)' : `Notifications, ${unread} unread`}>
+              <Bell size={14} />{unread == null ? '—' : unread}</Link>
+            <button type="button" className="ghost !px-2.5 !py-1.5 text-xs" onClick={() => { void reload(); refreshStats(); refreshNotifications() }}><RefreshCw size={14} /> Refresh</button>
+          </div>
+        </header>
+        {health?.read_only && <div className="warn-box mb-2 !px-3 !py-1 text-[11px]" role="note">Read-only demo: you can browse saved incidents, evidence, investigations, evaluations and benchmarks. Uploads, new runs and other changes are disabled.</div>}
+        {error && <div className="error" role="alert"><AlertTriangle size={16} />{error}</div>}
+      </> : <>
       <header className="mb-7 flex items-start justify-between gap-4">
         <div>
           <span className="eyebrow">INCIDENT COMMAND CENTER</span>
@@ -62,6 +78,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className={stat}><span className="text-xs text-[#9dafbf]">Mean evaluation score</span><strong className="font-display text-3xl tracking-tighter">{reliability?.mean != null ? reliability.mean.toFixed(1) : '—'}</strong>
           <small className="text-[11px] text-[#70889d]">{reliability?.mean != null ? `${reliability.evaluated} scored run(s), ${reliability.verified} verified against controlled labels` : 'No saved evaluations yet'}</small></div>
       </div>
+      </>}
       {children}
       <footer className="mt-6 text-center text-[11px] text-[#657e95]">Kiroween 2026 • Controlled samples are synthetic, not AWS or production telemetry. Scores come from stored evaluations only.</footer>
     </main>
