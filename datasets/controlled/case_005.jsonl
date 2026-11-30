@@ -1,0 +1,6 @@
+{"timestamp":"2026-12-02T02:00:04Z","service":"job-scheduler","level":"INFO","message":"run export-nightly started, 48 jobs queued on 4 workers"}
+{"timestamp":"2026-12-02T02:11:40Z","service":"export-worker","level":"ERROR","message":"job 17 failed: write to /var/spool/exports/stmt_0017.part failed: no space left on device (volume /var/spool/exports at 100% of 200GiB)"}
+{"timestamp":"2026-12-02T02:11:41Z","service":"export-worker","level":"ERROR","message":"job 18 failed: write to /var/spool/exports/stmt_0018.part failed: no space left on device"}
+{"timestamp":"2026-12-02T02:14:02Z","service":"job-scheduler","level":"WARN","message":"run export-nightly: 31 of 48 jobs failed, retry budget of 3 attempts used up for 12 jobs"}
+{"timestamp":"2026-12-02T02:20:15Z","service":"notify-mailer","level":"ERROR","message":"statement email batch export-nightly not sent for 31 accounts: attachment file missing"}
+{"timestamp":"2026-12-02T02:20:20Z","service":"job-scheduler","level":"ERROR","message":"run export-nightly finished with status partial_failure (17 ok, 31 failed)"}

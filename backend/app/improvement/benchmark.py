@@ -18,7 +18,7 @@ from ..investigator.runner import execute_run
 from ..store import connect
 from . import compare as cmp
 from . import versions
-from .proposals import labeled_incidents
+from .proposals import effective_split, labeled_incidents
 
 
 class BenchmarkError(Exception):
@@ -41,6 +41,7 @@ def create(agent_version: str, provider: ModelProvider, suite: str = "controlled
     if split is not None and split not in SPLITS:
         raise BenchmarkError("invalid", f"split must be one of {', '.join(SPLITS)}")
     cfg = versions.config_for(agent_version)
+    split = effective_split(suite, split)  # controlled with no split is the dev split; the stored row names what ran
     cases = labeled_incidents(suite, split)
     if max_cases is not None:
         cases = cases[:max_cases]

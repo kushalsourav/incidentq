@@ -1,0 +1,72 @@
+{
+  "schema_version": 2,
+  "case_id": "case_006",
+  "incident_id": "hold_b",
+  "title": "Catalog search returned errors at 09:41",
+  "kind": "controlled-synthetic",
+  "display_label": "Controlled synthetic example — NOT AWS or production logs",
+  "evidence_file": "case_006.jsonl",
+  "split": "heldout",
+  "expected_outcome": "root_cause",
+  "ground_truth": {
+    "root_cause": {
+      "text": "The search indexer was killed and restarted after its memory use grew to the container limit.",
+      "component": "search-indexer",
+      "aliases": [
+        "search indexer",
+        "indexer"
+      ],
+      "mechanism_groups": [
+        [
+          "memory",
+          "rss",
+          "oom",
+          "out of memory",
+          "memory limit",
+          "memory growth",
+          "memory leak"
+        ]
+      ]
+    },
+    "evidence": {
+      "supporting": [
+        {
+          "alias": "file-1",
+          "line": 1
+        },
+        {
+          "alias": "file-1",
+          "line": 4
+        },
+        {
+          "alias": "file-1",
+          "line": 5
+        }
+      ],
+      "contradicting": [],
+      "context": [
+        {
+          "alias": "file-1",
+          "line": 2
+        },
+        {
+          "alias": "file-1",
+          "line": 3
+        },
+        {
+          "alias": "file-1",
+          "line": 6
+        },
+        {
+          "alias": "file-1",
+          "line": 7
+        },
+        {
+          "alias": "file-1",
+          "line": 8
+        }
+      ]
+    }
+  },
+  "notes": "Diagnosable control, implied mechanism (no single line states it). Synthetic held-out case written by Kiro on 2026-11-29, after investigator v2 and v3 existed. See HELDOUT_SCENARIOS.md."
+}

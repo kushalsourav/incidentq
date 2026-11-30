@@ -1,0 +1,7 @@
+{"timestamp":"2026-12-05T08:00:00Z","service":"web-frontend","level":"INFO","metric":"requests_per_second","value":210,"unit":"rps"}
+{"timestamp":"2026-12-05T08:30:00Z","service":"web-frontend","level":"INFO","metric":"requests_per_second","value":480,"unit":"rps"}
+{"timestamp":"2026-12-05T08:45:00Z","service":"web-frontend","level":"INFO","metric":"requests_per_second","value":905,"unit":"rps"}
+{"timestamp":"2026-12-05T08:46:10Z","service":"alert-manager","level":"WARN","message":"alert cpu_utilization_high firing for web-frontend: 83% above threshold 80%"}
+{"timestamp":"2026-12-05T08:46:40Z","service":"autoscaler","level":"INFO","message":"web-frontend scaled from 4 to 7 replicas (target cpu 60%)"}
+{"timestamp":"2026-12-05T08:49:00Z","service":"web-frontend","level":"INFO","message":"health check ok on 7/7 replicas, p95 latency 212ms (limit 500ms), error rate 0.1%"}
+{"timestamp":"2026-12-05T08:52:00Z","service":"web-frontend","level":"INFO","metric":"cpu_utilization_percent","value":58,"unit":"%"}

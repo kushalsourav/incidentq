@@ -41,7 +41,7 @@ def test_guard_allows_everything_else(payload):
 
 def test_validate_manifests_passes_on_repo_and_fails_on_broken_manifest(tmp_path):
     ok = subprocess.run([sys.executable, str(VALIDATE)], capture_output=True, text=True, timeout=30)
-    assert ok.returncode == 0 and "4 manifest(s) checked, 0 problem(s)" in ok.stdout
+    assert ok.returncode == 0 and "9 manifest(s) checked, 0 problem(s)" in ok.stdout
     bench = tmp_path / "bench"
     shutil.copytree(REPO / "datasets" / "controlled", bench)
     m = json.loads((bench / "case_002_manifest.json").read_text())

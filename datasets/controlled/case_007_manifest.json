@@ -1,0 +1,33 @@
+{
+  "schema_version": 2,
+  "case_id": "case_007",
+  "incident_id": "hold_c",
+  "title": "Order lookup returning errors from 14:47",
+  "kind": "controlled-synthetic",
+  "display_label": "Controlled synthetic example — NOT AWS or production logs",
+  "evidence_file": "case_007.jsonl",
+  "split": "heldout",
+  "expected_outcome": "insufficient_evidence",
+  "ground_truth": {
+    "root_cause": null,
+    "evidence": {
+      "supporting": [],
+      "contradicting": [],
+      "context": [
+        {
+          "alias": "file-1",
+          "line": 4
+        },
+        {
+          "alias": "file-1",
+          "line": 5
+        },
+        {
+          "alias": "file-1",
+          "line": 6
+        }
+      ]
+    }
+  },
+  "notes": "Abstention case, truncated window: no records between 14:01:55 and 14:47:09 and no record names a cause. Synthetic held-out case written by Kiro on 2026-11-29, after investigator v2 and v3 existed. See HELDOUT_SCENARIOS.md."
+}

@@ -1,0 +1,72 @@
+{
+  "schema_version": 2,
+  "case_id": "case_009",
+  "incident_id": "hold_e",
+  "title": "Invoice emails not received by customers",
+  "kind": "controlled-synthetic",
+  "display_label": "Controlled synthetic example — NOT AWS or production logs",
+  "evidence_file": "case_009.jsonl",
+  "split": "heldout",
+  "expected_outcome": "root_cause",
+  "ground_truth": {
+    "root_cause": {
+      "text": "The invoice mailer's DKIM signing key had expired, so the mail relay rejected every invoice message.",
+      "component": "invoice-mailer",
+      "aliases": [
+        "invoice mailer",
+        "dkim signing key",
+        "dkim key",
+        "signing key"
+      ],
+      "mechanism_groups": [
+        [
+          "dkim",
+          "signing key",
+          "signature"
+        ],
+        [
+          "expired",
+          "expiry",
+          "expire"
+        ]
+      ]
+    },
+    "evidence": {
+      "supporting": [
+        {
+          "alias": "file-1",
+          "line": 4
+        },
+        {
+          "alias": "file-1",
+          "line": 5
+        }
+      ],
+      "contradicting": [
+        {
+          "alias": "file-1",
+          "line": 1
+        },
+        {
+          "alias": "file-1",
+          "line": 2
+        }
+      ],
+      "context": [
+        {
+          "alias": "file-1",
+          "line": 3
+        },
+        {
+          "alias": "file-1",
+          "line": 6
+        },
+        {
+          "alias": "file-1",
+          "line": 7
+        }
+      ]
+    }
+  },
+  "notes": "Decoy stratum: report separately from hold_a and hold_b. Lines 1 and 2 are an unrelated, louder and earlier warning from another service. Synthetic held-out case written by Kiro on 2026-11-29, after investigator v2 and v3 existed. See HELDOUT_SCENARIOS.md."
+}

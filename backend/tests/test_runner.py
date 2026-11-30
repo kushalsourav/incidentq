@@ -214,7 +214,7 @@ def test_cascade_delete_removes_runs_but_not_other_incidents(client, evidence_id
         c.execute("DELETE FROM incidents WHERE id=?", (INC,))
     assert rs.get_run(run["id"]) is None and rs.list_steps(run["id"]) == []
     with connect() as c:
-        assert c.execute("SELECT COUNT(*) FROM incidents").fetchone()[0] == 3
+        assert c.execute("SELECT COUNT(*) FROM incidents").fetchone()[0] == 8  # the other four dev and four of the five held-out controlled cases
 
 
 def test_pacing_and_429_retries_stay_within_total_timeout(client, monkeypatch):

@@ -506,3 +506,33 @@ def test_built_proposal_for_a_failed_abstention_case_names_no_expected_outcome(c
     assert p["failure_codes"] and "INSUFFICIENT_EVIDENCE" in p["failure_codes"]  # the failure code itself stays visible
     assert find_leaks(p["body"]["items"]) == [] and find_leaks(p["body"]["suspected_reason"]) == []
     assert find_leaks(task) == [], task
+
+# ---- split isolation for controlled benchmarks (task 11.7; Requirements 9.5, 12.1) ----
+DEV_CASES = {"sample_checkout", "ctrl_insufficient", "ctrl_misleading", "ctrl_healthy"}
+HELDOUT_CASES = {"hold_a", "hold_b", "hold_c", "hold_d", "hold_e"}
+def _created(double, **kwargs) -> dict:
+    """benchmark.create inserts pending cases and runs nothing, so no model request or investigation happens here."""
+    from app.improvement import benchmark
+    benchmark.recover_interrupted()  # only one benchmark may be `running`; release the previous one
+    return benchmark.create("v1", double, **kwargs)
+def test_controlled_dev_split_selects_exactly_the_four_dev_cases(client, agent_dir, double):
+    bm = _created(double, suite="controlled", split="dev")  # the call the Phase 1 benchmarks use
+    assert {c["incident_id"] for c in bm["cases"]} == DEV_CASES and bm["split"] == "dev" and bm["suite"] == "controlled"
+def test_controlled_heldout_split_selects_exactly_the_five_heldout_cases(client, agent_dir, double):
+    bm = _created(double, suite="controlled", split="heldout")
+    assert {c["incident_id"] for c in bm["cases"]} == HELDOUT_CASES and bm["split"] == "heldout"
+def test_controlled_without_a_split_means_dev_only_and_never_includes_heldout(client, agent_dir, double):
+    bm = _created(double, suite="controlled")
+    assert {c["incident_id"] for c in bm["cases"]} == DEV_CASES
+    assert bm["split"] == "dev"  # the stored split names what actually ran
+    assert not {c["incident_id"] for c in bm["cases"]} & HELDOUT_CASES
+def test_default_benchmark_request_and_capacity_estimate_exclude_heldout_cases(client, agent_dir, double):
+    r = client.post("/api/benchmarks", json={"agent_version": "v1"})
+    assert r.status_code == 202, r.text
+    bm = client.get(f"/api/benchmarks/{r.json()['id']}").json()
+    assert {c["incident_id"] for c in bm["cases"]} == DEV_CASES
+    # the capacity estimate for a default request counts the same four cases
+    from app.improvement.proposals import labeled_incidents
+    assert set(labeled_incidents("controlled")) == DEV_CASES and set(labeled_incidents("controlled", "heldout")) == HELDOUT_CASES
+def test_proposal_regression_cases_never_list_heldout_cases(client, agent_dir, double):
+    assert set(proposals._labeled_incidents()) == DEV_CASES

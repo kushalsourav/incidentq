@@ -1,0 +1,8 @@
+{"timestamp":"2026-12-03T09:00:12Z","service":"search-indexer","level":"INFO","message":"process started pid=412 version=4.2.1 container_limit=2048MB"}
+{"timestamp":"2026-12-03T09:00:30Z","service":"search-indexer","level":"INFO","metric":"indexer_rss_mb","value":640,"unit":"MB"}
+{"timestamp":"2026-12-03T09:20:30Z","service":"search-indexer","level":"INFO","metric":"indexer_rss_mb","value":1310,"unit":"MB"}
+{"timestamp":"2026-12-03T09:38:30Z","service":"search-indexer","level":"INFO","metric":"indexer_rss_mb","value":1985,"unit":"MB"}
+{"timestamp":"2026-12-03T09:41:07Z","service":"node-supervisor","level":"WARN","message":"search-indexer pid=412 exited with status 137, restarting in 5s"}
+{"timestamp":"2026-12-03T09:41:09Z","service":"catalog-search","level":"ERROR","message":"index query failed for 212 requests: no reachable indexer replica after 3 attempts"}
+{"timestamp":"2026-12-03T09:41:20Z","service":"search-indexer","level":"INFO","message":"process started pid=498 version=4.2.1 container_limit=2048MB"}
+{"timestamp":"2026-12-03T09:41:50Z","service":"search-indexer","level":"INFO","metric":"indexer_rss_mb","value":655,"unit":"MB"}

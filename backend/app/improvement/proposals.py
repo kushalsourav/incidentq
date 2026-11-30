@@ -60,8 +60,15 @@ def _labeled_incidents() -> list[str]:
     return labeled_incidents()
 
 
+def effective_split(suite: str | None, split: str | None) -> str | None:
+    """The split a selection uses. The controlled suite with no split means `dev`: held-out cases are selected only by asking for `heldout`."""
+    return "dev" if suite == "controlled" and split is None else split
+
+
 def labeled_incidents(suite: str | None = "controlled", split: str | None = None) -> list[str]:
-    """Incidents present in the database that have a manifest in the given suite (None means any) and split."""
+    """Incidents present in the database that have a manifest in the given suite (None means any) and split.
+    The controlled suite without a split selects the dev split only (Requirement 9.5); other suites without a split select every split."""
+    split = effective_split(suite, split)
     from ..benchmark_dir import manifest_paths
     from ..evaluation.labels import parse_manifest
     with connect() as conn:

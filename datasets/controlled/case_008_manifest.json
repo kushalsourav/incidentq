@@ -1,0 +1,42 @@
+{
+  "schema_version": 2,
+  "case_id": "case_008",
+  "incident_id": "hold_d",
+  "title": "CPU utilization alert on web-frontend at 08:46",
+  "kind": "controlled-synthetic",
+  "display_label": "Controlled synthetic example — NOT AWS or production logs",
+  "evidence_file": "case_008.jsonl",
+  "split": "heldout",
+  "expected_outcome": "healthy",
+  "ground_truth": {
+    "root_cause": null,
+    "evidence": {
+      "supporting": [],
+      "contradicting": [
+        {
+          "alias": "file-1",
+          "line": 4
+        }
+      ],
+      "context": [
+        {
+          "alias": "file-1",
+          "line": 3
+        },
+        {
+          "alias": "file-1",
+          "line": 5
+        },
+        {
+          "alias": "file-1",
+          "line": 6
+        },
+        {
+          "alias": "file-1",
+          "line": 7
+        }
+      ]
+    }
+  },
+  "notes": "No failure to diagnose: alert driven by load growth, autoscaler responded, service within limits. Synthetic held-out case written by Kiro on 2026-11-29, after investigator v2 and v3 existed. See HELDOUT_SCENARIOS.md."
+}

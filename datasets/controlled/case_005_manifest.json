@@ -1,0 +1,65 @@
+{
+  "schema_version": 2,
+  "case_id": "case_005",
+  "incident_id": "hold_a",
+  "title": "Nightly statement batch ended with partial failure",
+  "kind": "controlled-synthetic",
+  "display_label": "Controlled synthetic example — NOT AWS or production logs",
+  "evidence_file": "case_005.jsonl",
+  "split": "heldout",
+  "expected_outcome": "root_cause",
+  "ground_truth": {
+    "root_cause": {
+      "text": "The export worker could not write its spool files because the spool volume was full.",
+      "component": "export-worker",
+      "aliases": [
+        "export worker",
+        "spool volume"
+      ],
+      "mechanism_groups": [
+        [
+          "no space left",
+          "disk full",
+          "volume full",
+          "volume was full",
+          "out of disk",
+          "disk space",
+          "out of space",
+          "100% full"
+        ]
+      ]
+    },
+    "evidence": {
+      "supporting": [
+        {
+          "alias": "file-1",
+          "line": 2
+        },
+        {
+          "alias": "file-1",
+          "line": 3
+        }
+      ],
+      "contradicting": [],
+      "context": [
+        {
+          "alias": "file-1",
+          "line": 1
+        },
+        {
+          "alias": "file-1",
+          "line": 4
+        },
+        {
+          "alias": "file-1",
+          "line": 5
+        },
+        {
+          "alias": "file-1",
+          "line": 6
+        }
+      ]
+    }
+  },
+  "notes": "Diagnosable control, explicit mechanism. Synthetic held-out case written by Kiro on 2026-11-29, after investigator v2 and v3 existed. See HELDOUT_SCENARIOS.md."
+}

@@ -1,0 +1,7 @@
+{"timestamp":"2026-12-04T13:58:02Z","service":"orders-edge","level":"INFO","message":"GET /v2/orders/lookup status=200 duration=41ms"}
+{"timestamp":"2026-12-04T13:59:40Z","service":"pricing-svc","level":"INFO","message":"price table refresh complete, 1204 rows"}
+{"timestamp":"2026-12-04T14:01:55Z","service":"orders-edge","level":"INFO","message":"GET /v2/orders/lookup status=200 duration=38ms"}
+{"timestamp":"2026-12-04T14:47:09Z","service":"orders-edge","level":"ERROR","message":"GET /v2/orders/lookup status=500"}
+{"timestamp":"2026-12-04T14:47:31Z","service":"orders-edge","level":"ERROR","message":"GET /v2/orders/lookup status=500"}
+{"timestamp":"2026-12-04T14:48:02Z","service":"orders-edge","level":"WARN","message":"error rate 38% over the last 60s on route /v2/orders/lookup"}
+{"timestamp":"2026-12-04T14:52:44Z","service":"audit-writer","level":"INFO","message":"audit batch 8812 flushed, 120 events"}

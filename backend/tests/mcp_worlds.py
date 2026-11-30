@@ -41,7 +41,8 @@ OUTCOME_WORD = re.compile(r"insufficient|healthy|false alarm|transient|root caus
 
 
 def build_manifests(dst: Path, variant: str) -> None:
-    shutil.copytree(REPO / "datasets" / "controlled", dst)
+    # Only the four dev cases: the held-out files in the same folder have their own tests (tests/test_heldout_cases.py)
+    shutil.copytree(REPO / "datasets" / "controlled", dst, ignore=shutil.ignore_patterns("case_00[5-9]*", "*.md"))
     paths = sorted(dst.glob("case_*_manifest.json"))
     raws = {p.name[:8]: json.loads(p.read_text()) for p in paths}
     if variant == "swapped":

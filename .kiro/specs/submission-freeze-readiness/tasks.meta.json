@@ -760,6 +760,25 @@
         "executionId": "c3fd43de-c071-4df3-8f2b-a8c2d6b57316",
         "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
         "timestamp": 1796040164920
+      },
+      {
+        "executionId": "c3fd43de-c071-4df3-8f2b-a8c2d6b57316",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796040500882
+      }
+    ],
+    "18. Workstream C: develop and benchmark the v3 candidate (owner authorized development only, never activation)": [
+      {
+        "executionId": "c3fd43de-c071-4df3-8f2b-a8c2d6b57316",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796040501308
+      }
+    ],
+    "11.6 Write the Heldout_Controlled_Cases": [
+      {
+        "executionId": "c3fd43de-c071-4df3-8f2b-a8c2d6b57316",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796040501822
       }
     ]
   }

@@ -339,7 +339,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - In `backend/tests/test_boundaries.py`, use Hypothesis to inject Label-derived strings and Observed_Symptom_Data strings into each field. Assert that the first are flagged and the second are not. Use at least 100 examples
     - **Validates: Requirements 10.12**
 
-  - [ ] 11.6 Write the Heldout_Controlled_Cases
+  - [-] 11.6 Write the Heldout_Controlled_Cases
     - First record written scenario descriptions (at least one insufficient-evidence scenario and one healthy or transient scenario) in `datasets/controlled/HELDOUT_SCENARIOS.md`. Use services, message wording and failure shapes that differ from `case_002`, `case_004` and `backend/agent_config/investigator.v2.system.md`
     - Then add `datasets/controlled/case_00N.jsonl` and `case_00N_manifest.json` files with `kind:"controlled-synthetic"`, `split:"heldout"` and `schema_version:2`. Use ids, titles and file names that contain no expected-outcome word
     - Run `scripts/hooks/check.sh manifests` and fix every INVALID line. Record whether `validate-benchmark-manifests` fired
@@ -532,7 +532,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Ensure all tests pass, ask the user if questions arise.
     - _Requirements: 12.2, 12.3, 24.2, 24.7, 24.9, 24.10_
 
-- [ ] 18. Workstream C: develop and benchmark the v3 candidate (owner authorized development only, never activation)
+- [x] 18. Workstream C: develop and benchmark the v3 candidate (owner authorized development only, never activation)
   - [x] 18.1 Create the v3 agent config pair
     - Create only `backend/agent_config/investigator.v3.json` and `backend/agent_config/investigator.v3.system.md`. Never edit any `investigator.v1.*` or `investigator.v2.*` file
     - v3 contains no rule tailored to the existing controlled case labels, copies no wording from case manifest `notes`, and does not inherit v2 rules 8 to 10. It states a general investigative method, uses the `max_output_tokens` decided in 17.5, asks for concise valid JSON, and uses the bounded repair and final-answer reserve fields from 17.4
@@ -562,7 +562,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Describe the results as small-sample, development-suite results
     - _Requirements: 2.11, 2.12, 4.1, 4.2, 4.3, 4.4, 4.5, 4.7, 4.8, 4.9, 5.4, 5.5, 5.6, 5.7, 6.4, 11.3, 24.6_
 
-  - [-] 18.5 Review the v3 evidence with the reliability-reviewer
+  - [x] 18.5 Review the v3 evidence with the reliability-reviewer
     - Invoke the read-only `reliability-reviewer` agent on the v3 config, gate results, benchmarks, comparisons, traces and guard verdicts. It makes no edits
     - Record the exact tools it used, its verdict and its findings in `docs/KIRO_BUILD_LOG.md`
     - _Requirements: 19.4, 19.5_

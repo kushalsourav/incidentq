@@ -75,9 +75,11 @@ def test_parse_keeps_extra_fields_as_redacted_attributes():
 
 def test_all_controlled_manifests_validate():
     manifests = sorted(CASES.glob("*_manifest.json"))
-    assert len(manifests) == 4
-    outcomes = {parse_manifest(m).expected_outcome for m in manifests}
-    assert outcomes == {"root_cause", "insufficient_evidence", "healthy"}
+    assert len(manifests) == 9
+    labels = [parse_manifest(m) for m in manifests]
+    assert {l.expected_outcome for l in labels} == {"root_cause", "insufficient_evidence", "healthy"}
+    assert sorted(l.split for l in labels) == ["dev"] * 4 + ["heldout"] * 5  # the dev manifests carry no split field and default to dev
+    assert {l.incident_id for l in labels if l.split == "heldout"} == {"hold_a", "hold_b", "hold_c", "hold_d", "hold_e"}
 
 
 def test_case_001_label_classification():

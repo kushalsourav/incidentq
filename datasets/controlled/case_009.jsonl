@@ -1,0 +1,7 @@
+{"timestamp":"2026-12-06T06:10:02Z","service":"report-cache","level":"WARN","message":"eviction rate 4200/min above soft limit 1000/min on node rc-2, memory pressure"}
+{"timestamp":"2026-12-06T06:10:32Z","service":"report-cache","level":"WARN","message":"eviction rate 4310/min above soft limit 1000/min on node rc-2, memory pressure"}
+{"timestamp":"2026-12-06T06:30:00Z","service":"invoice-batch","level":"INFO","message":"run inv-1206 generated 640 invoice PDFs in 412s"}
+{"timestamp":"2026-12-06T06:31:12Z","service":"invoice-mailer","level":"ERROR","message":"send failed for 640 messages: mail-relay rejected DKIM check, signing key selector k2026a expired at 2026-12-06T00:00:00Z"}
+{"timestamp":"2026-12-06T06:31:13Z","service":"mail-relay","level":"WARN","message":"message rejected 550 5.7.20 DKIM signature invalid for domain billing.example.test (selector k2026a)"}
+{"timestamp":"2026-12-06T06:40:05Z","service":"support-portal","level":"WARN","message":"23 tickets opened in 10 minutes: invoice email not received"}
+{"timestamp":"2026-12-06T06:45:00Z","service":"report-cache","level":"INFO","message":"eviction rate 800/min on node rc-2"}
