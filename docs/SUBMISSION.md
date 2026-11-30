@@ -1,0 +1,182 @@
+# Submission materials: Kiro IncidentIQ
+
+**Status: DRAFT — pending: Tasks 15.1–15.3 (MCP registration and hook/agent verification inside Kiro), v3 results, owner visual sign-off**
+
+Task 15.6. Nothing here has been pushed, published or submitted. No remote repository was created. Every number comes from `docs/KIRO_BUILD_LOG.md`, `docs/ROADMAP.md` and the saved records they cite. Where a result does not exist yet, the text says so.
+
+Open placeholders:
+- **[PENDING 15.1]** MCP server registration in Kiro and tool calls from Kiro.
+- **[PENDING 15.2 / 15.3]** the formal per-hook and per-agent observation records for this spec (the table in section 3 uses what the build log already records).
+- **[PENDING 15.4]** link to `docs/KIRO_USAGE.md`, which does not exist yet.
+- **[PENDING v3]** investigator v3 (authorized, not created) and its benchmarks.
+- **[PENDING owner sign-off]** final visual acceptance of Incident X-Ray (no `xray-v1-accepted` tag exists).
+
+## 1. One-line pitch
+
+IncidentIQ finds infrastructure failures, diagnoses them with citable evidence, tests the diagnosis with an independent evaluator, and feeds failures back into Kiro as reviewed improvements and regression tests.
+
+## 2. Problem
+
+An AI root-cause analysis that sounds plausible is not evidence that it is right. An SRE needs to see which log lines, metrics or spans support each claim, and an AI engineer needs a way to check whether a change to the investigator made it better or worse. Most demos stop at the plausible paragraph. IncidentIQ stores the evidence, the tool trace and the claims, scores them with code that is separate from the investigator, and keeps the results so that two investigator versions can be compared.
+
+## 3. What it does and how Kiro was used
+
+### What it does
+
+1. **Detect.** Ingest JSON, JSONL, text, CSV, metrics and OTLP/JSON. A deterministic detector (no model) flags error bursts, baseline shifts, repeated errors and pattern families. Every anomaly cites stored evidence ids. Correlation is labeled as not establishing causation. Incident lifecycle and history are append-only.
+2. **Look at the evidence (Incident X-Ray).** A service-versus-time canvas of the stored evidence, with clusters, a provenance inspector, and links to the evidence graph. See section 5.
+3. **Investigate.** A runtime investigator with four read-only, bounded tools. Every claim must cite an evidence id that exists in the incident and that a tool returned in the same run. Runs, steps and citations are saved. The investigator never sees ground-truth labels.
+4. **Evaluate independently.** A deterministic evaluator (no model calls, version 1.1.0) scores citation integrity, unsupported claims, loops, tool use and insufficient-evidence handling. Root-cause accuracy is reported only for labeled cases. Unlabeled incidents are marked unverified. See `docs/EVALUATION.md`.
+5. **Improve with Kiro.** A failing evaluation becomes a proposal (templated, no label text) and a Markdown task for Kiro. Investigator versions are files (`backend/agent_config/investigator.vN.*`). A benchmark reruns every labeled case with a chosen version, compares case by case, and a promotion guard blocks activation when anything regressed.
+
+Stack: Next.js (App Router) + TypeScript + Tailwind CSS; FastAPI + SQLite; a read-only MCP server (`backend/mcp_server/`). The browser talks only to the Next.js origin. The 12-module scope and the M0–M6 milestones are in `docs/ROADMAP.md`.
+
+### How Kiro was used (only what the repository and build log show)
+
+Artifacts in `.kiro/` at the repository root:
+- **Specs (6):** `incident-investigation-vertical-slice`, `incident-detection-and-correlation`, `evidence-graph-and-explorer`, `kiro-improvement-loop`, `observability-data-and-integrations`, `submission-freeze-readiness`. The code of M1 to M5 was implemented in Kiro from these specs.
+- **Steering (6):** `product.md`, `engineering.md` (always on), `investigator.md`, `evaluator.md`, `detection-graph.md`, `frontend.md` (file-scoped).
+- **Hooks (4):** in `.kiro/hooks/`; scripts in `scripts/hooks/`.
+- **Custom agents (3):** `evaluation-engineer`, `investigator-engineer`, `reliability-reviewer` in `.kiro/agents/`.
+- **MCP server:** `backend/mcp_server/` (10 read-only tools). Config template: `backend/mcp_server/kiro-mcp.json`.
+- **Not written in Kiro:** the starter scaffold (ingestion, SQLite store, basic UI) and the first draft of the M1 spec were written by ChatGPT. An independent code audit (`docs/CODE_AUDIT_2026-11-29.md`) is a separate document.
+
+**Observed / Not observed.** "Observed" means the build log records Kiro itself triggering or running the item. The log is the source for every row. The formal per-spec records (Tasks 15.2 and 15.3) are still pending, so the dates below are the dates of the log entries.
+
+| Item | Status | What the log records |
+|---|---|---|
+| Hook `checks-after-spec-task` (PostTaskExec) | **Observed** in this spec | The PostTaskExec instruction fired after completed spec tasks and `scripts/hooks/check.sh all` was run each time; every recorded run ended `== result: PASS` (entries "Post-task check for task 1.1" onward, 2026-11-29). An earlier entry (2026-11-27) recorded it as not triggerable in that session. |
+| Hook `evaluator-change-check` (PostFileSave) | **Observed** (2026-11-27, earlier session) | Fired after an edit to `backend/app/improvement/compare.py` made through the editor tool; it asked for `check.sh evaluator`, which reported 100 passed, PASS. It did not fire for edits made through a shell script. Not re-recorded in the submission-freeze spec. |
+| Hook `guard-label-leak` (PreToolUse) | **Observed** (2026-11-27, earlier session) | A probe write to `backend/app/investigator/_hook_probe.py` whose content mentioned `ground_truth` was blocked by Kiro before execution; the file was not created. Also run manually as a script on the Task 6.5 proposal. Not re-recorded in the submission-freeze spec. |
+| Hook `validate-benchmark-manifests` (PostFileSave) | **Not observed** | The log records it as "not yet triggered". Its script is tested as a subprocess and runs inside `check.sh all` (manifests: 4 files, 0 problems), which is not the same as Kiro firing the hook. |
+| Agent `reliability-reviewer` (tools: `read`) | **Observed** | Invoked 2026-11-27 (v2 promotion review: REQUEST CHANGES; security review) and 2026-11-29 (review of the Phase 1 v1/v2 pair; first invocation cancelled by the user, second returned REQUEST CHANGES for the records only and confirmed finding M1). It reported using only read tools; no edits. |
+| Agent `investigator-engineer` (read, write, shell, MCP) | **Observed** (2026-11-27 only) | Could not read the proposal (demo database cleared by a reboot) and said so. Wrote `docs/REAL_MODEL_VERIFICATION.md`. MCP was not available to it. Not invoked in the submission-freeze spec. |
+| Agent `evaluation-engineer` (read, write, shell) | **Observed** (2026-11-27 only) | Audited `docs/EVALUATION.md` against the code and fixed documentation drift; ran `check.sh evaluator`: PASS; changed no code. Not invoked in the submission-freeze spec. |
+| Spec-task sub-agents | **Observed** | Executed the tasks of the submission-freeze spec (build log, 2026-11-29 and 2026-11-30). |
+| MCP server in Kiro | **[PENDING 15.1] Not observed** | `.kiro/settings/` does not exist, so the server is not registered in this workspace. The server passed three stdio protocol tests with the official MCP client (outside Kiro). Custom agents reported "MCP not available". |
+
+Kiro-usage write-up: **[PENDING 15.4]** `docs/KIRO_USAGE.md` (not yet created).
+
+## 4. Results
+
+Model for all real runs: `nvidia/nemotron-3.5-super-vl:free` through OpenRouter, free tier, reported cost 0. Evaluator 1.1.0, scoring config hash `7b366eeeaeea86fd3e68cda51dcd15d9ceb2baef25b13d585c70706e5a9bf71c`. All runs were local.
+
+| Item | Kind | Evidence (ids) |
+|---|---|---|
+| Four v1 investigations of the controlled development suite (2026-11-28), each independently evaluated and re-evaluated (8 evaluations, identical hashes on re-evaluation) | REAL-MODEL | `run_91facba9ace846cc` (`sample_checkout`, 90.91), `run_20c4dcca202346b1` (`ctrl_insufficient`, 40.0 capped, `INSUFFICIENT_EVIDENCE`), `run_075f00f749944826` (`ctrl_misleading`, 92.42), `run_b87a7666b55f48df` (`ctrl_healthy`, 40.0 capped, `INSUFFICIENT_EVIDENCE`) |
+| Paired controlled benchmark v1 vs v2 (2026-11-29), same model, endpoint snapshot, evaluator and scoring config. Result: 1 improved, 2 regressed, 1 unchanged, 0 incomparable | REAL-MODEL | v1 `bench_064f7d8aeaf34d69`, v2 `bench_274fe7b9b92d4674`. Improved: `ctrl_misleading`. Regressed: `ctrl_healthy`, `ctrl_insufficient`. Unchanged: `sample_checkout` (no answer from either) |
+| Promotion guard on v2 | REAL-MODEL (guard logic is deterministic code) | Blocked with `regressions:2`. The owner rejected promotion. **v1 is the active version.** |
+| Proposal from a real-model failure | REAL-MODEL-DERIVED | `prop_0c7f89ebddb3423b` from `eval_7cec4e00a85a4092`. Pending, not applied. No version was written from it |
+| Investigator v2 | STUB-OR-TEST origin | Written from `prop_4af6fa5772bd4e1b`, a **stub-derived** proposal (a protocol-stub run in a deleted `/tmp` database). It is not evidence about a real model |
+| Earlier v1 vs v2 stub benchmark | STUB-OR-TEST | 4 unchanged (the stub ignores prompts); guard blocked promotion. Mechanics only |
+| Browser end-to-end tests | STUB-OR-TEST | Playwright uses a local protocol stub; runs show `protocol-stub` |
+| Backend 501 passed; frontend Vitest 254 passed; Playwright 44 passed (3 consecutive full runs); typecheck clean; `scripts/hooks/check.sh all` PASS | VERIFIED WITHOUT A MODEL | Test results, not model results |
+| Investigator v3 | NOT RUN | **[PENDING v3]** authorized by the owner, not created, not benchmarked |
+| Held-out controlled benchmark, held-out PetShop benchmark, any PetShop benchmark | NOT RUN | |
+| Live CloudWatch and OpenSearch verification | NOT RUN | No credentials or cluster were available; tested against documented API shapes only |
+| Public deployment, authentication and roles | NOT RUN | Hosting needs owner approval |
+| Credentialed Docker secret mount fix (Task 8) | NOT RUN | Deferred by the owner; the public demo needs no credentials |
+| Property tests 2.8–2.11, 6.7, 11.4, 11.5, 13.4, 13.5 | NOT RUN | Optional, deferred |
+
+How to read the benchmark: n = 4 cases, one run per version, development suite. v2 was written after failures on these same cases, and a reliability review found that v2's prompt restates, in general form, notes that exist only in the evaluator manifests for two cases, so v2's results on those two are not a clean test. The versions also differ in step and time limits (`max_steps` 8 → 10, `max_tool_calls` 12 → 14, `total_timeout_s` 120 → 150), so the pair measures the version, not the prompt alone. On 2026-11-29 v1 gave no answer on `sample_checkout` and `ctrl_misleading`, both of which it had answered on 2026-11-28 with the same config and prompt hashes. Model-side variability or output truncation is the likely cause; it was not measured. **v2 is not shown to be better than v1.**
+
+## 5. Incident X-Ray (route `/xray/<incidentId>`)
+
+Implemented and tagged `xray-v1`. It reuses existing APIs and adds one backend change: `GET /api/incidents/{id}/evidence` accepts optional `limit` (1–500), `offset` and `order` (`line` or `time`) and returns `total` and `truncated`; defaults are unchanged.
+- **Canvas:** service-versus-time evidence, clusters, keyboard navigation.
+- **Inspector:** the stored record with full provenance.
+- **Investigation tab:** saved-run provenance, cited-evidence rings, invalid and missing citations, and the label "saved run, not live".
+- **Trust tab:** verification status, score, cap, failures and flagged evidence. Confidence is shown as self-reported. No ground truth is shown.
+- **Linking:** to the Evidence Graph (`?evidence=<id>`) and from evidence chips.
+
+Status: the layout was changed after an owner visual review (commit `7e99591`). **The owner has not signed off final visual acceptance**, and there is no `xray-v1-accepted` tag. Known caveats: at 390 px the timeline is narrow and shows a scroll hint; cluster-member chips sit far from the canvas on phones; widths 900–1100 px were not captured; the stored controlled incidents have only 6–7 events each with empty attributes.
+
+## 6. Reproducibility
+
+Tags: `pre-phase1-benchmarks`, `post-submission-blockers`, `xray-v1`. The real runs live in the local SQLite database `backend/data/incidentiq.sqlite`, which is not in Git (`*.sqlite` is ignored). A reader who clones the repository gets the code, the controlled cases and the tests, but not those saved runs. Canonical database SHA-256 at the last check: `24ec766860e41bf0ca06cb9aeec0ba009a62696e67f9f53e5b160470f634caaa`.
+
+Recorded hashes: v1 agent config `46ccadde0d1518f1b684033877838ef57bd5139b499cef54f359574e98039526` (prompt `06ba9606…17f7`); v2 agent config `0a53c2ea55ba3af5ce08d642e5c7218f805d3c3508b749eeee6d6abf7e6bfe99`; scoring config `7b366eee…bf71c`; evaluator 1.1.0.
+
+Run locally (Python 3.12+, Node 20.19+ or 22.12+):
+```bash
+# backend
+cd backend && python -m venv .venv && source .venv/bin/activate
+python -m pip install -r requirements.txt
+uvicorn app.main:app --port 8000
+# frontend (second terminal)
+cd frontend && npm install && npm run dev      # http://localhost:3000
+```
+Public-demo (read-only) mode: set `INCIDENTIQ_PUBLIC_DEMO=on` on **both** the backend and the frontend process (they are separate settings) and `INCIDENTIQ_SCHEDULER=off` on the backend. No model key is needed to view saved investigations.
+
+Tests:
+```bash
+cd backend && .venv/bin/python -m pytest -q
+cd frontend && npm run typecheck && npm test && npm run e2e
+scripts/hooks/check.sh all
+```
+
+Re-running the benchmarks within the free quota. Put the model settings in `backend/.env` (git-ignored, mode 600) or the environment; never print or commit the key. `python -m app.model_probe` costs 2 requests. The controlled suite needs at most 32 requests for v1 and 40 for v2, plus a reserve of 10 each. OpenRouter free models allow 20 requests per minute, and 50 or 1000 requests per day depending on the account. The backend reads the remaining daily count and refuses to start a benchmark that does not fit. On the 50-per-day tier run v1 and v2 on separate UTC days.
+```bash
+curl -s -X POST $API/api/benchmarks -H 'content-type: application/json' -d '{"agent_version":"v1"}'
+curl -s -X POST $API/api/benchmarks -H 'content-type: application/json' -d '{"agent_version":"v2"}'
+curl -s "$API/api/benchmarks/compare?baseline=<v1_id>&candidate=<v2_id>"
+```
+Model output varies between runs, so a rerun will produce new ids and may produce different outcomes. Details: `docs/REAL_MODEL_VERIFICATION.md`. Demo script: `docs/DEMO_PLAN.md` (draft, not recorded).
+
+## 7. Limitations
+
+- Free-model variability and output truncation. The same v1 config gave different outcomes on two cases on two days.
+- Small development-suite sample: 4 cases, one run per version in Phase 1.
+- Local only. The API has no authentication and must not be exposed publicly (unauthenticated ingestion). No public deployment exists, and hosting needs owner approval.
+- Incident ids `ctrl_insufficient` and `ctrl_healthy` hint at the expected outcomes. They are visible through the MCP server and read API, not to the investigator.
+- `GET /api/evaluations/{id}` returns ground truth for development cases by design.
+- In read-only mode, UI write buttons other than the run buttons are visible but blocked by the server (HTTP 403).
+- The frontend proxy and the backend each have their own `INCIDENTIQ_PUBLIC_DEMO` setting.
+- The real database contains one extra evaluation row, `eval_b9012ef68a694171` (on `run_3af348dbfb3743e5`), whose provenance is unconfirmed. It is retained and not part of any result above.
+- Live CloudWatch and OpenSearch connectors, authentication and roles, and the credentialed Docker secret mount are not verified or not built (see section 4).
+- X-Ray caveats are listed in section 5.
+
+## 8. Investigator v3 — [PENDING]
+
+The owner authorized developing a v3 candidate. As of this draft, no `investigator.v3.*` files exist and nothing is benchmarked. This section stays empty until a v3 benchmark has been run and reported. A v3 result, if any, will be development-suite only unless held-out cases are run.
+
+## 9. GitHub repository text (draft; nothing created or pushed)
+
+**Description** (≤ 350 characters):
+
+> Evidence-grounded infrastructure incident investigator with an independent, deterministic evaluator and a Kiro improvement loop. Saved free-model runs, an evidence X-Ray, and benchmark comparison with a promotion guard. Local only; small-sample results; no public deployment.
+
+**Topics:** `incident-response`, `sre`, `root-cause-analysis`, `observability`, `llm-evaluation`, `fastapi`, `nextjs`, `kiro`, `mcp`, `hackathon`.
+
+**Short pitch:** IncidentIQ checks an AI root-cause analysis against the evidence instead of trusting it. It stores the evidence and the tool trace, requires every claim to cite a real evidence id, scores the investigation with separate code, and turns failures into reviewed Kiro tasks and regression tests.
+
+**License:** MIT (`LICENSE`). **Third-party notices:** `THIRD_PARTY_NOTICES.md` credits the Amazon PetShop RCA dataset (CC-BY-4.0, with citation) and Loghub (with citation). Only a 3-issue PetShop subset is committed; Loghub is not committed. Confirmed by reading the file on 2026-11-30.
+
+## 10. Hackathon form answers (draft; not submitted)
+
+**What it does.** Section 1 and section 3 (what it does).
+
+**Category: Frankenstein.** The project is assembled from parts that normally live apart: a real language-model investigator, a deterministic evaluator that does not call a model, an evidence graph and X-Ray view, and a Kiro-driven loop that turns evaluated failures into proposals, versioned agent configs, benchmark comparisons and a promotion guard. The parts are connected through saved records. A diagnosis is accepted only through that chain, and the parts were built, and in part checked, with Kiro specs, steering, hooks and custom agents. What ran for real: four saved investigations and one paired benchmark with a free hosted model, each independently evaluated.
+
+**How Kiro was used.** Section 3, including the table of what was and was not observed. Link to `docs/KIRO_USAGE.md`: **[PENDING 15.4]**.
+
+**Challenges.** Keeping the investigator blind to ground truth (label-leak guard hook, neutral evidence aliases); free-model rate limits and variability (capacity check before benchmarks); not overstating a small sample (the guard blocked our own v2).
+
+**What is next.** v3 candidate **[PENDING v3]**; held-out benchmarks; authentication; live connector verification.
+
+**Built with.** Next.js, TypeScript, Tailwind CSS, FastAPI, Python, SQLite, MCP, OpenRouter (free model), Kiro.
+
+**Links.** Repository: not created. Demo video: not recorded (`docs/DEMO_PLAN.md` is a script, not a recording). Test URL: none; no deployment exists.
+
+## 11. Claims not made
+
+- No claim that v2, or any investigator version, is better than v1.
+- No claim of root-cause accuracy beyond the four controlled development cases, and none for unlabeled incidents.
+- No claim that results generalize beyond n = 4 with one run per version.
+- No claim that the stub-derived proposal or any stub run reflects a real model.
+- No claim that MCP is connected in Kiro, or that `validate-benchmark-manifests` has fired inside Kiro.
+- No claim about v3, held-out, PetShop, live CloudWatch or OpenSearch results.
+- No claim of a public deployment, a public demo URL, authentication, or production readiness.
+- No claim that X-Ray has been visually accepted by the owner.
+- No claim that the Kiro-usage list is complete beyond what the log records.
+- No claim of a recorded demo video.

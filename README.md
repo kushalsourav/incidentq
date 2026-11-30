@@ -4,9 +4,9 @@
 
 A Kiroween 2026 Frankenstein-category project combining infrastructure incident investigation, evidence-grounded AI, independent evaluation and a Kiro improvement loop.
 
-## Current status: M1 to M5 implemented; real-model v1 runs and one real-model v1/v2 benchmark done (small sample); v3, held-out benchmarks, live-service verification and public deployment not done
+## Current status: M1 to M5 and Incident X-Ray V1 implemented; real-model v1 runs and one real-model v1/v2 benchmark done (small sample); v3, held-out benchmarks, live-service verification and public deployment not done
 
-The original scaffold (ingestion, SQLite store, basic UI) and the first draft of the M1 spec were authored by ChatGPT. Everything below was implemented in Kiro from specs in `.kiro/specs/` (`incident-investigation-vertical-slice`, `incident-detection-and-correlation`). The exact work, commands and results are in [`docs/KIRO_BUILD_LOG.md`](docs/KIRO_BUILD_LOG.md).
+The original scaffold (ingestion, SQLite store, basic UI) and the first draft of the M1 spec were authored by ChatGPT. Everything below was implemented in Kiro from specs in `.kiro/specs/` (`incident-investigation-vertical-slice`, `incident-detection-and-correlation`). The exact work, commands and results are in [`docs/KIRO_BUILD_LOG.md`](docs/KIRO_BUILD_LOG.md). Submission text (draft, with marked placeholders): [`docs/SUBMISSION.md`](docs/SUBMISSION.md). Demo script (draft, not recorded): [`docs/DEMO_PLAN.md`](docs/DEMO_PLAN.md).
 
 ### What has and has not been run
 
@@ -26,7 +26,7 @@ Each statement below is labeled real-model, stub/test double, verified without a
 **Verified without a model.**
 - Read-time sanitization of evaluation output served through MCP and the public API: stored evaluations are not changed, and a read-only scan of all 16 stored evaluations found no outcome-naming phrases in the served output. Failure codes, score caps and numeric scores stay visible.
 - Public read-only mode: all 23 non-GET routes return 403 in the backend, the Next.js proxy refuses non-GET requests, and saved real-model runs display as saved runs without model credentials.
-- Test counts at this state: backend 480 passed, frontend Vitest 140 passed (typecheck clean), browser end-to-end 35 passed.
+- Test counts at this state: backend 501 passed, frontend Vitest 254 passed (typecheck clean), browser end-to-end 44 passed (3 consecutive full runs; the end-to-end suite uses the protocol stub, not a model), `scripts/hooks/check.sh all` PASS.
 - **Accepted and disclosed residuals:** the incident ids `ctrl_insufficient` and `ctrl_healthy` hint at the expected outcomes (the runtime investigator does not see ids); score and cap visibility and improved/regressed outcomes remain visible for held-out cases; `GET /api/evaluations/{id}` for a development case returns the ground truth by design. In read-only mode several write controls in the UI are not hidden, and the backend and proxy refuse their requests with 403.
 
 **Not run yet.**
@@ -55,7 +55,13 @@ M5 (real observability data and integrations, spec `observability-data-and-integ
   - OpenSearch (`_search` with `search_after`). The host must be allowlisted, and the password is read from an `INCIDENTIQ_OPENSEARCH_*` environment variable.
   - Both are tested against documented API shapes only. **Live verification is pending: no AWS account or cluster was available.**
 - **Monitoring:** sources, bounded syncs with deduplication, freshness (never shown healthy without a successful sync), append-only sync history, persistent notifications, and optional bounded automatic investigation. The scheduler is off by default.
-- **Public-demo mode** (`INCIDENTIQ_PUBLIC_DEMO=on`): read-only at both the backend and the proxy. Docker files are prepared. See [`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md), [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) and [`docs/DEMO_PLAN.md`](docs/DEMO_PLAN.md). **Nothing is deployed.**
+- **Public-demo mode** (`INCIDENTIQ_PUBLIC_DEMO=on`): read-only at both the backend and the proxy. The flag is a separate setting on each process, so set it on **both** the backend and the frontend, and set `INCIDENTIQ_SCHEDULER=off` on the backend. No model key is needed to view saved investigations. Docker files are prepared. See [`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md), [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) and [`docs/DEMO_PLAN.md`](docs/DEMO_PLAN.md). **Nothing is deployed.**
+
+Incident X-Ray V1 (route `/xray/<incidentId>`, tag `xray-v1`; reuses existing read APIs):
+- A service-versus-time evidence canvas with clusters, keyboard navigation and an inspector that shows the stored record with full provenance.
+- An Investigation tab (saved-run provenance, cited-evidence rings, invalid and missing citations, labeled "saved run, not live") and a Trust tab (verification status, score, cap, failures, flagged evidence; confidence is self-reported and no ground truth is shown).
+- Links to and from the Evidence Graph (`?evidence=<id>`) and the evidence chip. One backend change: `GET /api/incidents/{id}/evidence` accepts optional `limit` (1 to 500), `offset` and `order` (`line` or `time`) and returns `total` and `truncated`; defaults are unchanged.
+- **Not yet signed off:** the owner has reviewed the layout after fixes but has not given final visual acceptance (no `xray-v1-accepted` tag). At 390 px the timeline is narrow, and widths of 900 to 1100 px were not captured.
 
 M4 (Kiro integration and improvement loop, spec `kiro-improvement-loop`):
 - Investigator versions are files in `backend/agent_config/` (`investigator.vN.json` plus `.system.md`). The active version is persisted, used for new runs, and changed only through a guarded activation that needs two completed benchmarks and no regressions (or a stated reason / forced override, both recorded). Rollback is one click and is recorded.
@@ -87,7 +93,7 @@ Implemented:
 
 **Real-model status:** this slice was first built and tested against a local HTTP protocol stub and a scripted test provider (no credentials were available at the time). A free OpenRouter model has since been used for real investigations and evaluations, summarized in "What has and has not been run" at the top of this file and recorded in `docs/KIRO_BUILD_LOG.md` and the app's database. Those results are small-sample development-suite results. The stub and scripted providers remain in the tests and in the browser end-to-end suite, and their runs are labeled `protocol-stub`.
 
-**Not implemented:** authentication and roles (required before any writable public deployment), alert-payload import, CloudWatch Metrics and X-Ray, OTLP protobuf and gRPC endpoints, Crew, hosted deployment. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
+**Not implemented:** authentication and roles (required before any writable public deployment), alert-payload import, CloudWatch Metrics and AWS X-Ray, OTLP protobuf and gRPC endpoints, Crew, hosted deployment. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 Local development only. The API is unauthenticated and must not be exposed publicly.
 
@@ -188,5 +194,7 @@ Licenses and citations: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 The built-in incidents are **synthetic and controlled**, not AWS or production data. Their labels live in `datasets/controlled/*_manifest.json` and are read only by the evaluator. The investigator sees neutral source aliases (`file-1:3`), never file names, titles that state the answer, or labels. Real benchmark cases come later with attribution and permissions. No evaluation score is precomputed or hardcoded.
 
 ## Hackathon checklist
+
+Draft submission text and the list of claims not made: [`docs/SUBMISSION.md`](docs/SUBMISSION.md). Nothing has been pushed, published or submitted.
 
 Submit before December 4, 2026 at 2:00 PM Pacific. Submission needs a public GitHub repository including source and a visible open-source license, the root `.kiro/` folder, a functional application or test URL, a public YouTube demo under 3 minutes, and a truthful Kiro-usage writeup. An MIT LICENSE file is included with generic contributor attribution; review it before publication.

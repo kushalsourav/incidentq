@@ -467,14 +467,14 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Separate features observed working in Kiro from features tested only outside Kiro. List partially observed features under both categories with a scope note
     - _Requirements: 20.1, 20.2, 20.3, 20.4_
 
-  - [-] 15.5 Write the Demo_Script
+  - [x] 15.5 Write the Demo_Script
     - Owner decision of 2026-11-29: execute this task right after Task 10, ahead of Tasks 11 and 12. Draft it now with placeholders only for results that are not yet available (the v3 benchmarks of Tasks 18 and 19). Finalize it after the v3 report. Never fabricate a result, run id or benchmark id
     - Rewrite `docs/DEMO_PLAN.md` as a timed script of at most 2:50 covering detection, an evidence-grounded investigation, independent evaluation, a Kiro improvement task and a version comparison
     - Use the saved real-model runs and name their model and run ids. Take the improvement task from the Real_Model_Proposal of 6.5 and state that v2 was written from the Stub_Derived_Proposal
     - Show the Phase 1 comparison only if both benchmarks completed. Otherwise show only the guard refusing a Stub_Run comparison, with `protocol-stub` visible and narration identifying it as a test double
     - _Requirements: 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 25.1, 25.2_
 
-  - [ ] 15.6 Prepare the GitHub and hackathon submission materials
+  - [-] 15.6 Prepare the GitHub and hackathon submission materials
     - Owner decision of 2026-11-29: execute this task right after Task 10 together with 15.5, ahead of Tasks 11 and 12. Use placeholders only for results not yet available (v3 results). Finalize after the v3 report. Never fabricate a result. Link `docs/KIRO_USAGE.md` only once 15.4 has created it, otherwise leave a marked placeholder
     - Update the `README.md` setup instructions. Confirm `LICENSE`, and confirm that `THIRD_PARTY_NOTICES.md` includes PetShop CC-BY-4.0 and Loghub attribution
     - Write the Devpost text, the Kiro-usage explanation linking `docs/KIRO_USAGE.md`, and the Frankenstein category rationale in `docs/SUBMISSION.md`
