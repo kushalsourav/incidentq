@@ -61,6 +61,17 @@ describe('EvidenceChip', () => {
     expect(await screen.findByText('Connection pool wait timeout')).toBeInTheDocument()
     expect(screen.getByText('case_001.jsonl:3')).toBeInTheDocument()
   })
+  it('links the opened evidence to X-Ray when the stored row names its incident, and omits the link when it does not', async () => {
+    mockApi({ 'GET /api/evidence/ev_good': () => ({ body: { ...evidenceRow, incident_id: 'inc 1' } }), 'GET /api/evidence/ev_old': () => ({ body: { ...evidenceRow, incident_id: undefined } }) })
+    const { unmount } = render(<EvidenceChip id="ev_good" />)
+    await userEvent.click(screen.getByRole('button', { name: 'ev_good' }))
+    expect(await screen.findByRole('link', { name: 'Show in X-Ray' })).toHaveAttribute('href', `/xray/inc%201?evidence=${encodeURIComponent((evidenceRow as { id: string }).id)}`)
+    unmount()
+    render(<EvidenceChip id="ev_old" />)
+    await userEvent.click(screen.getByRole('button', { name: 'ev_old' }))
+    await screen.findByText('Connection pool wait timeout')
+    expect(screen.queryByRole('link', { name: 'Show in X-Ray' })).not.toBeInTheDocument()
+  })
   it('shows an error instead of invented content when the evidence is missing', async () => {
     mockApi({ 'GET /api/evidence/ev_nope': () => ({ status: 404, body: { detail: 'Evidence not found' } }) })
     render(<EvidenceChip id="ev_nope" invalidReason="not_in_incident" />)

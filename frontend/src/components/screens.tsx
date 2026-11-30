@@ -5,6 +5,7 @@ import { EvaluationLab } from './EvaluationLab'
 import { GraphScreen as GraphView } from './graph/GraphScreen'
 import { IncidentExplorer } from './IncidentExplorer'
 import { InvestigationStudio } from './InvestigationStudio'
+import { XRayScreen as XRayView } from './xray/XRayScreen'
 import { useApp } from './AppProvider'
 import { hrefFor, useNavigate } from '@/lib/nav'
 
@@ -36,7 +37,12 @@ export function DetectionScreen({ incidentId }: { incidentId: string }) {
   return <DetectionView key={id} incidentId={id} />
 }
 
-export function GraphScreen({ incidentId }: { incidentId: string }) {
+export function GraphScreen({ incidentId, evidenceId }: { incidentId: string; evidenceId?: string }) {
   const id = safeDecode(incidentId) as string
-  return <GraphView key={id} incidentId={id} />
+  return <GraphView key={id} incidentId={id} evidenceId={evidenceId} />
+}
+
+export function XRayScreen({ incidentId, evidenceId }: { incidentId: string; evidenceId?: string }) {
+  const id = safeDecode(incidentId) as string
+  return <XRayView key={id} incidentId={id} evidenceId={evidenceId} />
 }

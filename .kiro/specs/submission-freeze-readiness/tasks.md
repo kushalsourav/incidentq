@@ -584,21 +584,21 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - _Requirements: 5.7, 6.1, 6.3, 6.4, 6.5, 6.7, 6.9, 6.10, 6.11, 6.12_
 
 - [ ] 20. Incident X-Ray V1: evidence-first investigation workspace (owner priority 2026-11-29; existing data only, no new modules)
-  - [-] 20.1 Record provenance and baseline (no code)
+  - [x] 20.1 Record provenance and baseline (no code)
     - Append an entry to `docs/KIRO_BUILD_LOG.md` stating that `backend/data/incidentiq.sqlite` changed outside the agent's tasks: hash `e7cd8b4f…6da61` became `24ec7668…caaa`, and the new row is `eval_b9012ef68a694171`, which evaluates `run_3af348dbfb3743e5` and was created at `2026-11-29T16:23:10Z`. State that the cause is UNCONFIRMED, that the row is retained, that the database was neither restored nor deleted, and record the new baseline hash (full value)
     - Verify read-only (open with the `mode=ro&immutable=1` URI, never write) that only that `evaluations` row was added relative to the `e7cd8b4f…` state. Use the pre-6.5 backup and the 6.5 proposal rows to reason about the expected state, and compare the row count of every table. Record the per-table counts
     - Verify that no model request was made for that evaluation: check that the evaluation is a deterministic evaluator row, that no new `runs` or step rows exist, and that the request counter (`model_probe --capacity-only`, read-only) did not change because of it
     - Report the result without drawing conclusions about the cause
     - _Requirements: 12.6, 24.2, 24.6_
 
-  - [ ] 20.2 Add a bounded, paginated evidence read (the only backend change)
+  - [x] 20.2 Add a bounded, paginated evidence read (the only backend change)
     - Justification to record in the Build_Log: `GET /api/incidents/{id}/evidence` returns at most 200 rows ordered by `source_line` with no total, so dense incidents are silently truncated and the rows are not time-ordered
     - Write the failing-first tests in `backend/tests` first. They assert: defaults unchanged (200 rows, `source_line` order, existing `items` key); pagination covers all rows exactly once with no duplicates; time order is deterministic including ties and untimed rows; bounds are validated (HTTP 422 for `limit` outside 1..500, negative `offset`, unknown `order`); a GET still works with `INCIDENTIQ_PUBLIC_DEMO=on`; no ground-truth or Label_Field appears in the payload; the endpoint writes nothing
     - In `backend/app/store.py` `list_evidence` and `backend/app/main.py`, add optional query params `limit` (1..500, default 200), `offset` (>=0, default 0) and `order` (`time` or `line`, default `line`). `order=time` sorts timed rows by `ts_utc`, then `source_file`, `source_line`, `id`, with untimed rows last
     - Keep the `items` key and add `total`, `limit`, `offset` and `truncated`. The existing tests must pass unchanged
     - _Requirements: 10.4, 12.1, 12.2, 14.1, 14.3_
 
-  - [ ] 20.3 Build the pure X-Ray model with unit tests
+  - [x] 20.3 Build the pure X-Ray model with unit tests
     - Create `frontend/src/components/xray/xrayModel.ts` and `xrayModel.test.ts`. No network calls and no new dependency
     - Implement: evidence-to-event mapping (service lane, parsed time from `ts_utc` else `timestamp`, severity from `level` including an `unknown` severity, kind, and a separate untimed bucket that is not drawn on the canvas); deterministic ordering; time scale; filtering by time range, service, severity and evidence kind; clustering of dense events per lane in which every member id stays reachable (no information is hidden)
     - Implement citation linking from a saved run answer (`root_cause_evidence_ids`, claims, hypotheses). Ids in `citation_errors` are `invalid`. Ids not present in the loaded evidence are `missing`. An absent diagnosis or an `insufficient_evidence` answer is represented explicitly
@@ -606,7 +606,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Tests cover empty data, missing timestamps, a one-event incident, duplicate timestamps and a 500-event density
     - _Requirements: 10.4, 12.1, 24.7_
 
-  - [ ] 20.4 Build the canvas, inspector and filters
+  - [-] 20.4 Build the canvas, inspector and filters
     - Create the components in `frontend/src/components/xray/`: `XRayCanvas.tsx` (SVG lanes by a real time axis), `EventInspector.tsx`, `FilterBar.tsx` and `XRayScreen.tsx`. Use Tailwind and the existing styles, and `lucide-react` icons only
     - Markers are severity-aware and use BOTH colour and shape plus a text label. Cluster markers show a count and open a member list. Click, Enter and Space select an event. Navigation uses a roving tabindex (arrow keys move between events and lanes, Escape clears the selection). Focus is visible and ARIA roles and labels are set
     - Layout is desktop-first with a responsive stacked fallback. Empty, loading and error states are implemented

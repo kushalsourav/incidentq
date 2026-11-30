@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { EvidenceGraph, Timeline } from '@/lib/api'
 import { hrefFor, parsePath } from '@/lib/nav'
 import { GraphCanvas } from './GraphCanvas'
-import { GraphLegend, HypothesisExplorer, TimelineView } from './GraphScreen'
+import { GraphLegend, GraphScreen, HypothesisExplorer, TimelineView } from './GraphScreen'
 import { claimSubgraph, layoutGraph, neighborhood } from './layout'
 import { NodePanel } from './NodePanel'
 
@@ -111,6 +111,12 @@ describe('NodePanel', () => {
     expect(rec).toHaveTextContent('case_001.jsonl:3')
     expect(rec).toHaveTextContent('"host": "h1"')
   })
+  it('links an evidence node to the same event in X-Ray', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ id: 'e1', incident_id: 'inc 1', timestamp: null, ts_utc: null, service: 'db', level: 'ERROR', message: 'm', source_file: 'f', source_line: 1, attributes: '{}' }))))
+    render(<NodePanel node={graph.nodes[2]} graph={graph} incidentId="inc 1" onClose={vi.fn()} />)
+    expect(screen.getByRole('link', { name: 'Open in X-Ray' })).toHaveAttribute('href', '/xray/inc%201?evidence=e1')
+    await screen.findByLabelText('Original evidence record')
+  })
   it('labels AI claims and links to the run and evaluation', () => {
     render(<NodePanel node={graph.nodes[6]} graph={graph} incidentId="inc1" onClose={vi.fn()} />)
     expect(screen.getByText(/AI claim from model gpt-x/)).toBeInTheDocument()
@@ -137,5 +143,36 @@ describe('TimelineView', () => {
     await userEvent.click(screen.getByRole('button', { name: 'pool exhausted' }))
     expect(onSelect).toHaveBeenCalledWith('e1')
     expect(screen.getByText('1 item(s) without timestamps')).toBeInTheDocument()
+  })
+})
+describe('GraphScreen ?evidence=<id>', () => {
+  const timeline: Timeline = { items: [], untimed: [], total: 0, untimed_total: 0, limit: 200, note: 'Order in time is not evidence of causation.' }
+  const stub = () => vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const u = String(url)
+    if (u.includes('/graph')) return new Response(JSON.stringify(graph))
+    if (u.includes('/timeline')) return new Response(JSON.stringify(timeline))
+    if (u.includes('/investigations')) return new Response(JSON.stringify({ items: [] }))
+    return new Response(JSON.stringify({ id: 'e2', incident_id: 'inc1', timestamp: null, ts_utc: null, service: 'api', level: 'ERROR', message: 'timed out', source_file: 'f', source_line: 1, attributes: '{}' }))
+  }))
+  it('selects the named evidence node and links back to X-Ray', async () => {
+    stub()
+    render(<GraphScreen incidentId="inc1" evidenceId="e2" />)
+    const panel = await screen.findByLabelText('Selected node')
+    expect(panel).toHaveTextContent('evidence:e2')
+    expect(await within(panel).findByRole('link', { name: 'Open in X-Ray' })).toHaveAttribute('href', '/xray/inc1?evidence=e2')
+    expect(screen.getByRole('button', { name: 'evidence: timed out' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('link', { name: 'X-Ray' })).toHaveAttribute('href', '/xray/inc1')
+  })
+  it('says so when the evidence is not drawn in the graph, and selects nothing', async () => {
+    stub()
+    render(<GraphScreen incidentId="inc1" evidenceId="missing" />)
+    expect(await screen.findByText(/Evidence missing is not drawn in this graph/)).toBeInTheDocument()
+    expect(screen.queryByLabelText('Selected node')).not.toBeInTheDocument()
+  })
+  it('leaves the selection empty without the parameter', async () => {
+    stub()
+    render(<GraphScreen incidentId="inc1" />)
+    await screen.findByRole('group', { name: 'Evidence graph' })
+    expect(screen.queryByLabelText('Selected node')).not.toBeInTheDocument()
   })
 })

@@ -1,7 +1,9 @@
 'use client'
 
+import Link from 'next/link'
 import { useState } from 'react'
 import { api, type Evidence } from '@/lib/api'
+import { hrefFor } from '@/lib/nav'
 
 /** A citation: shows the evidence id, and on click loads the stored evidence row from the API. */
 export function EvidenceChip({ id, invalidReason }: { id: string; invalidReason?: string }) {
@@ -31,6 +33,7 @@ export function EvidenceChip({ id, invalidReason }: { id: string; invalidReason?
         <span className="chip-top"><span className={'level ' + data.level.toLowerCase()}>{data.level}</span><b>{data.service}</b><small>{data.ts_utc || data.timestamp || 'No timestamp'}</small></span>
         <span className="chip-msg">{data.message}</span>
         <span className="chip-meta">{data.source_file}:{data.source_line}</span>
+        {data.incident_id && <Link href={hrefFor({ screen: 'xray', incidentId: data.incident_id, evidenceId: data.id })}>Show in X-Ray</Link>}
       </>}
     </span>}
   </span>

@@ -1,6 +1,6 @@
 import { GraphScreen } from '@/components/screens'
-
-export default async function GraphPage({ params }: { params: Promise<{ incidentId: string }> }) {
+export default async function GraphPage({ params, searchParams }: { params: Promise<{ incidentId: string }>; searchParams: Promise<{ evidence?: string | string[] }> }) {
   const { incidentId } = await params
-  return <GraphScreen incidentId={incidentId} />
+  const { evidence } = await searchParams
+  return <GraphScreen incidentId={incidentId} evidenceId={(Array.isArray(evidence) ? evidence[0] : evidence) || undefined} />
 }

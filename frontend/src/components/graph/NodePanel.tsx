@@ -41,7 +41,7 @@ export function NodePanel({ node, graph, incidentId, onClose }: { node: GraphNod
       <h3 className="mt-1 font-display text-sm leading-snug">{node.label}</h3>
       <code className="text-[10.5px] text-[#7d92a6]">{node.ref}</code></div>
       <button type="button" className="ghost !px-2 !py-1" onClick={onClose} aria-label="Close node details">×</button></div>
-    {node.kind === 'evidence' && <EvidenceRecord id={node.id.slice(3)} />}
+    {node.kind === 'evidence' && <><EvidenceRecord id={node.id.slice(3)} /><Link className="w-fit" href={hrefFor({ screen: 'xray', incidentId, evidenceId: node.id.slice(3) })}>Open in X-Ray</Link></>}
     {(node.kind === 'anomaly' || node.kind === 'change') && <>
       <p><code>{node.rule_id}</code> · {node.basis} · severity {node.severity}{node.at ? ` · ${node.at}` : ''}</p>
       {node.kind === 'change' && <p className="text-[#c9b98f]">A change event, shown for context. It is not evidence of a failure by itself.</p>}

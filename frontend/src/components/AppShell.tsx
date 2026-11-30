@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import type { ReactNode } from 'react'
-import { Activity, AlertTriangle, Bell, ClipboardCheck, Database, GitCompareArrows, Network, Radar, RefreshCw, ShieldAlert } from 'lucide-react'
+import { Activity, AlertTriangle, Bell, ClipboardCheck, Database, GitCompareArrows, Network, Radar, RefreshCw, ScanSearch, ShieldAlert } from 'lucide-react'
 import { hrefFor, parsePath } from '@/lib/nav'
 import { useApp } from './AppProvider'
 
@@ -15,6 +15,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const nav = [
     { screen: 'incidents', label: 'Incident Explorer', icon: <Activity size={17} />, href: hrefFor({ screen: 'incidents', incidentId: activeId || undefined }) },
     { screen: 'detection', label: 'Detection & Incident', icon: <Radar size={17} />, href: activeId ? hrefFor({ screen: 'detection', incidentId: activeId }) : '/incidents' },
+    { screen: 'xray', label: 'Incident X-Ray', icon: <ScanSearch size={17} />, href: activeId ? hrefFor({ screen: 'xray', incidentId: activeId }) : '/incidents' },
     { screen: 'graph', label: 'Evidence Graph', icon: <Network size={17} />, href: activeId ? hrefFor({ screen: 'graph', incidentId: activeId }) : '/incidents' },
     { screen: 'investigate', label: 'AI Investigation', icon: <ShieldAlert size={17} />, href: activeId ? hrefFor({ screen: 'investigate', incidentId: activeId }) : '/incidents' },
     { screen: 'evaluation', label: 'Evaluation Lab', icon: <ClipboardCheck size={17} />, href: activeId ? hrefFor({ screen: 'evaluation', incidentId: activeId }) : '/incidents' },

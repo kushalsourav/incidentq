@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, type EvidenceGraph, type Epistemic, type Run, type Timeline, type TimelineItem } from '@/lib/api'
 import { hrefFor } from '@/lib/nav'
 import { ChipList } from '../EvidenceChip'
@@ -56,7 +56,7 @@ export function TimelineView({ timeline, onSelectEvidence }: { timeline: Timelin
   </div>
 }
 
-export function GraphScreen({ incidentId }: { incidentId: string }) {
+export function GraphScreen({ incidentId, evidenceId }: { incidentId: string; evidenceId?: string }) {
   const [graph, setGraph] = useState<EvidenceGraph | null>(null)
   const [timeline, setTimeline] = useState<Timeline | null>(null)
   const [runs, setRuns] = useState<Run[]>([])
@@ -68,6 +68,8 @@ export function GraphScreen({ incidentId }: { incidentId: string }) {
   const [claim, setClaim] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [notice, setNotice] = useState('')
+  const appliedFor = useRef<string | undefined>(undefined)
   const enc = encodeURIComponent(incidentId)
 
   const load = useCallback(async () => {
@@ -83,6 +85,15 @@ export function GraphScreen({ incidentId }: { incidentId: string }) {
   }, [enc, runId, service, minLevel])
   useEffect(() => { void load() }, [load])
 
+  // `?evidence=<id>` (from X-Ray): select that evidence node once, the first time a graph is available for this id.
+  useEffect(() => {
+    if (!evidenceId) { appliedFor.current = undefined; setNotice(''); return }
+    if (!graph || appliedFor.current === evidenceId) return
+    appliedFor.current = evidenceId
+    if (graph.nodes.some(n => n.id === `ev:${evidenceId}`)) { setSelected(`ev:${evidenceId}`); setNotice('') }
+    else setNotice(`Evidence ${evidenceId} is not drawn in this graph. It may be hidden by the filters or beyond the graph's evidence limit (${graph.counts.evidence_shown} of ${graph.counts.evidence_total} rows shown).`)
+  }, [evidenceId, graph])
+
   const visible = useMemo<EvidenceGraph | null>(() => {
     if (!graph) return null
     if (showInferred) return graph
@@ -95,7 +106,7 @@ export function GraphScreen({ incidentId }: { incidentId: string }) {
   return <section className="studio">
     <div className="panel">
       <div className="panel-title"><div><h2>Evidence graph</h2><small>Built on request from stored evidence, detection runs, investigation citations and evaluations.</small></div>
-        <div className="actions"><Link className="ghost no-underline" href={hrefFor({ screen: 'detection', incidentId })}>Detection</Link><Link className="ghost no-underline" href={hrefFor({ screen: 'investigate', incidentId })}>Investigate</Link></div></div>
+        <div className="actions"><Link className="ghost no-underline" href={hrefFor({ screen: 'xray', incidentId })}>X-Ray</Link><Link className="ghost no-underline" href={hrefFor({ screen: 'detection', incidentId })}>Detection</Link><Link className="ghost no-underline" href={hrefFor({ screen: 'investigate', incidentId })}>Investigate</Link></div></div>
       <div className="flex flex-wrap items-center gap-3 border-b border-[#27384b] px-5 py-3 text-xs">
         <label className="flex items-center gap-1">Service<select aria-label="Filter by service" value={service} onChange={e => setService(e.target.value)} className="rounded border border-[#34495d] bg-[#0f1824] px-2 py-1 text-[#d6e6f2]">
           <option value="">all</option>{graph?.services.map(s => <option key={s} value={s}>{s}</option>)}</select></label>
@@ -109,6 +120,7 @@ export function GraphScreen({ incidentId }: { incidentId: string }) {
       {graph && <p className="mx-5 mt-3 rounded-md border border-[#6b5a33] bg-[#332d1e] px-3 py-2 text-[11.5px] text-[#f0d9a3]" role="note">{graph.banner}</p>}
       {graph && <GraphLegend legend={graph.legend} />}
       {graph?.notes.map((n, i) => <p key={i} className="mx-5 text-[11px] text-[#8ea2b4]">{n}</p>)}
+      {notice && <p className="warn-box mx-5 mt-3" role="status">{notice}</p>}
       {error && <div className="error mx-5 mt-3" role="alert">{error}</div>}
       {loading && !graph && <p className="empty" role="status">Building graph…</p>}
       {visible && (visible.nodes.length === 0 ? <p className="empty">Nothing matches these filters.</p>

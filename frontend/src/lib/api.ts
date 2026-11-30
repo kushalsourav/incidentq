@@ -6,7 +6,7 @@ export const API = ''
 
 export type Provenance = { dataset?: string; authentic?: boolean; upstream?: string; commit?: string; path?: string; license?: string; terms?: string; citation?: string | string[]; labels?: string; labels_excluded?: string; untimed_records?: number; location?: string; split?: string; live_source_id?: string }
 export type Incident = { id: string; title: string; source_kind: string; status: string; severity: string; event_count: number; created_at: string; provenance?: Provenance }
-export type Evidence = { id: string; timestamp: string | null; ts_utc?: string | null; service: string; level: string; message: string; source_file: string; source_line: number; source_alias?: string; kind?: string }
+export type Evidence = { id: string; timestamp: string | null; ts_utc?: string | null; service: string; level: string; message: string; source_file: string; source_line: number; source_alias?: string; kind?: string; incident_id?: string; attributes?: string }
 /** Response of GET /api/incidents/{id}/evidence (bounded, paginated; `truncated` is true when rows remain after this page). */
 export type EvidencePage = { items: Evidence[]; total: number; limit: number; offset: number; truncated: boolean }
 export type Health = { status: string; phase: string; ai_investigator_available: boolean; ai_investigator_reason: string | null; evaluator_version: string; read_only?: boolean }

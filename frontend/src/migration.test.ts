@@ -46,7 +46,7 @@ describe('Vite remnants are gone', () => {
 describe('App Router structure', () => {
   const routes = [
     'app/layout.tsx', 'app/page.tsx', 'app/loading.tsx', 'app/error.tsx', 'app/not-found.tsx',
-    'app/incidents/[[...incidentId]]/page.tsx', 'app/investigate/[incidentId]/[[...runId]]/page.tsx', 'app/evaluation/[incidentId]/[[...runId]]/page.tsx',
+    'app/incidents/[[...incidentId]]/page.tsx', 'app/xray/[incidentId]/page.tsx', 'app/graph/[incidentId]/page.tsx', 'app/investigate/[incidentId]/[[...runId]]/page.tsx', 'app/evaluation/[incidentId]/[[...runId]]/page.tsx',
   ]
   it.each(routes)('has %s', file => { expect(existsSync(join(src, file))).toBe(true) })
   it('marks interactive modules as Client Components and keeps route pages as Server Components', () => {
@@ -68,12 +68,21 @@ describe('routes map to the old hash routes', () => {
     ['/investigate/sample_checkout', { screen: 'investigate', incidentId: 'sample_checkout', runId: undefined }],
     ['/investigate/sample_checkout/run_1', { screen: 'investigate', incidentId: 'sample_checkout', runId: 'run_1' }],
     ['/evaluation/sample_checkout/run_1', { screen: 'evaluation', incidentId: 'sample_checkout', runId: 'run_1' }],
+    ['/xray/sample_checkout', { screen: 'xray', incidentId: 'sample_checkout', evidenceId: undefined }],
+    ['/xray/sample_checkout?evidence=ev_1', { screen: 'xray', incidentId: 'sample_checkout', evidenceId: 'ev_1' }],
+    ['/graph/sample_checkout?evidence=a%2Fb', { screen: 'graph', incidentId: 'sample_checkout', evidenceId: 'a/b' }],
     ['/unknown', { screen: 'incidents', incidentId: undefined }],
   ])('parses %s', (path, route) => { expect(parsePath(path)).toEqual(route) })
   it('round-trips and encodes ids', () => {
     const r = { screen: 'evaluation', incidentId: 'a/b c', runId: 'r?1' } as const
     expect(parsePath(hrefFor(r))).toEqual(r)
     expect(hrefFor(r)).toBe('/evaluation/a%2Fb%20c/r%3F1')
+  })
+  it('builds X-Ray and graph links with an optional encoded evidence id, and round-trips them', () => {
+    expect(hrefFor({ screen: 'xray', incidentId: 'inc 1' })).toBe('/xray/inc%201')
+    expect(hrefFor({ screen: 'xray', incidentId: 'inc1', evidenceId: 'e/1 ?&' })).toBe('/xray/inc1?evidence=e%2F1%20%3F%26')
+    expect(hrefFor({ screen: 'graph', incidentId: 'inc1', evidenceId: 'e1' })).toBe('/graph/inc1?evidence=e1')
+    for (const r of [{ screen: 'xray', incidentId: 'a/b', evidenceId: 'x?y=1&z' }, { screen: 'graph', incidentId: 'a b', evidenceId: 'e#1' }] as const) expect(parsePath(hrefFor(r))).toEqual(r)
   })
 })
 
