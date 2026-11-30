@@ -1,10 +1,11 @@
 """Investigation and evaluation endpoints. Local development only: unauthenticated, not for public exposure."""
 from __future__ import annotations
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from . import runs_store as rs
 from .evaluation import service as evaluation_service
 from .evaluation.scoring import EVALUATOR_VERSION
-from .improvement.versions import active_config
+from .improvement.versions import VersionError, active_config, config_for
 from .investigator.model_policy import incident_problem
 from .investigator.provider import ModelProvider, ProviderUnavailable, get_provider, provider_status
 from .investigator.runner import execute_run
@@ -30,13 +31,31 @@ def provider_source() -> EnvProviderSource:
 EVAL_STATUS = {"run_not_found": 404, "run_not_terminal": 409, "run_integrity": 422, "label_invalid": 500, "label_unresolvable": 500}
 
 
+class StartInvestigationIn(BaseModel):
+    """Optional body. `agent_version` runs that version for this one run only; it never activates it. Omitted means the active version."""
+    model_config = ConfigDict(extra="forbid")
+    agent_version: str | None = Field(default=None, max_length=40)
+
+    @field_validator("agent_version")
+    @classmethod
+    def _not_null(cls, value):  # runs only when the key is sent, so an explicit null is refused instead of silently meaning "active"
+        if value is None:
+            raise ValueError("agent_version must be a version name such as v3 (omit the key to use the active version)")
+        return value
+
+
 @router.post("/api/incidents/{incident_id}/investigations", status_code=202)
-def start_investigation(incident_id: str, background: BackgroundTasks, source=Depends(provider_source)):
+def start_investigation(incident_id: str, background: BackgroundTasks, source=Depends(provider_source), body: StartInvestigationIn | None = None):
     incident = get_incident(incident_id)
     if not incident:
         raise HTTPException(404, "Incident not found")
     if incident["status"] == "merged":
         raise HTTPException(409, "This incident was merged into another; investigate the target incident")
+    requested = body.agent_version if body else None
+    try:
+        config = config_for(requested) if requested is not None else active_config()  # an explicit version never falls back to the active one
+    except VersionError as exc:
+        raise HTTPException(422, str(exc)) from exc
     try:
         provider = source.get()
     except ProviderUnavailable as exc:
@@ -44,7 +63,6 @@ def start_investigation(incident_id: str, background: BackgroundTasks, source=De
     blocked = incident_problem(provider, incident)
     if blocked:
         raise HTTPException(403, blocked)
-    config = active_config()
     try:
         run = rs.create_run(incident_id, agent_config_version=config.version, agent_config_hash=config.config_hash, provider=provider.name,
                             model_id=provider.model_id, temperature=config.temperature, limits=config.limits.as_dict(), prompt_hash=config.prompt_hash)
