@@ -11,7 +11,7 @@ test.afterAll(async () => { await page.close() })
 
 test('X-Ray opens from the incident explorer, plots one lane per service and selects an event by click', async () => {
   await page.goto('/incidents/sample_checkout')
-  await page.getByRole('link', { name: 'X-Ray' }).first().click()
+  await page.getByRole('main').getByRole('link', { name: 'X-Ray', exact: true }).click()  // not the sidebar 'Incident X-Ray' link: its href is /incidents until the incident list has loaded (Task 21.3)
   await expect(page).toHaveURL(/\/xray\/sample_checkout$/)
   await expect(page.getByRole('region', { name: 'Incident evidence timeline' })).toBeVisible()
   for (const lane of ['payment-api', 'checkout-api', 'db']) await expect(page.getByRole('group', { name: new RegExp(`^Lane ${lane}, `) })).toBeVisible()
@@ -108,7 +108,7 @@ test('complete path: explorer, incident, X-Ray, mouse selection shows the stored
   await page.goto('/incidents')
   await page.getByRole('link', { name: /Checkout timeout/ }).click()
   await expect(page).toHaveURL(/\/incidents\/sample_checkout$/)
-  await page.getByRole('link', { name: 'X-Ray' }).first().click()
+  await page.getByRole('main').getByRole('link', { name: 'X-Ray', exact: true }).click()  // not the sidebar 'Incident X-Ray' link: its href is /incidents until the incident list has loaded (Task 21.3)
   await expect(page).toHaveURL(/\/xray\/sample_checkout$/)
   const canvas = page.getByRole('region', { name: 'Incident evidence timeline' })
   await expect(canvas).toBeVisible()

@@ -15,7 +15,8 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   reporter: [['list']],
-  use: { baseURL: `http://localhost:${FRONT}`, trace: 'retain-on-failure' },
+  // Diagnostics stay enabled (Task 21.3): a failing test keeps its trace, screenshot and video under test-results/ (git-ignored).
+  use: { baseURL: `http://localhost:${FRONT}`, trace: 'retain-on-failure', screenshot: 'only-on-failure', video: 'retain-on-failure' },
   webServer: [
     { command: 'node e2e/stub-model.mjs', url: `http://127.0.0.1:${STUB}`, env: { STUB_PORT: String(STUB), BACKEND_URL: `http://127.0.0.1:${BACK}` }, reuseExistingServer: false,
       timeout: 20_000, gracefulShutdown: { signal: 'SIGTERM', timeout: 2000 } },
