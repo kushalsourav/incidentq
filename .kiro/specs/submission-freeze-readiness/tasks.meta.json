@@ -457,6 +457,25 @@
         "executionId": "348261e0-7c2e-49ca-8651-2abe82c7da92",
         "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
         "timestamp": 1795969332802
+      },
+      {
+        "executionId": "348261e0-7c2e-49ca-8651-2abe82c7da92",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795969817168
+      }
+    ],
+    "7.5 Write a frontend property test for public-demo method blocking": [
+      {
+        "executionId": "348261e0-7c2e-49ca-8651-2abe82c7da92",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1795969817622
+      }
+    ],
+    "20.1 Record provenance and baseline (no code)": [
+      {
+        "executionId": "16b6f35f-1b55-405c-abf3-830357444270",
+        "chatSessionId": "sess_73bad5dc-7a4b-4f49-82ec-d9ac662dfda7",
+        "timestamp": 1796004421074
       }
     ]
   }

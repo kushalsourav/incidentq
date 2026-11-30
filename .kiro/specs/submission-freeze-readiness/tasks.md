@@ -253,12 +253,12 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - If the label is missing, write the failing test first, then add the label in the existing component
     - _Requirements: 14.4, 14.5, 12.1_
 
-  - [-]* 7.4 Write a backend property test for public-demo route blocking
+  - [x]* 7.4 Write a backend property test for public-demo route blocking
     - **Property 10: Every non-GET route is blocked in public-demo mode (backend)**
     - In `backend/tests/test_readonly.py`, use Hypothesis to sample registered non-GET routes, methods and path parameters, and assert HTTP 403 under `INCIDENTIQ_PUBLIC_DEMO=on`. Use at least 100 examples
     - **Validates: Requirements 14.1, 14.3**
 
-  - [ ]* 7.5 Write a frontend property test for public-demo method blocking
+  - [x]* 7.5 Write a frontend property test for public-demo method blocking
     - **Property 10: Every non-GET `/api/*` request is refused by the Frontend_Proxy**
     - In `frontend/src/server/backend-proxy.test.ts`, use fast-check to generate `/api/*` paths and methods other than GET/HEAD, and assert refusal with no upstream fetch. Use at least 100 runs
     - **Validates: Requirements 14.2**
@@ -583,6 +583,73 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Ensure all tests pass, ask the user if questions arise.
     - _Requirements: 5.7, 6.1, 6.3, 6.4, 6.5, 6.7, 6.9, 6.10, 6.11, 6.12_
 
+- [ ] 20. Incident X-Ray V1: evidence-first investigation workspace (owner priority 2026-11-29; existing data only, no new modules)
+  - [-] 20.1 Record provenance and baseline (no code)
+    - Append an entry to `docs/KIRO_BUILD_LOG.md` stating that `backend/data/incidentiq.sqlite` changed outside the agent's tasks: hash `e7cd8b4f…6da61` became `24ec7668…caaa`, and the new row is `eval_b9012ef68a694171`, which evaluates `run_3af348dbfb3743e5` and was created at `2026-11-29T16:23:10Z`. State that the cause is UNCONFIRMED, that the row is retained, that the database was neither restored nor deleted, and record the new baseline hash (full value)
+    - Verify read-only (open with the `mode=ro&immutable=1` URI, never write) that only that `evaluations` row was added relative to the `e7cd8b4f…` state. Use the pre-6.5 backup and the 6.5 proposal rows to reason about the expected state, and compare the row count of every table. Record the per-table counts
+    - Verify that no model request was made for that evaluation: check that the evaluation is a deterministic evaluator row, that no new `runs` or step rows exist, and that the request counter (`model_probe --capacity-only`, read-only) did not change because of it
+    - Report the result without drawing conclusions about the cause
+    - _Requirements: 12.6, 24.2, 24.6_
+
+  - [ ] 20.2 Add a bounded, paginated evidence read (the only backend change)
+    - Justification to record in the Build_Log: `GET /api/incidents/{id}/evidence` returns at most 200 rows ordered by `source_line` with no total, so dense incidents are silently truncated and the rows are not time-ordered
+    - Write the failing-first tests in `backend/tests` first. They assert: defaults unchanged (200 rows, `source_line` order, existing `items` key); pagination covers all rows exactly once with no duplicates; time order is deterministic including ties and untimed rows; bounds are validated (HTTP 422 for `limit` outside 1..500, negative `offset`, unknown `order`); a GET still works with `INCIDENTIQ_PUBLIC_DEMO=on`; no ground-truth or Label_Field appears in the payload; the endpoint writes nothing
+    - In `backend/app/store.py` `list_evidence` and `backend/app/main.py`, add optional query params `limit` (1..500, default 200), `offset` (>=0, default 0) and `order` (`time` or `line`, default `line`). `order=time` sorts timed rows by `ts_utc`, then `source_file`, `source_line`, `id`, with untimed rows last
+    - Keep the `items` key and add `total`, `limit`, `offset` and `truncated`. The existing tests must pass unchanged
+    - _Requirements: 10.4, 12.1, 12.2, 14.1, 14.3_
+
+  - [ ] 20.3 Build the pure X-Ray model with unit tests
+    - Create `frontend/src/components/xray/xrayModel.ts` and `xrayModel.test.ts`. No network calls and no new dependency
+    - Implement: evidence-to-event mapping (service lane, parsed time from `ts_utc` else `timestamp`, severity from `level` including an `unknown` severity, kind, and a separate untimed bucket that is not drawn on the canvas); deterministic ordering; time scale; filtering by time range, service, severity and evidence kind; clustering of dense events per lane in which every member id stays reachable (no information is hidden)
+    - Implement citation linking from a saved run answer (`root_cause_evidence_ids`, claims, hypotheses). Ids in `citation_errors` are `invalid`. Ids not present in the loaded evidence are `missing`. An absent diagnosis or an `insufficient_evidence` answer is represented explicitly
+    - Add a guard test that the model never derives a causal or propagation edge from timing
+    - Tests cover empty data, missing timestamps, a one-event incident, duplicate timestamps and a 500-event density
+    - _Requirements: 10.4, 12.1, 24.7_
+
+  - [ ] 20.4 Build the canvas, inspector and filters
+    - Create the components in `frontend/src/components/xray/`: `XRayCanvas.tsx` (SVG lanes by a real time axis), `EventInspector.tsx`, `FilterBar.tsx` and `XRayScreen.tsx`. Use Tailwind and the existing styles, and `lucide-react` icons only
+    - Markers are severity-aware and use BOTH colour and shape plus a text label. Cluster markers show a count and open a member list. Click, Enter and Space select an event. Navigation uses a roving tabindex (arrow keys move between events and lanes, Escape clears the selection). Focus is visible and ARIA roles and labels are set
+    - Layout is desktop-first with a responsive stacked fallback. Empty, loading and error states are implemented
+    - The inspector shows the exact stored message, the raw and UTC timestamps, service, source alias, source `file:line`, kind, attributes as pretty JSON (an empty `{}` is handled), the evidence id (copyable) and the validity of any citation
+    - Write component tests with Vitest and Testing Library
+    - _Requirements: 12.1, 14.4, 24.7_
+
+  - [ ] 20.5 Add the route, navigation and graph linking
+    - Create the route `frontend/src/app/xray/[incidentId]/page.tsx`. Extend `frontend/src/lib/nav.ts` (`Route` union, `parsePath`, `hrefFor`) and its tests
+    - Add an "X-Ray" link in `IncidentExplorer` next to Detection and Investigate, and in the graph screen
+    - Implement bidirectional selection: X-Ray to graph (link to `/graph/{id}?evidence=<evidence id>`, which the existing `GraphScreen` must honour by selecting that evidence node, with minimal added support) and graph to X-Ray (link with `?evidence=<id>`, which X-Ray honours on load). Add links from the existing `EvidenceChip`, investigation and evaluation screens to select the same event where this is cheap
+    - Preserve all existing navigation and screens, and keep their tests passing
+    - _Requirements: 12.1, 14.4, 24.7_
+
+  - [ ] 20.6 Add the Investigation Lens (saved data only)
+    - For an incident with saved runs, read `GET /api/incidents/{id}/investigations` and `GET /api/investigations/{run_id}`. Default to the latest run and add a run selector when several exist
+    - Show the model's root cause, or an explicit state: "no diagnosis", "insufficient evidence" or "run failed (reason)". Show saved-run provenance: run id, model id, agent version, config hash and the wording "saved run, not live"
+    - Highlight cited evidence ids on the canvas (ring and legend). Clicking a cited id chip selects the same event on the canvas
+    - Show hypotheses with supporting and contradicting evidence ids ONLY where they are stored. Show invalid citations, missing evidence and unsuccessful runs clearly
+    - Never draw a causal arrow from temporal proximity. If the existing graph supplies observed dependency edges, show them styled differently from inferred or hypothesised edges, with the labels of the existing epistemic classes. Otherwise omit edges
+    - Make no model call and no network call beyond the saved-data GETs. Write component tests
+    - _Requirements: 12.1, 14.4, 14.5, 24.6_
+
+  - [ ] 20.7 Add the Trust Lens (existing results only)
+    - Show the latest evaluation's verification status (verified, unverified, partially_verified, failed or withheld), the score, the score-cap note, the failure codes, and flagged evidence refs where metrics or failures carry real `refs.evidence_ids`
+    - Read only the SANITIZED list endpoint `GET /api/investigations/{run_id}/evaluations`. Do not read `GET /api/evaluations/{id}`, which returns ground truth for dev cases by design
+    - Never display ground truth, expected outcomes or label text. Held-out data shows "withheld". State that model confidence is self-reported and is not verification. Show no invented coverage or hypothesis-quality metrics. Link to the existing Evaluation Lab screen for details
+    - Write component tests, including a test that no label or expected-outcome wording is rendered for a dev case and a held-out case
+    - _Requirements: 10.4, 10.13, 12.1, 14.4_
+
+  - [ ] 20.8 Complete the tests and the end-to-end test
+    - Confirm the unit and component tests of 20.3 to 20.7 are complete. Add a public-demo test that the X-Ray page issues only GET requests and renders with no model key set
+    - Add a Playwright test in `frontend/e2e`, following the existing e2e conventions with a stub backend and its own database (never the real database). It covers: open an incident, open X-Ray, select an event, the inspector shows the original stored evidence, cited evidence is highlighted for a saved run, clicking a cited id selects the same event, and Escape or back returns to the canvas. Add a keyboard-only selection path
+    - Run frontend `npm run typecheck`, `npm test` and `npm run e2e`, backend `.venv/bin/python -m pytest -q` and `scripts/hooks/check.sh all`
+    - Hash `backend/data/incidentiq.sqlite` before and after the runs and expect `24ec7668…caaa` unchanged
+    - _Requirements: 12.2, 14.1, 14.2, 14.4, 24.7, 24.9_
+
+  - [ ] 20.9 Checkpoint: write the build log entry, commit and tag `xray-v1`
+    - Append to `docs/KIRO_BUILD_LOG.md`: what was built, which existing APIs and components were reused, the one backend change, the test counts, and screenshots if a headless browser is available. Record the known limitations: the stored controlled incidents have only 6 to 7 evidence events each with empty attributes, and no PetShop or Loghub import into the real database was performed
+    - No deployment and no push. Commit with explicit paths (never `git add -A`) and create the tag `xray-v1`. Do not start the Story UI
+    - Ensure all tests pass, ask the user if questions arise.
+    - _Requirements: 12.2, 24.2, 24.7, 24.9, 24.10_
+
 ## Notes
 
 - **Deadline:** all work is planned to finish before Friday 4 December 2026. Phase 1 and the submission blockers come first (Requirement 26.2).
@@ -603,6 +670,8 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
 6. The Demo_Script (15.5) and the Submission_Materials (15.6) move ahead of optional Phase 2 (Tasks 11 and 12). Their numbering is unchanged. They are executed right after Task 10. The earlier "Ordering decision for the User" paragraph of this Notes section is resolved by this decision and no longer applies. Content about Phase 1 or v3 results is drafted with placeholders only for results not yet available, and is finalised after the v3 report. No result is ever fabricated.
 7. Inference stays free-only. All existing tests stay intact. The Demo_Snapshot stays out of Git.
 8. Optional property-based tests (marked `*`) stay deferred.
+
+- **Owner decision 2026-11-29:** Incident X-Ray V1 is inserted ahead of the remaining Task 15.5/15.6 drafting and Tasks 17–19; Story UI is NOT started; the extra evaluation row `eval_b9012ef68a694171` on `run_3af348dbfb3743e5` is retained, provenance unconfirmed, DB not restored or deleted; 11 other decisions unchanged. Task 20 is not covered by `requirements.md`, which was not changed, so its `_Requirements:_` lines cite the nearest existing requirements only. Task 20 makes no model request and uses only saved data. Execution order: 20.1, 20.2 and 20.3 (independent files), then 20.4, 20.5, 20.6, 20.7, 20.8 and 20.9 in sequence, because 20.4 to 20.7 edit the same X-Ray screen files. 20.9 is the last wave of Task 20. After it, the earlier execution order resumes at 15.5 and 15.6, then Tasks 17 to 19.
 
 ### Execution order
 
@@ -643,43 +712,50 @@ Within Task 17, the sub-tasks run in the order 17.4, 17.5, 17.1, 17.2, 17.3 beca
     { "id": 23, "tasks": ["6.5", "6.6", "7.4", "7.5"] },
     { "id": 24, "tasks": ["6.7", "9.1", "9.2"] },
     { "id": 25, "tasks": ["10"] },
-    { "id": 26, "tasks": ["15.5", "15.6"] },
-    { "id": 27, "tasks": ["17.4", "17.5"] },
-    { "id": 28, "tasks": ["17.1"] },
-    { "id": 29, "tasks": ["17.2"] },
-    { "id": 30, "tasks": ["17.3"] },
-    { "id": 31, "tasks": ["17.6"] },
-    { "id": 32, "tasks": ["18.1"] },
-    { "id": 33, "tasks": ["18.2"] },
-    { "id": 34, "tasks": ["18.3"] },
-    { "id": 35, "tasks": ["18.4"] },
-    { "id": 36, "tasks": ["18.5"] },
-    { "id": 37, "tasks": ["19.1"] },
-    { "id": 38, "tasks": ["19.2"] },
-    { "id": 39, "tasks": ["8.1"] },
-    { "id": 40, "tasks": ["8.3"] },
-    { "id": 41, "tasks": ["8.4"] },
-    { "id": 42, "tasks": ["11.1", "11.2", "11.3", "11.7"] },
-    { "id": 43, "tasks": ["11.4", "11.5", "11.6"] },
-    { "id": 44, "tasks": ["11.8"] },
-    { "id": 45, "tasks": ["11.9"] },
-    { "id": 46, "tasks": ["11.10"] },
-    { "id": 47, "tasks": ["11.11"] },
-    { "id": 48, "tasks": ["11.12"] },
-    { "id": 49, "tasks": ["12"] },
-    { "id": 50, "tasks": ["13.1", "13.2", "13.7"] },
-    { "id": 51, "tasks": ["13.3"] },
-    { "id": 52, "tasks": ["13.4"] },
-    { "id": 53, "tasks": ["13.5", "13.6"] },
-    { "id": 54, "tasks": ["13.8"] },
-    { "id": 55, "tasks": ["13.9"] },
-    { "id": 56, "tasks": ["14"] },
-    { "id": 57, "tasks": ["15.1"] },
-    { "id": 58, "tasks": ["15.2"] },
-    { "id": 59, "tasks": ["15.3"] },
-    { "id": 60, "tasks": ["15.4"] },
-    { "id": 61, "tasks": ["15.7"] },
-    { "id": 62, "tasks": ["16"] }
+    { "id": 26, "tasks": ["20.1", "20.2", "20.3"] },
+    { "id": 27, "tasks": ["20.4"] },
+    { "id": 28, "tasks": ["20.5"] },
+    { "id": 29, "tasks": ["20.6"] },
+    { "id": 30, "tasks": ["20.7"] },
+    { "id": 31, "tasks": ["20.8"] },
+    { "id": 32, "tasks": ["20.9"] },
+    { "id": 33, "tasks": ["15.5", "15.6"] },
+    { "id": 34, "tasks": ["17.4", "17.5"] },
+    { "id": 35, "tasks": ["17.1"] },
+    { "id": 36, "tasks": ["17.2"] },
+    { "id": 37, "tasks": ["17.3"] },
+    { "id": 38, "tasks": ["17.6"] },
+    { "id": 39, "tasks": ["18.1"] },
+    { "id": 40, "tasks": ["18.2"] },
+    { "id": 41, "tasks": ["18.3"] },
+    { "id": 42, "tasks": ["18.4"] },
+    { "id": 43, "tasks": ["18.5"] },
+    { "id": 44, "tasks": ["19.1"] },
+    { "id": 45, "tasks": ["19.2"] },
+    { "id": 46, "tasks": ["8.1"] },
+    { "id": 47, "tasks": ["8.3"] },
+    { "id": 48, "tasks": ["8.4"] },
+    { "id": 49, "tasks": ["11.1", "11.2", "11.3", "11.7"] },
+    { "id": 50, "tasks": ["11.4", "11.5", "11.6"] },
+    { "id": 51, "tasks": ["11.8"] },
+    { "id": 52, "tasks": ["11.9"] },
+    { "id": 53, "tasks": ["11.10"] },
+    { "id": 54, "tasks": ["11.11"] },
+    { "id": 55, "tasks": ["11.12"] },
+    { "id": 56, "tasks": ["12"] },
+    { "id": 57, "tasks": ["13.1", "13.2", "13.7"] },
+    { "id": 58, "tasks": ["13.3"] },
+    { "id": 59, "tasks": ["13.4"] },
+    { "id": 60, "tasks": ["13.5", "13.6"] },
+    { "id": 61, "tasks": ["13.8"] },
+    { "id": 62, "tasks": ["13.9"] },
+    { "id": 63, "tasks": ["14"] },
+    { "id": 64, "tasks": ["15.1"] },
+    { "id": 65, "tasks": ["15.2"] },
+    { "id": 66, "tasks": ["15.3"] },
+    { "id": 67, "tasks": ["15.4"] },
+    { "id": 68, "tasks": ["15.7"] },
+    { "id": 69, "tasks": ["16"] }
   ]
 }
 ```

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from typing import Literal
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,7 +20,7 @@ from .improvement.benchmark import recover_interrupted as recover_benchmarks
 from .bodylimit import BodyLimitMiddleware
 from .readonly import ReadOnlyMiddleware
 from .runs_store import recover_interrupted
-from .store import get_incident, initialize, list_evidence, list_incidents
+from .store import count_evidence, get_incident, initialize, list_evidence, list_incidents
 
 
 
@@ -73,10 +74,14 @@ def incident(incident_id: str):
 
 
 @app.get("/api/incidents/{incident_id}/evidence")
-def evidence(incident_id: str, query: str | None = Query(None, max_length=200)):
+def evidence(incident_id: str, query: str | None = Query(None, max_length=200), limit: int = Query(200, ge=1, le=500),
+             offset: int = Query(0, ge=0), order: Literal["time", "line"] = Query("line")):
+    """Bounded, paginated, read-only evidence list. `truncated` is true when rows remain after this page."""
     if not get_incident(incident_id):
         raise HTTPException(404, "Incident not found")
-    return {"items": list_evidence(incident_id, query)}
+    items = list_evidence(incident_id, query, limit, offset=offset, order=order)
+    total = count_evidence(incident_id, query)
+    return {"items": items, "total": total, "limit": limit, "offset": offset, "truncated": offset + len(items) < total}
 
 
 @app.post("/api/incidents/upload", status_code=201)

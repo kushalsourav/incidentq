@@ -255,17 +255,55 @@ def get_incident(incident_id: str) -> dict | None:
 PUBLIC_EVIDENCE_COLUMNS = "id, incident_id, timestamp, ts_utc, service, level, message, kind, attributes, source_alias, source_file, source_line"
 
 
-def list_evidence(incident_id: str, query: str | None = None, limit: int = 200) -> list[dict]:
-    sql = f"SELECT {PUBLIC_EVIDENCE_COLUMNS} FROM evidence WHERE incident_id = ?"
+def _evidence_filter(incident_id: str, query: str | None) -> tuple[str, list]:
+    where = "incident_id = ?"
     params: list = [incident_id]
     if query:
         escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        sql += " AND (message LIKE ? ESCAPE '\\' OR service LIKE ? ESCAPE '\\')"
+        where += " AND (message LIKE ? ESCAPE '\\' OR service LIKE ? ESCAPE '\\')"
         params.extend([f"%{escaped}%", f"%{escaped}%"])
-    sql += " ORDER BY source_line, source_file LIMIT ?"
-    params.append(min(limit, 500))
+    return where, params
+
+
+_NO_INSTANT = datetime.min.replace(tzinfo=timezone.utc)
+
+
+def _utc_instant(ts_utc: str | None):
+    """Exact instant of a stored ts_utc (ISO 8601, 'Z' suffix), or None. Compared as datetimes because fractional-second
+    strings do not sort correctly as text ('10:00:00.5Z' < '10:00:00Z')."""
+    if not ts_utc:
+        return None
+    try:
+        parsed = datetime.fromisoformat(ts_utc.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def count_evidence(incident_id: str, query: str | None = None) -> int:
+    where, params = _evidence_filter(incident_id, query)
     with connect() as conn:
-        rows = conn.execute(sql, params).fetchall()
+        return conn.execute(f"SELECT COUNT(*) FROM evidence WHERE {where}", params).fetchone()[0]
+
+
+def list_evidence(incident_id: str, query: str | None = None, limit: int = 200, *, offset: int = 0, order: str = "line") -> list[dict]:
+    """Read-only. order='line' (default): source_line, source_file, id. order='time': timed rows by instant (ts_utc), then
+    source_file, source_line, id; rows without a parseable ts_utc come last in the same tie-break order."""
+    where, params = _evidence_filter(incident_id, query)
+    limit, offset = max(0, min(limit, 500)), max(0, offset)
+    with connect() as conn:
+        if order == "time":
+            keys = conn.execute(f"SELECT id, ts_utc, source_file, source_line FROM evidence WHERE {where}", params).fetchall()
+            def sort_key(row):
+                instant = _utc_instant(row["ts_utc"])
+                return (instant is None, instant or _NO_INSTANT, row["source_file"], row["source_line"], row["id"])
+            ids = [row["id"] for row in sorted(keys, key=sort_key)[offset:offset + limit]]
+            if not ids:
+                return []
+            marks = ",".join("?" * len(ids))
+            by_id = {row["id"]: dict(row) for row in conn.execute(f"SELECT {PUBLIC_EVIDENCE_COLUMNS} FROM evidence WHERE id IN ({marks})", ids)}
+            return [by_id[i] for i in ids]
+        rows = conn.execute(f"SELECT {PUBLIC_EVIDENCE_COLUMNS} FROM evidence WHERE {where} ORDER BY source_line, source_file, id LIMIT ? OFFSET ?", [*params, limit, offset]).fetchall()
         return [dict(row) for row in rows]
 
 
