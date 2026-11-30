@@ -494,19 +494,19 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
 
 
 - [ ] 17. Workstream B: repair the investigation runtime (failing-first, scripted provider only, no model requests)
-  - [-] 17.1 Handle several tool calls in one model turn
+  - [x] 17.1 Handle several tool calls in one model turn
     - In `backend/tests/test_runner.py`, add a failing-first test with the scripted provider test double (no network). The scripted model returns two or more tool calls in one assistant message although `parallel_tool_calls` is false. Reproduce that `backend/app/investigator/runner.py` (near line 121) executes only the first call and records `ignored_parallel_tool_calls`, leaving the other tool_call ids without a matching tool message
     - Evaluate and record in `docs/KIRO_BUILD_LOG.md` two options: (a) execute all calls up to a small per-turn cap, answer every tool_call id, and count each call against `max_tool_calls`; (b) execute only the first call and return an explicit tool result for each ignored call id saying it was not executed, so the transcript stays valid for the chat API. Pick the minimal safe behaviour and state why
     - Preserve the tool allowlist, valid tool-call ids, evidence provenance (citations only to retrieved evidence), step limits, `max_tool_calls`, deadline enforcement and the zero-cost model policy. Add assertions for each of these
     - _Requirements: 12.1, 12.2, 24.6, 24.7_
 
-  - [ ] 17.2 Handle `finish_reason: length` with a bounded repair turn
+  - [x] 17.2 Handle `finish_reason: length` with a bounded repair turn
     - Reproduce with the scripted provider: (1) empty content with `finish_reason: length`, (2) truncated JSON with `finish_reason: length`. Today both are handled as generic invalid JSON
     - Treat a length finish distinctly from generic invalid JSON. Add a repair path of at most one repair turn that stays inside `max_steps` and the total deadline. The repair message tells the model to answer concisely in compact JSON. No loop is possible beyond that one turn. Read the repair limit from the config field added in 17.4 (`repair_turns`), with a default that leaves v1 and v2 behaviour unchanged
     - Add a test that a second length finish ends the run with a recorded failure reason instead of a further repair
     - _Requirements: 12.1, 12.2, 24.6, 24.7_
 
-  - [ ] 17.3 Reserve final-answer steps so the tool loop cannot consume every step
+  - [x] 17.3 Reserve final-answer steps so the tool loop cannot consume every step
     - Reproduce with a scripted provider that always calls tools: the run uses every step and never gets a chance to give a final structured answer
     - Add a config-driven `final_answer_reserve_steps` (field added in 17.4). When only the reserve remains, withhold tools (`tool_choice: none`, or no tools in the request) and tell the model to give its final answer now
     - Decide whether the reserve default is 0 for v1 and v2 (their behaviour stays as it was) or whether the fix is deliberately applied to all versions. Record the choice and its consequence for benchmark comparability in `docs/KIRO_BUILD_LOG.md`. If applied to all versions, v1 must be re-benchmarked on the same runtime for any comparison
@@ -525,7 +525,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Make no model requests
     - _Requirements: 2.3, 12.5, 24.6_
 
-  - [ ] 17.6 Runtime-fix checkpoint: run the full suite and commit
+  - [-] 17.6 Runtime-fix checkpoint: run the full suite and commit
     - Run backend `.venv/bin/python -m pytest -q`, plus frontend `npm run typecheck`, `npm test` and `npm run e2e`. Run `scripts/hooks/check.sh evaluator`. Record the counts in `docs/KIRO_BUILD_LOG.md`
     - Record explicitly that the Phase 1 v1 and v2 results were produced on the pre-fix runtime and are not comparable with any post-fix run
     - Fix any failure under Requirement 12, then commit with a message naming the runtime repair
