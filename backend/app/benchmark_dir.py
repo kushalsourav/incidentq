@@ -11,6 +11,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 DEFAULT_DIR = REPO / "datasets" / "controlled"
 EXTERNAL_DIR = REPO / "datasets" / "external"
+PUBLIC_DIR = REPO / "datasets" / "public"  # small committed files (CC-BY-4.0) that a demo image can ship
 
 
 def benchmark_dirs() -> list[Path]:

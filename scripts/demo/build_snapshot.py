@@ -399,7 +399,8 @@ SECRET_PATTERNS: list[tuple[str, re.Pattern, int | None]] = [
     ("secret_json_key", re.compile(rf"""(?i){_KEYWORDS}[A-Za-z0-9_.-]*\\*["']\s*:\s*\\*["']([^"'\\]*)"""), 1),
     # credential-like environment variable names with a value (INCIDENTIQ_*, OPENROUTER_*, AWS_*, ...)
     ("env_credential_value", re.compile(r"(?:API_KEY|SECRET|PASSWORD|PASSWD|TOKEN|ACCESS_KEY|CREDENTIALS?)[A-Z0-9_]*[ \t]*=[ \t]*[\"']?([^\s\"'\\<\[${,;&}\]]{4,})"), 1),
-    ("secret_assignment", re.compile(rf"""(?i){_KEYWORDS}[A-Za-z0-9_]*[ \t]*=[ \t]*["']?([^\s"'\\<\[${{,;&}}\]]{{4,}})"""), 1),
+    # `)` ends a value, so prose such as "(max_output_tokens=2000)" reads as the number 2000, not as a secret.
+    ("secret_assignment", re.compile(rf"""(?i){_KEYWORDS}[A-Za-z0-9_]*[ \t]*=[ \t]*["']?([^\s"'\\<\[${{,;&}}\])]{{4,}})"""), 1),
 ]
 
 

@@ -163,3 +163,27 @@ def import_petshop(root: Path | None = None, manifests_dir: Path | None = None, 
         except (InvalidEvidence, OSError) as exc:
             errors.append({"issue": f"{scenario}/{split}/{issue}", "error": str(exc)[:300]})
     return {"created": created, "skipped": skipped, "errors": errors, "manifests_dir": str(manifests_dir)}
+
+
+def parse_graph_csv(content: bytes) -> dict:
+    """The dataset's component graph: a square 0/1 matrix with component names on the first row and column.
+    Returned as nodes and directed edges exactly as recorded (row -> column). Nothing here says which component is at fault."""
+    try:
+        rows = list(csv.reader(io.StringIO(content.decode("utf-8"))))
+    except UnicodeDecodeError as exc:
+        raise InvalidEvidence("graph.csv is not UTF-8") from exc
+    if len(rows) < 2 or not rows[0]:
+        raise InvalidEvidence("Not a PetShop graph.csv")
+    names = [c.strip() for c in rows[0][1:]]
+    edges = []
+    for r in rows[1:]:
+        if not r:
+            continue
+        src = r[0].strip()
+        for j, cell in enumerate(r[1:len(names) + 1]):
+            try:
+                if float(cell) != 0 and src != names[j]:
+                    edges.append([src, names[j]])
+            except ValueError:
+                continue
+    return {"nodes": names, "edges": edges}

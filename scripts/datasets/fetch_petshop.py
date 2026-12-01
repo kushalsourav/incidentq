@@ -14,7 +14,9 @@ import argparse
 import hashlib
 import json
 import sys
+import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,9 +27,17 @@ RAW_URL = f"https://raw.githubusercontent.com/{REPO}/{COMMIT}/"
 DEFAULT_DEST = Path(__file__).resolve().parents[2] / "datasets" / "external" / "petshop"
 
 
-def _get(url: str, timeout: int = 60) -> bytes:
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "incidentiq-fetch"}), timeout=timeout) as r:  # noqa: S310 - fixed https URLs
-        return r.read()
+def _get(url: str, timeout: int = 30, attempts: int = 4) -> bytes:
+    """GET with a short timeout and retries: the host sometimes stalls single connections for a minute."""
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "incidentiq-fetch"}), timeout=timeout) as r:  # noqa: S310 - fixed https URLs
+                return r.read()
+        except OSError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(1 + attempt)
+    raise RuntimeError("unreachable")
 
 
 def select(tree: list[dict], include_normal: bool, only: list[str] | None) -> list[dict]:
@@ -49,14 +59,16 @@ def main() -> int:
     ap.add_argument("--dest", type=Path, default=DEFAULT_DEST)
     ap.add_argument("--include-normal", action="store_true")
     ap.add_argument("--only", nargs="*", help="limit to paths such as dataset/high_traffic/test/issue_0")
+    ap.add_argument("--workers", type=int, default=8, help="parallel downloads (default 8)")
     args = ap.parse_args()
     tree = json.loads(_get(TREE_URL))["tree"]
     files = select(tree, args.include_normal, args.only)
     raw = args.dest / "raw"
     record = {"repository": f"https://github.com/{REPO}", "commit": COMMIT, "fetched_at": datetime.now(timezone.utc).isoformat(),
               "license": "CC-BY-4.0 (data)", "files": []}
-    for e in files:
-        data = _get(RAW_URL + e["path"])
+    with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
+        payloads = list(pool.map(lambda e: _get(RAW_URL + e["path"]), files))  # results keep the sorted order of `files`
+    for e, data in zip(files, payloads):
         if len(data) != e["size"]:
             print(f"size mismatch for {e['path']}: {len(data)} != {e['size']}", file=sys.stderr)
             return 1

@@ -8,6 +8,7 @@ COPY backend/requirements.txt backend/requirements.txt
 RUN pip install -r backend/requirements.txt
 COPY backend/ backend/
 COPY datasets/controlled/ datasets/controlled/
+COPY datasets/public/ datasets/public/
 RUN mkdir -p /data && chown incidentiq /data
 USER incidentiq
 WORKDIR /app/backend

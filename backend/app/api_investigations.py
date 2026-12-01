@@ -133,6 +133,12 @@ def get_evaluation(evaluation_id: str):
     return result
 
 
+@router.get("/api/scoring-config")
+def scoring_config():
+    """Read-only copy of the active scoring rules (weights, critical failures, cap). Lets the UI show how a capped score was reached. Contains no case data or labels."""
+    from .evaluation.scoring import load_scoring_config
+    cfg = load_scoring_config()
+    return {"version": cfg.version, "weights": cfg.weights, "critical_failures": list(cfg.critical_failures), "score_cap_on_critical": cfg.score_cap_on_critical}
 @router.get("/api/evidence/{evidence_id}")
 def evidence_by_id(evidence_id: str):
     row = get_evidence(evidence_id)

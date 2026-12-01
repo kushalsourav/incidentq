@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from .api_investigations import provider_source
-from .benchmark_dir import EXTERNAL_DIR
+from .benchmark_dir import EXTERNAL_DIR, PUBLIC_DIR
 from .datasets import loghub, petshop
 from .monitoring import service as mon
 from .monitoring.sync import sync_source
@@ -76,6 +76,25 @@ def list_datasets():
     ]}
 
 
+_SCENARIO = __import__("re").compile(r"^[a-z0-9_]{1,40}$")
+@router.get("/api/incidents/{incident_id}/component-graph")
+def component_graph(incident_id: str):
+    """Component dependency graph of a PetShop case, read from the dataset's graph.csv. 404 for other cases."""
+    from .store import get_incident
+    inc = get_incident(incident_id)
+    path = ((inc or {}).get("provenance") or {}).get("path") or ""
+    parts = path.split("/")
+    if not inc or inc.get("source_kind") != "public-dataset" or len(parts) < 3 or parts[0] != "dataset" or not _SCENARIO.match(parts[1]):
+        raise HTTPException(404, "No component graph for this case")
+    f = dataset_root("petshop") / "raw" / "dataset" / parts[1] / "graph.csv"
+    if not f.is_file():
+        f = PUBLIC_DIR / "petshop_graphs" / f"{parts[1]}.csv"  # committed copy used by the demo image
+    if not f.is_file():
+        raise HTTPException(404, "The dataset's component graph has not been downloaded")
+    try:
+        return petshop.parse_graph_csv(f.read_bytes()) | {"scenario": parts[1]}
+    except petshop.InvalidEvidence as exc:
+        raise HTTPException(422, str(exc)) from exc
 @router.post("/api/datasets/petshop/import")
 def import_petshop(body: PetshopImportIn):
     try:
