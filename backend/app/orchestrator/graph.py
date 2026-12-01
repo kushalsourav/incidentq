@@ -20,7 +20,8 @@ from ..agents.improver_agent import ImproverContext, run_improver
 from ..agents.investigator_agent import run_investigator
 from ..detection.config import load_detection_config
 from ..detection.service import run_detection
-from ..store import get_evidence
+from ..store import connect, get_evidence
+from .. import health
 from ..evaluation import service as evaluation_service
 from ..improvement import benchmark, compare as cmp, proposals, versions
 from ..investigator import model_policy as mp
@@ -43,6 +44,9 @@ class State(TypedDict, total=False):
     active_version: str
     investigation_run_id: str | None
     improver: dict
+    repair: dict
+    repair_text: dict
+    repair_approval_result: dict
     evaluation_id: str | None
     passed: bool | None
     failure_codes: list
@@ -87,7 +91,7 @@ def node(name: str):
     def deco(fn: Callable[[State], dict]):
         def run(state: State) -> dict:
             emit = _emitter(state)
-            resuming = name == "await_approval" and (store.get_run(state["run_id"]) or {}).get("status") == "awaiting_approval"
+            resuming = name in ("await_approval", "repair_approval") and (store.get_run(state["run_id"]) or {}).get("status") == "awaiting_approval"
             if not resuming:
                 emit("node_started", name)
             started = time.monotonic()
@@ -175,15 +179,18 @@ def _is_alarm(anomaly: dict) -> bool:
 
 
 def _primary_anomaly(anomalies: list[dict]) -> tuple[dict, str, str | None]:
-    """Which finding to report, and whether a rule on the data or the dataset's own alarm row raised it. A metric rule on the alarm's component wins; then the alarm; then the highest score."""
+    """Which finding to report. Rules on the metrics come first (the largest change that is not capped by the zero floor), then a log pattern, then, only for stored incidents
+    that carry one, the dataset's alarm row. Returns (finding, 'rule' | 'dataset_alarm', alarm time)."""
+    rules = [a for a in anomalies if a["rule_id"] == "metric_shift"]
+    if rules:
+        def rank(a: dict):
+            m = str((a.get("details") or {}).get("metric", "")).lower()
+            decisive = m.startswith(("latency", "duration", "error")) or "availab" in m or "success" in m  # volumes such as request counts move with traffic
+            return (not decisive, float(a.get("score") or 0) > 50, -float(a.get("score") or 0), a["id"])
+        return sorted(rules, key=rank)[0], "rule", None
     alarms = [a for a in anomalies if _is_alarm(a)]
-    alarm = alarms[0] if alarms else None
-    if alarm is not None:
-        comps = {a.get("service") for a in alarms}
-        rule = [a for a in anomalies if a["rule_id"] == "metric_shift" and a.get("service") in comps]
-        if rule:
-            return sorted(rule, key=lambda a: -float(a.get("score") or 0))[0], "rule", alarm.get("window_start")
-        return alarm, "dataset_alarm", alarm.get("window_start")
+    if alarms:
+        return alarms[0], "dataset_alarm", alarms[0].get("window_start")
     return sorted(anomalies, key=lambda a: -float(a.get("score") or 0))[0], "rule", None
 
 
@@ -195,6 +202,8 @@ def detect(state: State) -> dict:
     incident_id, rid = state["incident_id"], state.get("replay_id")
     found: dict = {}
     mark = {"last": -DETECT_EVERY_POINTS}
+    prev_status: dict[str, str] = {}
+    prev_status_sent = {"done": False, "n": 0}
 
     def check(ingested: int, last_batch: bool) -> bool:
         if not last_batch and ingested - mark["last"] < DETECT_EVERY_POINTS:
@@ -203,6 +212,15 @@ def detect(state: State) -> dict:
         det = run_detection(incident_id, load_detection_config(STREAM_DETECTION_VERSION), actor="orchestrator")
         anomalies = [a for a in det["result"]["anomalies"] if a["category"] != "change"]
         emit("detection_ran", "detect", points_ingested=ingested, anomalies=len(anomalies), detection_run_id=det["id"])
+        snap = health.compute(incident_id)
+        changed = [s for s in snap["services"] if prev_status.get(s["service"]) != s["status"] and (s["status"] != "healthy" or s["service"] in prev_status)]
+        for s in snap["services"]:
+            prev_status[s["service"]] = s["status"]
+        if changed or not prev_status_sent["done"]:
+            prev_status_sent["done"] = True
+            emit("health_changed", "detect", at=snap["services"][0]["at"] if snap["services"] else None, counts=snap["counts"], first_to_change=snap["first_to_change"], changed_together=snap["changed_together"],
+                 services=[{k: s[k] for k in ("service", "status", "metric", "value", "baseline", "ratio", "first_changed_at")} for s in (changed if prev_status_sent["n"] else snap["services"])][:60])
+            prev_status_sent["n"] += 1
         if anomalies:
             top, source, alarm_at = _primary_anomaly(anomalies)
             found.update(top=top, source=source, alarm_at=alarm_at, count=len(anomalies), paused=ingested)
@@ -225,7 +243,9 @@ def detect(state: State) -> dict:
     if not found:
         raise Halt("no_anomaly", "The stream ended and the detector rules found nothing to investigate.")
     top = found["top"]
-    emit("anomaly_detected", "detect", anomalies=found["count"], summary=top["summary"][:200], service=top.get("service"), category=top["category"], source=found["source"],
+    with connect() as conn:  # the incident is named by the detector's own words from now on
+        conn.execute("UPDATE incidents SET title=? WHERE id=?", (top["summary"][:200], incident_id))
+    emit("anomaly_detected", "detect", details=top.get("details"), detected_at=top.get("window_end"), anomalies=found["count"], summary=top["summary"][:200], service=top.get("service"), category=top["category"], source=found["source"],
          rule_id=top.get("rule_id"), alarm_at=found["alarm_at"], window_start=top.get("window_start"), window_end=top.get("window_end"), evidence_ids=top.get("evidence_ids", [])[:6],
          paused_at_points=found["paused"], note="This says something changed, not why. The stream is paused here: the investigator sees only what had arrived.")
     return {"_summary": {"anomalies": found["count"]}}
@@ -260,12 +280,99 @@ def judge(state: State) -> dict:
     return {"evaluation_id": ev["id"], "passed": passed, "failure_codes": codes, "_summary": {"passed": passed, "score": full.get("overall_score")}}
 
 
-def after_judge(state: State) -> str:
+def after_repair(state: State) -> str:
     if state.get("halt"):
         return END
     if state.get("passed"):
         return "finish_passed"
     return "improve" if (state.get("options") or {}).get("full_loop", True) else "skip_improve"
+
+
+# ------------------------------------------------------------------ repair branch
+@node("repair_plan")
+def repair_plan(state: State) -> dict:
+    """Rules pick the action for the proven cause (cheapest reversible first). Nothing is run."""
+    from ..repair import planner
+    emit = _emitter(state)
+    ev = evaluation_service.get_evaluation(state["evaluation_id"], withhold_heldout_outcomes=False) if state.get("evaluation_id") else None
+    plan = planner.plan_repair(state["incident_id"], ev)
+    emit("repair_planned", "repair_plan", plan=plan)
+    return {"repair": plan, "_summary": {"proven": plan["proven"], "action": (plan.get("action") or {}).get("id")}}
+
+
+def _soft_provider(needed: int):
+    """A provider for an optional model step, or None when there is no model or too little budget (the step then uses its fixed template)."""
+    try:
+        provider = get_provider()
+        _budget_check(provider, needed, "the repair explanation")
+        return provider
+    except (ProviderUnavailable, Halt):
+        return None
+
+
+@node("repair_explain")
+def repair_explain(state: State) -> dict:
+    """The repair agent (at most 2 model calls) explains the planner's choice. It cannot change it."""
+    from ..agents import repair_agent
+    emit = _emitter(state)
+    plan = state["repair"]
+    if not plan.get("action"):
+        return {"repair_text": {}, "_summary": {"skipped": True}}
+    verdict = f"The referee proved the cause is in {plan['component']}."
+    text = repair_agent.explain(plan, verdict, _soft_provider(repair_agent.MAX_MODEL_CALLS), emit)
+    emit("repair_explained", "repair_explain", **text)
+    return {"repair_text": text, "_summary": {"source": text.get("source"), "model_calls": text.get("model_calls")}}
+
+
+@node("repair_gate")
+def repair_gate(state: State) -> dict:
+    plan = state["repair"]
+    gate = plan["gate"]
+    _emitter(state)("repair_gate_result", "repair_gate", **gate, action=(plan.get("action") or {}).get("id"), note="The gate decides by rules. Only a proven cause, on its own component, with an action that can be undone, may be repaired.")
+    return {"_summary": {"result": gate["result"]}}
+
+
+def after_repair_gate(state: State) -> str:
+    if state.get("halt"):
+        return END
+    result = (state.get("repair") or {}).get("gate", {}).get("result")
+    return "repair_simulate" if result == "allowed" else "repair_approval" if result == "needs_approval" else "after_repair"
+
+
+@node("repair_approval")
+def repair_approval(state: State) -> dict:
+    """A person approves or rejects a repair the gate would not allow on its own."""
+    emit = _emitter(state)
+    plan = state["repair"]
+    if (store.get_run(state["run_id"]) or {}).get("status") != "awaiting_approval":
+        store.update_run(state["run_id"], status="awaiting_approval")
+        emit("repair_awaiting_approval", "repair_approval", action=(plan.get("action") or {}).get("id"), component=plan.get("component"), reasons=plan["gate"]["reasons"])
+    decision = interrupt({"kind": "repair_approval", "action": (plan.get("action") or {}).get("id")})
+    store.update_run(state["run_id"], status="running")
+    approved = bool((decision or {}).get("approved"))
+    emit("repair_approval_recorded", "repair_approval", approved=approved, reason=(decision or {}).get("reason", ""))
+    return {"repair_approval_result": {"approved": approved}, "_summary": {"approved": approved}}
+
+
+def after_repair_approval(state: State) -> str:
+    return "repair_simulate" if (state.get("repair_approval_result") or {}).get("approved") else "after_repair"
+
+
+@node("repair_simulate")
+def repair_simulate(state: State) -> dict:
+    """Records what would be done. Nothing is changed anywhere."""
+    from ..repair.planner import pretty
+    from .store import now
+    plan = state["repair"]
+    a = plan["action"]
+    _emitter(state)("repair_simulated", "repair_simulate", sentence=f"Simulated: would {a['title'][0].lower() + a['title'][1:]} on {pretty(plan['component'])}.", action=a["id"], component=plan["component"],
+                    simulated_at=now(), success_checks=plan["success_checks"], label=plan["label"])
+    return {"_summary": {"simulated": a["id"]}}
+
+
+@node("after_repair")
+def after_repair_node(state: State) -> dict:
+    return {"_summary": {}}
 
 
 @node("skip_improve")
@@ -540,7 +647,7 @@ def route_start(state: State) -> str:
 
 def build_graph(checkpointer) -> Any:
     g = StateGraph(State)
-    for name, fn in [("ingest", ingest), ("detect", detect), ("investigate", investigate), ("judge", judge), ("skip_improve", skip_improve), ("finish_passed", finish_passed), ("improve", improve),
+    for name, fn in [("ingest", ingest), ("detect", detect), ("investigate", investigate), ("judge", judge), ("repair_plan", repair_plan), ("repair_explain", repair_explain), ("repair_gate", repair_gate), ("repair_approval", repair_approval), ("repair_simulate", repair_simulate), ("after_repair", after_repair_node), ("skip_improve", skip_improve), ("finish_passed", finish_passed), ("improve", improve),
                      ("validate", validate), ("draft_rejected", draft_rejected), ("write_version", write_version), ("benchmark_dev", benchmark_dev),
                      ("benchmark_heldout", benchmark_heldout), ("gate", gate), ("await_approval", await_approval), ("human_rejected", human_rejected), ("activate", activate)]:
         g.add_node(name, fn)
@@ -548,7 +655,13 @@ def build_graph(checkpointer) -> Any:
     g.add_conditional_edges("ingest", _route("ingest", "detect"), {"detect": "detect", END: END})
     g.add_conditional_edges("detect", _route("detect", "investigate"), {"investigate": "investigate", END: END})
     g.add_conditional_edges("investigate", _route("investigate", "judge"), {"judge": "judge", END: END})
-    g.add_conditional_edges("judge", after_judge, {"improve": "improve", "finish_passed": "finish_passed", "skip_improve": "skip_improve", END: END})
+    g.add_conditional_edges("judge", _route("judge", "repair_plan"), {"repair_plan": "repair_plan", END: END})
+    g.add_conditional_edges("repair_plan", _route("repair_plan", "repair_explain"), {"repair_explain": "repair_explain", END: END})
+    g.add_conditional_edges("repair_explain", _route("repair_explain", "repair_gate"), {"repair_gate": "repair_gate", END: END})
+    g.add_conditional_edges("repair_gate", after_repair_gate, {"repair_simulate": "repair_simulate", "repair_approval": "repair_approval", "after_repair": "after_repair", END: END})
+    g.add_conditional_edges("repair_approval", after_repair_approval, {"repair_simulate": "repair_simulate", "after_repair": "after_repair"})
+    g.add_edge("repair_simulate", "after_repair")
+    g.add_conditional_edges("after_repair", after_repair, {"improve": "improve", "finish_passed": "finish_passed", "skip_improve": "skip_improve", END: END})
     g.add_edge("finish_passed", END)
     g.add_edge("skip_improve", END)
     g.add_conditional_edges("improve", _route("improve", "validate"), {"validate": "validate", END: END})

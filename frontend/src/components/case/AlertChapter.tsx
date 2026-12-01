@@ -2,6 +2,8 @@
 import { Play, Radar } from '@/components/ui/icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '@/components/AppProvider'
+import { ServiceBoard } from '@/components/health/ServiceBoard'
+import { useHealth } from '@/lib/health'
 import { DrawLine, FadeUp, motion, Reveal, Typewriter, useInView, useReducedMotion } from '@/components/motion'
 import { Badge, Button, Card, CardHeader, EmptyState, Footnote, Skeleton } from '@/components/ui'
 import { PulseChart, SmallMultiple, useElementWidth, type Pt } from '@/components/ui/Chart'
@@ -70,6 +72,7 @@ function BlastRadius({ seen, links }: { seen: Appearance[]; links: TraceLink[] }
 export function AlertChapter() {
   const { incident, summary, runs, replay, requestPlay, scrollToChapter } = useCase()
   const { health } = useApp()
+  const board = useHealth(incident.id, summary.alertRow?.ts_utc ?? null)
   const kind = caseKind(incident)
   const real = kind === 'real'
   const [version, setVersion] = useState(0)
@@ -140,6 +143,8 @@ export function AlertChapter() {
         <div className="mt-4"><PulseChart main={series.main} secondary={series.all} band={band} height={240}
           pin={seen[0] ? { t: seen[0].ms, label: `First signal · ${seen[0].service}` } : null} mainLabel="Errors and warnings per minute" secondaryLabel="All events per minute" /></div></Card></Reveal>}
 
+      {real && <Reveal><Card variant="outlined"><CardHeader title="Services right now" supporting="Each service against its own earlier readings, as of the alert." />
+        <div className="mt-4"><ServiceBoard health={board.health} loading={!board.health && !board.error} /></div></Card></Reveal>}
       {real && (multiples.length > 0
         ? <section aria-label="Metric charts"><div className="mb-3 text-title-m text-on-surface">What the metrics did</div>
           <div className="grid grid-cols-1 gap-4 min-[600px]:grid-cols-2 min-[1200px]:grid-cols-3">

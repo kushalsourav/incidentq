@@ -9,7 +9,7 @@ import { dur, ease, palette } from '@/lib/theme'
 
 type Part = { id: string; title: string; tech: string; icon: string; family: Family; x: number; y: number }
 type Seam = { from: string; to: string; label: string; curve?: number }
-const VW = 1200, VH = 430, CW = 172, CH = 100
+const VW = 1200, VH = 500, CW = 172, CH = 96
 /** The parts of the product, each a different kind of technology. Positions are on a 1200 by 470 canvas. */
 export const PARTS: Part[] = [
   { id: 'petshop', title: 'PetShop dataset', tech: 'Public research data, real AWS metrics', icon: 'dataset', family: 'data', x: 100, y: 60 },
@@ -18,12 +18,13 @@ export const PARTS: Part[] = [
   { id: 'store', title: 'Evidence store', tech: 'SQLite, redacted at import', icon: 'database', family: 'data', x: 400, y: 80 },
   { id: 'detector', title: 'Detector', tech: 'Fixed rules, no AI', icon: 'radar', family: 'rules', x: 400, y: 230 },
   { id: 'graph', title: 'Component graph', tech: 'Recorded dependencies', icon: 'account_tree', family: 'data', x: 400, y: 380 },
-  { id: 'llm', title: 'Investigator agent', tech: 'Language model with read-only tools', icon: 'psychology', family: 'ai', x: 700, y: 60 },
-  { id: 'judge', title: 'Referee', tech: 'Plain code, no AI', icon: 'gavel', family: 'rules', x: 700, y: 200 },
-  { id: 'improver', title: 'Improver agent', tech: 'Language model; writes only JSON and text drafts', icon: 'build_circle', family: 'ai', x: 700, y: 340 },
-  { id: 'validator', title: 'Validator', tech: 'Plain code: shape, safe tools, no labels', icon: 'rule', family: 'rules', x: 1000, y: 340 },
-  { id: 'gate', title: 'Gate', tech: 'Rules over benchmark results', icon: 'shield_lock', family: 'rules', x: 1000, y: 200 },
-  { id: 'approval', title: 'Human approval', tech: 'A person approves or rejects', icon: 'how_to_reg', family: 'human', x: 1000, y: 60 },
+  { id: 'llm', title: 'Investigator agent', tech: 'Language model with read-only tools', icon: 'psychology', family: 'ai', x: 700, y: 55 },
+  { id: 'judge', title: 'Referee', tech: 'Plain code, no AI', icon: 'gavel', family: 'rules', x: 700, y: 175 },
+  { id: 'repair', title: 'Repair', tech: 'Rules pick the action, an agent explains it. Simulated', icon: 'build', family: 'rules', x: 700, y: 295 },
+  { id: 'improver', title: 'Improver agent', tech: 'Language model; writes only JSON and text drafts', icon: 'build_circle', family: 'ai', x: 700, y: 415 },
+  { id: 'validator', title: 'Validator', tech: 'Plain code: shape, safe tools, no labels', icon: 'rule', family: 'rules', x: 1000, y: 415 },
+  { id: 'gate', title: 'Gate', tech: 'Rules over benchmark results', icon: 'shield_lock', family: 'rules', x: 1000, y: 175 },
+  { id: 'approval', title: 'Human approval', tech: 'A person approves or rejects', icon: 'how_to_reg', family: 'human', x: 1000, y: 55 },
 ]
 export const SEAMS: Seam[] = [
   { from: 'petshop', to: 'store', label: 'Evidence rows' },
@@ -33,7 +34,9 @@ export const SEAMS: Seam[] = [
   { from: 'store', to: 'llm', label: 'Tool results, read-only' },
   { from: 'graph', to: 'llm', label: 'Recorded dependencies' },
   { from: 'llm', to: 'judge', label: 'Run record: steps, citations, answer' },
-  { from: 'judge', to: 'improver', label: 'Failures, development cases only' },
+  { from: 'judge', to: 'repair', label: 'Proven cause only' },
+  { from: 'repair', to: 'approval', label: 'Risky repairs ask a person' },
+  { from: 'judge', to: 'improver', label: 'Failures, development cases only', curve: 120 },
   { from: 'improver', to: 'validator', label: 'Draft files' },
   { from: 'validator', to: 'gate', label: 'Valid version, benchmarked' },
   { from: 'judge', to: 'gate', label: 'Benchmark results' },

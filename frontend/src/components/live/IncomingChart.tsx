@@ -8,7 +8,7 @@ import { prettyComponent } from '@/lib/cases'
 
 const isLatency = (m: string) => /^latency/i.test(m)
 /** The incoming metric, filling in as points arrive. The anomaly band appears when a detector rule fires. */
-export function IncomingChart({ incidentId, streaming, band, pausedAt }: { incidentId: string | null; streaming: boolean; band: { from: number; to: number } | null; pausedAt: number | null }) {
+export function IncomingChart({ incidentId, streaming, band, pausedAt, focus }: { incidentId: string | null; streaming: boolean; band: { from: number; to: number } | null; pausedAt: number | null; focus?: { service: string; metric: string } | null }) {
   const [series, setSeries] = useState<{ label: string; points: Pt[] } | null>(null)
   useEffect(() => {
     setSeries(null)
@@ -16,7 +16,10 @@ export function IncomingChart({ incidentId, streaming, band, pausedAt }: { incid
     let cancelled = false
     const pull = () => api<TimeSeries>(`/api/incidents/${encodeURIComponent(incidentId)}/timeseries`).then(ts => {
       if (cancelled) return
-      const pick = ts.metrics.find(m => /^petsite/i.test(m.service) && /^latency/i.test(m.metric)) ?? ts.metrics[0]
+      // No hint about the cause: the series the detector named, else the latency series that has moved the most against its own first reading.
+      const change = (m: TimeSeries['metrics'][number]) => { const v = m.points.map(p => p.value); const b = v[0] || 1e-9; return v.length > 1 ? Math.max(...v.map(x => Math.max(x / b, b / Math.max(x, 1e-9)))) : 1 }
+      const pick = (focus && ts.metrics.find(m => m.service === focus.service && m.metric === focus.metric))
+        ?? [...ts.metrics].filter(m => /^latency/i.test(m.metric)).sort((a, b) => change(b) - change(a) || a.service.localeCompare(b.service))[0] ?? ts.metrics[0]
       if (!pick) return
       setSeries({ label: `${prettyComponent(pick.service.replace(/_AWS::.*$/, ''))} ${pick.metric.replace('.', ' ')}${isLatency(pick.metric) ? ' (ms)' : ''}`, points: pick.points.map(p => ({ t: Date.parse(p.at), v: isLatency(pick.metric) ? p.value * 1000 : p.value })).filter(p => Number.isFinite(p.t)).sort((a, b) => a.t - b.t) })
     }).catch(() => undefined)
@@ -24,7 +27,7 @@ export function IncomingChart({ incidentId, streaming, band, pausedAt }: { incid
     if (!streaming) return () => { cancelled = true }
     const t = window.setInterval(pull, 1000)
     return () => { cancelled = true; window.clearInterval(t) }
-  }, [incidentId, streaming])
+  }, [incidentId, streaming, focus?.service, focus?.metric])
   if (!incidentId) return <div className="grid h-[220px] place-items-center rounded-md border border-dashed border-outline-variant text-body-m text-on-surface-variant">Start a replay and the metric fills in here.</div>
   if (!series || series.points.length < 2) return <div className="grid h-[220px] place-items-center rounded-md border border-dashed border-outline-variant text-body-m text-on-surface-variant"><span className="inline-flex items-center gap-2"><Icon name="progress_activity" className="animate-spin motion-reduce:animate-none" />Waiting for the first points</span></div>
   const gaps = series.points.slice(1).map((p, i) => p.t - series.points[i].t).sort((a, b) => a - b)

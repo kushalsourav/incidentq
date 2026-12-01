@@ -41,8 +41,8 @@ export function LiveGraph({ views, onOpen }: { views: Record<PartId, PartView>; 
   return <div className="space-y-3">
     <div className="grid gap-3 min-[900px]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)]">
       {row1.map((p, i) => <div key={p.id} className="contents">{i > 0 && arrow('right', hot(row1[i - 1].id))}<PartCard part={p} view={views[p.id]} onOpen={onOpen} /></div>)}</div>
-    <div className="flex items-center justify-end gap-2 pr-1 text-label-m text-on-surface-variant max-[899px]:hidden"><Icon name="arrow_downward" size={18} />A failed run goes on to the improver. A passed run ends here.</div>
-    <div className="grid gap-3 min-[900px]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)]">
+    <div className="flex items-center justify-end gap-2 pr-1 text-label-m text-on-surface-variant max-[899px]:hidden"><Icon name="arrow_downward" size={18} />The repair is planned for every run. A run that did not pass goes on to the improver.</div>
+    <div className="grid gap-3 min-[900px]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)]">
       {row2.map((p, i) => <div key={p.id} className="contents">{i > 0 && arrow('left', hot(row2[i].id))}<PartCard part={p} view={views[p.id]} onOpen={onOpen} /></div>)}</div>
   </div>
 }

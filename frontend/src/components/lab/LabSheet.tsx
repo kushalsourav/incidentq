@@ -8,6 +8,8 @@ import { ImprovementScreen, type ImprovementFocus } from '@/components/improveme
 import { IncidentExplorer } from '@/components/IncidentExplorer'
 import { InvestigationStudio } from '@/components/InvestigationStudio'
 import { SourcesScreen } from '@/components/sources/SourcesScreen'
+import { RepairPreview } from '@/components/repair/RepairPreview'
+import { useRepairPlan } from '@/components/repair/useRepairPlan'
 import { Banner, Chip, DataTable, EmptyState, LinkButton, SideSheet, Skeleton, Tabs, Verdict, type Column } from '@/components/ui'
 import { Icon } from '@/components/ui/icons'
 import type { Incident } from '@/lib/api'
@@ -52,6 +54,11 @@ function Evidence({ incident, flow }: { incident: Incident; flow: CaseFlow }) {
   </div>
 }
 
+function RepairPart({ incident, flow }: { incident: Incident; flow: CaseFlow }) {
+  const r = useRepairPlan(incident.id, flow.run?.id)
+  return <RepairPreview plan={r.data?.plan ?? null} explanation={r.data?.explanation ?? null} emptyText={r.loading ? 'Reading the repair plan…' : 'Repair planning not run yet.'} />
+}
+
 function VerdictPart({ incident, flow }: { incident: Incident; flow: CaseFlow }) {
   if (flow.status === 'loading') return <Skeleton className="h-24 w-full" />
   const o = flow.summary?.outcome
@@ -70,8 +77,8 @@ export function LabSheet({ nodeId, onClose, caseId, setCase, incidents, flow, sh
   const [dataTab, setDataTab] = useState<'cases' | 'sources'>('cases')
   const node = nodeId ? NODE_BY_ID[nodeId] : null
   const incident = incidents.find(i => i.id === caseId)
-  const needsCase = nodeId && ['detector', 'investigator', 'tools', 'evidence', 'judge', 'verdict'].includes(nodeId)
-  const caseBound = nodeId && ['detector', 'investigator', 'evidence', 'judge', 'verdict'].includes(nodeId)
+  const needsCase = nodeId && ['detector', 'investigator', 'tools', 'evidence', 'judge', 'verdict', 'repair'].includes(nodeId)
+  const caseBound = nodeId && ['detector', 'investigator', 'evidence', 'judge', 'verdict', 'repair'].includes(nodeId)
   return <SideSheet open={!!node} onClose={onClose} title={node?.title ?? ''} width={1000}>
     {node && <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2"><Chip icon={<i className={`inline-block size-3 rounded-full ${FAMILY_WORDS[node.family].dot}`} />}>{FAMILY_WORDS[node.family].label}</Chip>
@@ -86,6 +93,7 @@ export function LabSheet({ nodeId, onClose, caseId, setCase, incidents, flow, sh
       {nodeId === 'tools' && <Tools shared={shared} flow={flow} />}
       {nodeId === 'evidence' && incident && <Evidence incident={incident} flow={flow} />}
       {nodeId === 'judge' && incident && (flow.run ? <EvaluationLab key={flow.run.id} incidentId={incident.id} runId={flow.run.id} onChanged={refreshStats} /> : flow.status === 'loading' ? <Skeleton className="h-48 w-full" /> : <EmptyState icon={<Icon name="gavel" size={24} />} title="Nothing to judge">This case has no saved run yet.</EmptyState>)}
+      {nodeId === 'repair' && incident && <RepairPart incident={incident} flow={flow} />}
       {nodeId === 'verdict' && incident && <VerdictPart incident={incident} flow={flow} />}
       {nodeId && FOCUS[nodeId] && <ImprovementScreen focus={FOCUS[nodeId]} />}
       {(nodeId === 'improver' || nodeId === 'approval') && <div className="flex flex-wrap gap-2"><LinkButton variant="filled" href="/live" icon={<Icon name="sensors" size={18} />}>{nodeId === 'approval' ? 'Open the runs waiting for you' : 'Watch the improver in Live'}</LinkButton></div>}

@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { API, api, postJson } from './api'
 import { describeCall } from './replay'
+import type { RepairExplanation, RepairPlan } from '@/components/repair/RepairPreview'
 
 export type OrchEvent = { id: number; at: string; kind: string; node: string | null; data: Record<string, any> }
 export type OrchRun = {
@@ -64,7 +65,7 @@ export function useRunStream(runId: string | null, paced: number | null) {
   }, [runId, paced])
   return { events, ended }
 }
-const KINDS = ['run_started', 'node_started', 'node_finished', 'replay_started', 'points_ingested', 'detection_ran', 'anomaly_detected', 'agent_started', 'agent_step', 'agent_finished', 'judge_result',
+const KINDS = ['run_started', 'node_started', 'node_finished', 'replay_started', 'points_ingested', 'detection_ran', 'anomaly_detected', 'agent_started', 'agent_step', 'agent_finished', 'judge_result', 'health_changed', 'repair_planned', 'repair_explained', 'repair_gate_result', 'repair_awaiting_approval', 'repair_approval_recorded', 'repair_simulated',
   'validation_result', 'draft_rejected', 'draft_ready', 'benchmark_progress', 'benchmark_compared', 'gate_result', 'awaiting_approval', 'approval_recorded', 'rejected', 'activated', 'failed', 'run_finished']
 
 /** The run record, refreshed while it is running. */
@@ -77,7 +78,7 @@ export function useRun(runId: string | null, refreshKey: number) {
 }
 
 // ---------------------------------------------------------------- the graph as drawn
-export type PartId = 'ingest' | 'detect' | 'investigate' | 'judge' | 'improve' | 'validate' | 'benchmark' | 'gate' | 'approval' | 'activate'
+export type PartId = 'ingest' | 'detect' | 'investigate' | 'judge' | 'repair' | 'improve' | 'validate' | 'benchmark' | 'gate' | 'approval' | 'activate'
 export type PartState = 'idle' | 'running' | 'done' | 'failed' | 'waiting'
 export type Part = { id: PartId; title: string; icon: string; kind: 'agent' | 'rules' | 'human' | 'data'; nodes: string[]; what: string }
 export const PARTS: Part[] = [
@@ -85,6 +86,7 @@ export const PARTS: Part[] = [
   { id: 'detect', title: 'Detector', icon: 'radar', kind: 'rules', nodes: ['detect'], what: 'Fixed rules over the growing stream. No AI.' },
   { id: 'investigate', title: 'Investigator agent', icon: 'psychology', kind: 'agent', nodes: ['investigate'], what: 'A language-model agent with read-only evidence tools.' },
   { id: 'judge', title: 'Referee', icon: 'gavel', kind: 'rules', nodes: ['judge', 'finish_passed'], what: 'Plain code that tests every claim. No AI.' },
+  { id: 'repair', title: 'Repair', icon: 'build', kind: 'rules', nodes: ['repair_plan', 'repair_explain', 'repair_gate', 'repair_approval', 'repair_simulate', 'after_repair'], what: 'Rules pick the cheapest action that can be undone, for a proven cause only. An agent explains it. Risky ones need a person. Simulated.' },
   { id: 'improve', title: 'Improver agent', icon: 'build_circle', kind: 'agent', nodes: ['improve'], what: 'A language-model agent that drafts the next investigator version.' },
   { id: 'validate', title: 'Validator', icon: 'rule', kind: 'rules', nodes: ['validate', 'draft_rejected', 'write_version'], what: 'Checks the draft: shape, safe tools, no leaked labels. No AI.' },
   { id: 'benchmark', title: 'Benchmark', icon: 'leaderboard', kind: 'rules', nodes: ['benchmark_dev', 'benchmark_heldout'], what: 'Parent and candidate on the same cases, development first, then held out.' },
@@ -148,6 +150,12 @@ export function derive(events: OrchEvent[]): Record<PartId, PartView> {
         break
       }
       case 'judge_result': out.judge.line = d.scored ? `${d.passed ? 'Passed' : 'Did not pass'}${d.score != null ? `, score ${Math.round(d.score)}` : ''}` : 'Nothing to score'; break
+      case 'repair_planned': out.repair.line = d.plan.action ? `Planned: ${String(d.plan.action.title).toLowerCase()}` : 'No repair: the cause is not proven'; break
+      case 'repair_explained': out.repair.line = d.source === 'model' ? 'The repair agent wrote the explanation' : 'Explained from a fixed template'; break
+      case 'repair_gate_result': out.repair.line = d.result === 'allowed' ? 'Gate: allowed' : d.result === 'needs_approval' ? 'Gate: needs a person' : `Gate: blocked. ${(d.reasons ?? [])[0] ?? ''}`; break
+      case 'repair_awaiting_approval': out.repair.state = 'waiting'; out.repair.line = 'Waiting for a person'; break
+      case 'repair_approval_recorded': out.repair.line = d.approved ? 'Approved by a person' : 'Rejected by a person'; break
+      case 'repair_simulated': out.repair.state = 'done'; out.repair.line = String(d.sentence); break
       case 'validation_result': out.validate.line = d.ok ? 'Draft is valid' : `${plural((d.errors ?? []).length, 'problem')} found`; break
       case 'draft_ready': out.validate.state = 'done'; out.validate.line = `${d.version} written, not active`; break
       case 'draft_rejected': out.validate.state = 'failed'; out.validate.line = 'Draft rejected after two tries'; break
@@ -166,6 +174,15 @@ export function derive(events: OrchEvent[]): Record<PartId, PartView> {
     }
   }
   return out
+}
+export type RepairView = { plan: RepairPlan | null; explanation: RepairExplanation | null; simulated: { sentence: string; simulated_at: string } | null; awaiting: { reasons: string[] } | null; readyAfterMinutes: number | null }
+/** The repair panel's data, from the events of one run. */
+export function repairFromEvents(events: OrchEvent[]): RepairView {
+  const last = (k: string) => [...events].reverse().find(e => e.kind === k)
+  const planned = last('repair_planned'), explained = last('repair_explained'), sim = last('repair_simulated'), wait = last('repair_awaiting_approval'), decided = last('repair_approval_recorded'), gate = last('repair_gate_result'), warn = last('anomaly_detected')
+  const mins = warn && gate ? (Date.parse(gate.at) - Date.parse(warn.at)) / 60000 : null
+  return { plan: (planned?.data.plan as RepairPlan) ?? null, explanation: explained ? (explained.data as RepairExplanation) : null, simulated: sim ? { sentence: String(sim.data.sentence), simulated_at: String(sim.data.simulated_at) } : null,
+    awaiting: wait && (!decided || decided.id < wait.id) ? { reasons: (wait.data.reasons as string[]) ?? [] } : null, readyAfterMinutes: mins != null && Number.isFinite(mins) ? mins : null }
 }
 export const lastOf = (events: OrchEvent[], kind: string) => [...events].reverse().find(e => e.kind === kind)
 export const allOf = (events: OrchEvent[], kind: string) => events.filter(e => e.kind === kind)

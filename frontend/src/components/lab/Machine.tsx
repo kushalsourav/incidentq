@@ -10,8 +10,8 @@ import { EDGES, FAMILY_WORDS, NODES, NODE_BY_ID, type Family, type MachineNode, 
 import { dur, ease, palette } from '@/lib/theme'
 import type { CaseFlow } from './useMachine'
 
-const VW = 1200, VH = 450, CARD_W = 164, CARD_H = 112
-const cx_ = (n: MachineNode) => 100 + n.col * 200
+const VW = 1200, VH = 450, CARD_W = 150, CARD_H = 112
+const cx_ = (n: MachineNode) => 85 + n.col * 171.7
 const cy_ = (n: MachineNode) => (n.row === 0 ? 85 : 365)
 const STAGE_MS = 650
 const ORDER: NodeId[] = NODES.map(n => n.id)
@@ -84,7 +84,7 @@ export function Machine({ incidents, caseId, onCase, idle, flow, onOpen }: {
           {tokenNode && <motion.g initial={false} animate={{ x: cx_(tokenNode), y: cy_(tokenNode) - CARD_H / 2 - 14 }} transition={{ duration: reduce ? 0 : STAGE_MS / 1000 * 0.85, ease: ease.emphasized }}>
             <circle r={13} fill={palette.claim} opacity={0.25} /><circle r={7} fill={palette.claim} /><circle r={2.5} fill={palette.bg} /></motion.g>}
         </svg>
-        <div className="pointer-events-none absolute text-label-m text-on-surface-variant" style={{ left: (260 / VW) * width, top: ((215 - 10) / VH) * (VH * scale), transform: 'translateX(-100%)' }}>The approved version goes back to work</div>
+        <div className="pointer-events-none absolute text-label-m text-on-surface-variant" style={{ left: (225 / VW) * width, top: ((220 - 8) / VH) * (VH * scale), transform: 'translateX(-100%)' }}>The approved version goes back to work</div>
         {NODES.map((n, i) => <motion.div key={n.id} className="absolute" style={{ left: `${(cx_(n) / VW) * 100}%`, top: `${(cy_(n) / VH) * 100}%`, width: `${(CARD_W / VW) * 100}%`, x: '-50%', y: '-50%' }}
           initial={reduce ? false : { opacity: 0, scale: 0.9 }} animate={inView || reduce ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.9 }} transition={{ delay: i * 0.05, duration: dur.medium3, ease: ease.decelerate }}>
           <Tooltip content={`${n.what} (${FAMILY_WORDS[n.family].label})`} className="block w-full">

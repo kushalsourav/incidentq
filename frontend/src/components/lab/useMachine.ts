@@ -45,6 +45,7 @@ export function useIdleLabels(shared: Shared): Record<NodeId, string> {
       evidence: 'Log lines and metrics',
       judge: reliability?.evaluated ? `${plural(reliability.evaluated, 'run')} judged` : 'Plain code, no AI',
       verdict: reliability?.verified ? `${reliability.verified} checked against a known cause` : 'Proven, wrong, declined',
+      repair: 'Proven causes only, simulated',
       improver: shared.runs.length ? plural(shared.runs.length, 'run') + ' so far' : 'No run yet',
       validator: v ? (v.items.some(i => i.author === 'improver agent') ? plural(v.items.filter(i => i.author === 'improver agent').length, 'draft') + ' kept' : 'Checks every draft') : 'Checks every draft',
       benchmark: shared.benchmarks.length ? `${plural(done, 'finished benchmark')}` : 'No benchmarks yet',
@@ -73,6 +74,7 @@ export function useCaseFlow(incident: Incident | undefined, shared: Shared): Cas
       const replay = run ? buildReplay(run, steps) : null
       const tools = replay ? [...new Set(replay.steps.map(s => s.tool))] : []
       const read = replay ? new Set(replay.steps.flatMap(s => s.readIds)) : new Set<string>()
+      const repairPlan = await cachedGet<{ plan: { proven: boolean; action: { title: string } | null; gate: { result: string } } }>(`/api/incidents/${id}/repair-plan${run ? `?run_id=${encodeURIComponent(run.id)}` : ''}`).then(r => r.plan).catch(() => null)
       const latestDet = [...det].sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
       const mine = shared.proposals.filter(p => p.incident_id === incident.id)
       const versionsRan = [...new Set(summary.runs.map(r => r.agent_config_version))].sort()
@@ -90,6 +92,7 @@ export function useCaseFlow(incident: Incident | undefined, shared: Shared): Cas
         evidence: run ? `${plural(read.size, 'row')} opened, ${replay?.cited.length ?? 0} cited` : 'Nothing opened',
         judge: summary.outcome.score != null ? `Score ${Math.round(summary.outcome.score)}` : run ? 'Not judged yet' : 'Nothing to judge',
         verdict: summary.outcome.label,
+        repair: !repairPlan ? 'No plan' : repairPlan.proven && repairPlan.action ? `${repairPlan.action.title}: ${repairPlan.gate.result === 'allowed' ? 'allowed' : repairPlan.gate.result === 'needs_approval' ? 'needs approval' : 'blocked'}` : 'Cause not proven: no repair',
         improver: mine.length ? plural(mine.length, 'proposal') + ' from this case' : 'No proposal from this case',
         validator: versionsRan.length ? `${versionsRan.join(', ')} investigated it` : 'No version has run it',
         benchmark: inBench.length ? `In ${plural(inBench.length, 'benchmark')}` : 'In no benchmark',

@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from ..ingestion import _INSERT_EVIDENCE, _evidence_row
 from ..store import connect, get_incident
 
+ALARM_PREFIX = "Observed symptom"
 MIN_SPEED, MAX_SPEED = 1.0, 120.0
 LOG_ROWS_PER_SECOND = 40.0
 _threads: dict[str, threading.Thread] = {}
@@ -106,8 +107,9 @@ def start(dataset: str, issue: str | None, speed: float) -> dict:
         raise ReplayError("not_found", f"No {dataset} issue is imported, so there is nothing to replay. Import the dataset first.")
     with connect() as conn:
         rows = [dict(r) for r in conn.execute("SELECT * FROM evidence WHERE incident_id=? ORDER BY source_file, source_line", (source["id"],))]
-    static = [r for r in rows if r["kind"] == "structure"]
-    points = sorted((r for r in rows if r["kind"] != "structure"), key=lambda r: ((r["ts_utc"] or "9999"), r["source_file"], r["source_line"]))
+    static = [r for r in rows if r["kind"] == "structure"]  # the recorded dependencies: production systems have a service map
+    # The dataset's own alarm row ("Observed symptom (dataset target)") comes from target.json, which is evaluator-only. It is never streamed.
+    points = sorted((r for r in rows if r["kind"] != "structure" and not (r.get("message") or "").startswith(ALARM_PREFIX)), key=lambda r: ((r["ts_utc"] or "9999"), r["source_file"], r["source_line"]))
     if not points:
         raise ReplayError("invalid", "The source incident has no rows to stream")
     aliases: dict[str, str] = {}
@@ -115,8 +117,11 @@ def start(dataset: str, issue: str | None, speed: float) -> dict:
         aliases.setdefault(r["source_file"], r["source_alias"])
     rid = f"replay_{uuid.uuid4().hex[:12]}"
     new_id = f"live_{uuid.uuid4().hex[:12]}"
-    prov = {**source["provenance"], "replay_of": source["id"], "live_replay": rid}
-    title = "Live replay of " + source["title"]
+    # Agents never read provenance, but the record still carries only what the screen needs: no split, no label note, no target.
+    keep = ("dataset", "upstream", "commit", "path", "license", "citation", "authentic")
+    prov = {**{k: v for k, v in source["provenance"].items() if k in keep}, "replay_of": source["id"], "live_replay": rid}
+    first_ts = next((p["ts_utc"] for p in points if p["ts_utc"]), None)
+    title = f"Incident started {first_ts[11:16]} UTC" if first_ts else "Incident started"  # neutral until a rule fires: no dataset name, issue, split or target metric
     with connect() as conn:
         conn.execute("INSERT INTO incidents (id, title, source_kind, status, severity, created_at, event_count, provenance_json) VALUES (?,?,?,?,?,?,?,?)",
                      (new_id, title[:200], "public-dataset", "imported", "unknown", _now(), 0, json.dumps(prov, sort_keys=True)))

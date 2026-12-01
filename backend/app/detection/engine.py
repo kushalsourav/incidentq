@@ -267,14 +267,16 @@ def _rule_metric_shift(b: _Builder, metrics: list[_Ev]) -> None:
         floor = max(scale * 0.01, 1e-12)
         base = sorted(v for _, v in timed[:k])[len(timed[:k]) // 2]
         eff = lambda x: max(abs(x), floor)  # noqa: E731 - a zero never divides
-        flagged = [(e, v, max(eff(v) / eff(base), eff(base) / eff(v))) for e, v in timed[k:] if max(eff(v) / eff(base), eff(base) / eff(v)) >= factor]
+        low = name.lower()
+        worse = (lambda v: v > base) if low.startswith(("latency", "duration", "error")) else (lambda v: v < base) if ("availab" in low or "success" in low) else (lambda v: True)  # a faster service is not a warning
+        flagged = [(e, v, max(eff(v) / eff(base), eff(base) / eff(v))) for e, v in timed[k:] if worse(v) and max(eff(v) / eff(base), eff(base) / eff(v)) >= factor]
         if len(flagged) < int(c.get("min_points_over", 1)):
             continue
         peak = max(flagged, key=lambda f: f[2])
         direction = "rose" if peak[1] >= base else "fell"
         b.add(rule_id="metric_shift", category="resource", severity="high" if peak[2] >= 2 * factor else "medium", service=service, events=[f[0] for f in flagged], score=peak[2], basis="baseline",
               summary=f"{name} {direction} {'more than 50x' if peak[2] > 50 else format(peak[2], '.1f') + 'x'} against its own early level in {service}",
-              details={"metric": name, "baseline": round(base, 6), "peak": round(peak[1], 6), "factor": round(peak[2], 3), "points": len(flagged), "baseline_points": k})
+              details={"metric": name, "baseline": round(base, 6), "peak": round(peak[1], 6), "peak_at": _iso(peak[0].t), "factor": round(peak[2], 3), "direction": direction, "points": len(flagged), "baseline_points": k})
 # ---------------- correlation ----------------
 
 def _correlate(b: _Builder, by_id: dict[str, _Ev]) -> tuple[list[dict], list[str]]:

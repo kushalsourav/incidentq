@@ -7,6 +7,8 @@ import { verdictOf } from '@/lib/judge'
 import { EvidenceNote } from './EvidenceNote'
 import { PostmortemActions } from './PostmortemActions'
 import { ProofChain } from './ProofChain'
+import { RepairPreview } from '@/components/repair/RepairPreview'
+import { useRepairPlan } from '@/components/repair/useRepairPlan'
 import { useCase } from './CaseContext'
 
 const sentences = (t: string) => t.split(/(?<=[.!?])\s+(?=[A-Z0-9])/).map(s => s.trim()).filter(Boolean)
@@ -19,6 +21,7 @@ function Section({ title, supporting, tone, children }: { title: string; support
 export function VerdictChapter() {
   const { incident, run, steps, evaluation, scoring } = useCase()
   const [done, setDone] = useState<Record<number, boolean>>({})
+  const repairPlan = useRepairPlan(incident.id, run?.id)
   const verdict = useMemo(() => verdictOf(run, evaluation.data, scoring), [run, evaluation.data, scoring])
   if (!run) return <EmptyState icon={<Scale size={28} />} title="No verdict yet">There is no saved investigation for this case, so there is nothing to conclude.</EmptyState>
   if (steps.status === 'loading') return <Skeleton className="h-48 w-full" />
@@ -68,6 +71,8 @@ export function VerdictChapter() {
         <div className="p-2">{a.next_checks.map((c, i) => <Checkbox key={i} label={c} checked={!!done[i]} onChange={() => setDone(d => ({ ...d, [i]: !d[i] }))} />)}</div></Card>}
     </div>
 
+    <Section title="If the repair is applied" supporting="Only a proven cause can be repaired, and only with the cheapest action that can be undone."><div className="px-4 pb-2">
+      <RepairPreview plan={repairPlan.data?.plan ?? null} explanation={repairPlan.data?.explanation ?? null} emptyText={repairPlan.loading ? 'Reading the repair plan…' : 'Repair planning not run yet.'} /></div></Section>
     <PostmortemActions />
   </div>
 }

@@ -218,3 +218,47 @@ def stop_live(rid: str):
         raise HTTPException(404, "Unknown replay")
     replay.request_stop(rid)
     return replay.get(rid)
+
+
+# ---------------------------------------------------------------- service health
+@router.get("/api/incidents/{incident_id}/health")
+def incident_health(incident_id: str, at: str | None = Query(default=None, max_length=40)):
+    """One entry per service from the metrics that had arrived by `at` (all of them when omitted). Rules only; nothing here says why a service changed."""
+    from . import health
+    from .store import get_incident
+    if get_incident(incident_id) is None:
+        raise HTTPException(404, "Unknown incident")
+    return health.compute(incident_id, at)
+
+
+@router.get("/api/incidents/{incident_id}/repair-plan")
+def incident_repair_plan(incident_id: str, run_id: str | None = Query(default=None, max_length=64), at: str | None = Query(default=None, max_length=40)):
+    """The rule-based repair plan for a saved case: what the planner would pick if the referee proved the cause, the gate's result, and the repair agent's explanation if a run stored one.
+    Nothing is executed; this only reads saved records and the metrics."""
+    from . import runs_store as rs
+    from .evaluation import service as evaluation_service
+    from .repair import planner
+    from .store import connect, get_incident
+    if get_incident(incident_id) is None:
+        raise HTTPException(404, "Unknown incident")
+    runs = [r for r in rs.list_runs(incident_id) if r.get("answer")]
+    run = next((r for r in runs if r["id"] == run_id), None) if run_id else (runs[0] if runs else None)
+    ev = None
+    if run:
+        evs = evaluation_service.list_evaluations(run["id"])
+        ev = evaluation_service.get_evaluation(evs[0]["id"], withhold_heldout_outcomes=False) if evs else None
+    if at is None:  # stored cases carry the dataset's alarm row: look at the services as they were then
+        with connect() as conn:
+            row = conn.execute("SELECT ts_utc FROM evidence WHERE incident_id=? AND message LIKE 'Observed symptom%' LIMIT 1", (incident_id,)).fetchone()
+        at = row["ts_utc"] if row and row["ts_utc"] else None
+    plan = planner.plan_repair(incident_id, ev, at=at)
+    explanation = None
+    for r in store.list_runs(50):
+        if r.get("incident_id") == incident_id:
+            for e in reversed(store.events_after(r["id"], 0, 500)):
+                if e["kind"] == "repair_explained":
+                    explanation = {**e["data"], "run_id": r["id"]}
+                    break
+        if explanation:
+            break
+    return {"run_id": run["id"] if run else None, "run_version": run["agent_config_version"] if run else None, "at": at, "plan": plan, "explanation": explanation}

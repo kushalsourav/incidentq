@@ -25,9 +25,22 @@ NOT_EXECUTED_FORBIDDEN = "not executed: tool not permitted; one tool call per tu
 MAX_ECHOED_ARGUMENT_CHARS = 1000
 
 
+def _neutral_title(incident: dict) -> str | None:
+    """Imported PetShop cases are titled from the dataset's answer file (the target component and metric). Agents must not read that, so they get a neutral title."""
+    prov = incident.get("provenance") or {}
+    if prov.get("dataset") != "petshop" or prov.get("live_replay"):  # a live incident's stored title is already neutral, or the detector's own summary
+        return None
+    from ..store import connect
+    with connect() as conn:
+        row = conn.execute("SELECT MIN(ts_utc) AS t FROM evidence WHERE incident_id=? AND ts_utc IS NOT NULL AND kind != 'structure'", (incident["id"],)).fetchone()
+    t = row["t"] if row else None
+    return f"Incident started {t[11:16]} UTC" if t else "Incident"
+
+
 def _task_message(incident: dict) -> str:
     # The title can be user-supplied: it is passed as quoted, untrusted data, like tool results.
-    title = json.dumps({"untrusted_incident_title": redact(incident["title"])[:200]}, ensure_ascii=False)
+    shown = _neutral_title(incident) or incident["title"]
+    title = json.dumps({"untrusted_incident_title": redact(shown)[:200]}, ensure_ascii=False)
     return (f"Investigate the incident described by this untrusted metadata: {title}. It has {incident['event_count']} stored evidence records. "
             "Use the tools to examine them, then give your final JSON answer.")
 

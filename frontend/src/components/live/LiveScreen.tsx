@@ -8,7 +8,10 @@ import { Banner, Button, Card, Chip, ListItem, SegmentedButton, Select, Skeleton
 import { Icon } from '@/components/ui/icons'
 import { api, type AgentVersions } from '@/lib/api'
 import { listTitle } from '@/lib/cases'
-import { decide, derive, getBudget, lastOf, listRuns, OUTCOME_BADGE, startLive, stopReplay, useRun, useRunStream, type Budget, type OrchRun } from '@/lib/live'
+import { decide, derive, getBudget, lastOf, repairFromEvents, listRuns, OUTCOME_BADGE, startLive, stopReplay, useRun, useRunStream, type Budget, type OrchRun } from '@/lib/live'
+import { ServiceBoard } from '@/components/health/ServiceBoard'
+import { RepairPreview } from '@/components/repair/RepairPreview'
+import { useHealthFromEvents } from '@/lib/health'
 import { DraftPanel } from './DraftPanel'
 import { IncomingChart } from './IncomingChart'
 import { LiveGraph } from './LiveGraph'
@@ -26,6 +29,15 @@ const OUTCOME_WORDS: Record<string, string> = {
   human_rejected: 'A person rejected the candidate version.',
   activated: 'A person approved the candidate and it is now the active version.',
   failed: 'The run stopped because of an error.',
+}
+/** The rule's own numbers, as the detector recorded them. Nothing from the answer files. */
+function warningText(a: Record<string, any>): string {
+  const d = a.details as { metric?: string; baseline?: number; peak?: number; factor?: number; peak_at?: string } | null
+  const metric = d?.metric ?? 'a metric', svc = String(a.service ?? 'a service').replace(/_AWS::.*$/, '').replace(/[_-]+/g, ' ')
+  if (!d || d.baseline == null) return `Unknown warning: a rule fired on ${metric} of ${svc}.`
+  const ms = /^latency/i.test(metric)
+  const f = (v: number) => (ms ? `${Math.round(v * 1000)} ms` : String(Number(v.toPrecision(3))))
+  return `Unknown warning: a rule fired on ${metric.replace('.', ' ')} of ${svc}: baseline ${f(d.baseline)}, now ${f(d.peak ?? 0)}${d.factor ? ` (${d.factor > 50 ? 'more than 50' : d.factor.toFixed(1)}×)` : ''}${d.peak_at ? ` at ${d.peak_at.slice(11, 16)} UTC` : ''}.`
 }
 const when = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -52,6 +64,8 @@ export function LiveScreen() {
   const statusKey = events.filter(e => ['node_finished', 'awaiting_approval', 'run_finished', 'approval_recorded', 'anomaly_detected', 'replay_started'].includes(e.kind)).length
   const { run, reload } = useRun(runId, statusKey)
   const views = useMemo(() => derive(events), [events])
+  const boardHealth = useHealthFromEvents(events)
+  const repair = useMemo(() => repairFromEvents(events), [events])
   const titles = useMemo(() => new Map(incidents.map(i => [i.id, listTitle(i)])), [incidents])
   const refreshRuns = useCallback(() => { listRuns().then(setRuns).catch(() => setRuns([])) }, [])
   useEffect(() => { refreshRuns() }, [refreshRuns, runId, run?.status])
@@ -119,12 +133,12 @@ export function LiveScreen() {
         {finished && <Button variant="tonal" icon={<Icon name="replay" size={18} />} onClick={() => setPaced(p => (p ? null : 6))}>{paced ? 'Show the final picture' : 'Replay it step by step'}</Button>}
       </div>
       <Grid12>
-        <div className="col-span-4 min-[600px]:col-span-8 min-[1200px]:col-span-5"><Reveal><Card variant="outlined"><SectionHeader title="Incoming data" /><IncomingChart incidentId={run?.incident_id ?? null} streaming={!!streaming} band={band} pausedAt={anomaly ? (anomaly.window_start ? Date.parse(anomaly.window_start) : null) : null} /></Card></Reveal></div>
+        <div className="col-span-4 min-[600px]:col-span-8 min-[1200px]:col-span-5"><Reveal><Card variant="outlined"><SectionHeader title="Incoming data" /><IncomingChart incidentId={run?.incident_id ?? null} streaming={!!streaming} band={band} pausedAt={anomaly ? (anomaly.window_start ? Date.parse(anomaly.window_start) : null) : null} focus={anomaly?.details?.metric ? { service: anomaly.service, metric: anomaly.details.metric } : null} /></Card></Reveal></div>
         <div className="col-span-4 min-[600px]:col-span-8 min-[1200px]:col-span-7"><Reveal delay={0.05}><Card variant="outlined" className="h-full space-y-3">
           <SectionHeader title="What is happening" />
           {!run ? <Skeleton className="h-24 w-full" /> : <div className="space-y-2 text-body-l text-on-surface" aria-live="polite">
             {run.status === 'running' && !finished && <p className="m-0 flex items-center gap-2"><Icon name="progress_activity" className="animate-spin motion-reduce:animate-none text-primary" />{Object.values(views).find(v => v.state === 'running')?.line || 'Working…'}</p>}
-            {anomaly && <p className="m-0">{anomaly.source === 'dataset_alarm' ? `An alarm from the dataset arrived at ${new Date(anomaly.window_start).toISOString().slice(11, 16)} UTC: ${anomaly.summary}.` : `A rule on the data fired at ${new Date(anomaly.window_start).toISOString().slice(11, 16)} UTC: ${anomaly.summary}.`} It says something changed, not why. The stream paused there, so the investigator saw only what had arrived.</p>}
+            {anomaly && <p className="m-0">{anomaly.source === 'dataset_alarm' ? `An alarm from the dataset arrived at ${new Date(anomaly.window_start).toISOString().slice(11, 16)} UTC: ${anomaly.summary}.` : warningText(anomaly)} It says something changed, not why. The stream paused there, so the investigator saw only what had arrived.</p>}
             {investigated && <p className="m-0">{investigated.answer_status === 'diagnosed' ? 'The investigator named a cause' : investigated.answer_status === 'insufficient_evidence' ? 'The investigator said there was not enough evidence' : `The investigator ended without an answer (${investigated.failure_reason ?? investigated.status})`}
               {investigated.confidence != null && investigated.answer_status ? `, rating its own confidence ${Math.round(investigated.confidence * 100)}% (the model\u2019s own estimate).` : '.'}</p>}
             {(() => { const j = lastOf(events, 'judge_result')?.data; return j ? <p className="m-0">The referee {j.scored ? (j.passed ? 'passed the answer' : 'did not pass the answer') : 'had nothing to score'}{j.note ? `. ${j.note}` : '.'}</p> : null })()}
@@ -133,8 +147,13 @@ export function LiveScreen() {
           </div>}
         </Card></Reveal></div>
       </Grid12>
+      <section aria-labelledby="board-title"><SectionHeader id="board-title" title="Services right now" supporting="Each service against its own earlier readings, as the stream arrives." />
+        <ServiceBoard health={boardHealth} loading={!boardHealth && run?.status === 'running'} /></section>
       <section aria-labelledby="graph-title"><SectionHeader id="graph-title" title="The loop" supporting="Each part lights up from the events it produces." />
         <LiveGraph views={views} /></section>
+      <section aria-labelledby="repair-title"><SectionHeader id="repair-title" title="If the repair is applied" supporting="Only a proven cause can be repaired, and only with the cheapest action that can be undone." />
+        <RepairPreview plan={repair.plan} explanation={repair.explanation} simulated={repair.simulated} readyAfterMinutes={repair.readyAfterMinutes} awaiting={run?.status === 'awaiting_approval' ? repair.awaiting : null}
+          onDecide={onDecide} busy={busy} readOnly={readOnly} emptyText={run?.status === 'running' ? 'Repair planning starts when the referee has judged the answer.' : 'Repair planning not run yet.'} /></section>
       <section aria-labelledby="draft-title"><SectionHeader id="draft-title" title="The next version" supporting="Written by the improver agent, checked by rules, decided by a person." />
         <DraftPanel events={events} run={run} readOnly={readOnly} onDecide={onDecide} onNext={() => start(true)} busy={busy} /></section>
       {!ended && !finished && events.length === 0 && <Skeleton className="h-8 w-48" />}
