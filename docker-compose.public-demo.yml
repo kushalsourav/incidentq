@@ -1,5 +1,5 @@
-# Public read-only demo override. NOT a deployment, NOT tested (written 2026-11-30 under the owner instruction "write code only"; nothing
-# in this file has been run, including `docker compose config`).
+# Public read-only demo override. NOT a deployment. Written 2026-11-30 and first run on 2026-12-01 on the development machine (config, build, start,
+# read-only checks, restart; see docs/DEPLOYMENT.md, "Verified on 2026-12-01"). It has not been run on any other host.
 #
 #   docker compose -p incidentiq-demo -f docker-compose.yml -f docker-compose.public-demo.yml up -d --build
 #

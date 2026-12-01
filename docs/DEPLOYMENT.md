@@ -20,6 +20,48 @@ This prepares a **public read-only demo**. Publishing or deploying needs the pro
   - The backend port was not reachable from the host.
 - Problem found: a host secrets file with mode 600 is unreadable by the container user. The backend logged "Could not read incidentiq.env: PermissionError" and continued without a model, which is safe for the demo. To use a model, make the file readable by uid 10001 (for example `chown 10001 backend/.env.compose`) or pass the variables through the orchestrator's secret store.
 
+## Verified on 2026-12-01: snapshot builder and the public-demo stack (local machine only, not deployed)
+Run on the development machine with Docker Compose v2.32.4, backend stopped, nothing published beyond `127.0.0.1`.
+- **Snapshot builder: ran.** First run failed closed: the secret scan flagged one saved step error ("Final answer cut off by the output limit (finish_reason=length, max_output_tokens=2000)") because `tokens=2000)` looked like `token=<value>`. It was a false positive (no secret in the row). The pattern in `scripts/demo/build_snapshot.py` now treats `)` as the end of a value. The second run wrote `build/demo/incidentiq.demo.sqlite` (24 incidents, 35 runs, 40 evaluations, 6 benchmarks; 53 incidents and 5 benchmarks excluded). Held-out cases and benchmarks are excluded by default; add `--include-heldout` only if you decide a public visitor may see them.
+- **`docker compose ... config`: valid. `up -d --build`: both images built, both containers `healthy`.**
+- **Checks that passed against `http://127.0.0.1:3300` (`INCIDENTIQ_WEB_PORT=3300`):** `/health` reported `read_only: true` and "Read-only demo instance"; `GET /api/incidents` returned the 24 snapshot incidents; `POST /api/incidents/sample_checkout/detections` and `POST /api/datasets/petshop/import` both returned 403; the backend port was unreachable from the host; writing to the backend root file system failed ("Read-only file system"); after recreating the backend container the 24 incidents were still there (the volume kept the database).
+- **Found and fixed while doing this:** the demo image had no PetShop component graphs, so real cases lost the "How the components connect" drawing. The four unmodified `graph.csv` files (CC-BY-4.0, no metrics, no labels) are now committed under `datasets/public/petshop_graphs/`, copied into the backend image, and used when `datasets/external` is absent.
+- **Not verified:** a first start on a different machine, ARM images, TLS, a domain, and everything in the walkthrough below that happens on the host.
+
+## Free host walkthrough: Oracle Cloud Always Free VM + DuckDNS + Caddy (NOT run; nothing is deployed)
+Why this host: the stack is two containers on a private network, so it needs a small VM, not a single-container platform. Oracle's Always Free tier offers an Ampere A1 VM (up to 4 OCPU and 24 GB) at no charge, and DuckDNS gives a free subdomain. Neither needs a payment card for the resources below, but Oracle asks for one to verify the account. Check both providers' current terms before you rely on this. Nothing in this section has been run.
+1. **Build the snapshot on your machine** (backend stopped):
+   ```bash
+   python3 scripts/demo/build_snapshot.py --source backend/data/incidentiq.sqlite --out build/demo/incidentiq.demo.sqlite
+   sha256sum build/demo/incidentiq.demo.sqlite    # must equal "snapshot.sha256" in build/demo/incidentiq.demo.manifest.json
+   ```
+2. **Create the VM.** Oracle Cloud console, Compute, Create instance: image Ubuntu 22.04, shape VM.Standard.A1.Flex (2 OCPU, 12 GB is plenty), add your SSH public key. In the VCN security list add ingress rules for TCP 80 and 443 from `0.0.0.0/0`. Keep 22 limited to your own IP.
+3. **Open the host firewall** (Oracle's Ubuntu image ships restrictive iptables rules):
+   ```bash
+   ssh ubuntu@<vm-ip>
+   sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80 -j ACCEPT
+   sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
+   sudo netfilter-persistent save
+   ```
+4. **Free domain.** At duckdns.org create a subdomain, for example `incidentiq-demo`, and point it at `<vm-ip>`. The site will be `https://incidentiq-demo.duckdns.org`.
+5. **Install Docker and Caddy** on the VM: Docker from the official apt repository (`docker-ce`, `docker-compose-plugin`), Caddy from the official Caddy apt repository. Confirm `docker compose version` is v2.24 or newer.
+6. **Copy only what the stack needs** (from your machine). Do not copy `backend/data`, any `.env`, `node_modules` or `datasets/external`:
+   ```bash
+   rsync -av --exclude node_modules --exclude .next --exclude .venv --exclude backend/data --exclude 'backend/.env*' --exclude datasets/external --exclude .git \
+     ./ ubuntu@<vm-ip>:~/incidentiq/
+   rsync -av build/demo/ ubuntu@<vm-ip>:~/incidentiq/build/demo/
+   ```
+7. **Start the stack** (the first build takes several minutes on a small VM):
+   ```bash
+   cd ~/incidentiq
+   INCIDENTIQ_WEB_PORT=3000 docker compose -p incidentiq-demo -f docker-compose.yml -f docker-compose.public-demo.yml up -d --build
+   docker compose -p incidentiq-demo -f docker-compose.yml -f docker-compose.public-demo.yml ps     # both "healthy"
+   curl -s http://127.0.0.1:3000/health                                                              # "read_only": true
+   ```
+8. **Caddy.** Put the Caddyfile from "Caddyfile example" below in `/etc/caddy/Caddyfile` with your DuckDNS name in place of `demo.example.com`, then `sudo systemctl enable --now caddy`. Caddy requests the certificate by itself on the first visit.
+9. **Check from your laptop:** open the site; `curl -s -X POST https://<name>.duckdns.org/api/incidents/sample_checkout/detections -o /dev/null -w "%{http_code}\n"` must print 403; the top bar must read "Read-only demo".
+10. **Update later:** rebuild the snapshot, `rsync` it, then `docker compose -p incidentiq-demo ... down -v` and `up -d --build` (the snapshot is copied only into an empty volume). **Roll back:** `down -v`, put the previous snapshot back, `up -d`.
+
 ## Running the demo stack locally
 ```bash
 touch backend/.env.compose && chmod 600 backend/.env.compose      # empty: no model, no cloud credentials
