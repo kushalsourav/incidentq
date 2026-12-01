@@ -12,8 +12,49 @@ Open placeholders:
 - **[PENDING owner sign-off]** final visual acceptance of Incident X-Ray (no `xray-v1-accepted` tag exists).
 
 ## 1. One-line pitch
+**IncidentIQ is a proving ground for AI incident agents.** Its own agent investigates real AWS incidents, an independent rule-based referee checks every claim, and every new agent version is measured on the same cases before it can take over.
 
-IncidentIQ finds infrastructure failures, diagnoses them with citable evidence, tests the diagnosis with an independent evaluator, and feeds failures back into Kiro as reviewed improvements and regression tests.
+Underneath, the product finds infrastructure failures, diagnoses them with citable evidence, tests the diagnosis, and feeds failures back into Kiro as reviewed improvements and regression tests.
+
+## 1b. Frankenstein: the stitched parts
+![The parts of IncidentIQ and the saved records that pass between them](media/anatomy.png)
+*The /about page (and the Cases page) draw this live. Each dashed seam is a saved record.*
+
+| Part | What it is made of | Why it does not mix with the others on its own |
+|---|---|---|
+| Investigator | A hosted language model (free tier) with read-only tools | Probabilistic. Writes plausible text whether or not it is right. |
+| Detector | Fixed rules (error bursts, baseline shifts, metric jumps) | Deterministic. Cannot explain anything. |
+| Judge | Plain code, no model calls (evaluator 1.2.0) | Deterministic. Rejects any claim without a real, opened evidence row. |
+| Promotion gate | Rules over benchmark results | Deterministic. Needs held-out improvement or a written reason. |
+| Evidence store and component graph | SQLite, redacted at import, with the dataset's recorded dependencies | Neutral ground that every other part reads. |
+| Data | The public PetShop dataset (real AWS metrics), synthetic training cases with known causes, user imports with no known cause | Known causes are visible only to the judge, never to the investigator. |
+| Kiro | Specs, steering, hooks and custom agents that write the next investigator version as files | Builds, but never decides: a person reviews each proposal and the gate decides promotion. |
+
+The unexpected part: the unreliable part (a language model) becomes trustworthy only because a different kind of part (a referee made of plain code) refuses what it cannot verify, and a third kind (Kiro with a human review) improves it between measurements.
+
+The Lab is the same story as a running diagram: `docs/media/machine.png`, at `/lab`. One case can be sent through all eleven stages, and each stage opens its detail.
+
+## 1c. Best Startup: the buyer, the gap, the evidence
+**Intended buyer (a hypothesis, not a customer).** Platform and SRE teams that are evaluating AI SRE agents and need to know whether an agent's root-cause claims can be trusted.
+
+**The gap.** Agents are sold on fluent explanations. There is no neutral way to check whether each claim rests on real evidence, whether the agent stops when it should, or whether a new version is better or worse than the last one.
+
+**What exists in this repository as evidence.**
+- A deterministic evaluator that scores citation integrity, unsupported claims, tool use, insufficient-evidence handling and, on labelled cases only, root-cause accuracy. Unlabelled cases are never scored for accuracy.
+- A benchmark runner that runs every version on the same cases, compares case by case, and a promotion guard that refuses a version without held-out proof.
+- Honest results, including the bad ones: on 16 held-out real AWS cases, v1 solved 0 and v4 solved 1. On 5 held-out training cases, v4 solved 3. Investigator v5 exists and has **not** been benchmarked yet.
+
+**What does not exist.** No users, no pilot, no deployment, no pricing. The weak real-data result is the current state of the agent, and it is the reason the referee is useful.
+
+## 1d. Three-minute video script
+| Time | Screen | What is said and shown |
+|---|---|---|
+| 0:00 | Cases page, anatomy diagram | Name the parts in the first 20 seconds: a language model, fixed-rule detector, plain-code judge, promotion gate, SQLite evidence, a public AWS dataset, and Kiro. "Each part checks or feeds another." |
+| 0:20 | Lab, "The machine" | Pick the featured real AWS case and press "Send it through". The token travels stage by stage; each part shows this case's own value. |
+| 1:00 | Case File: replay, then the proof chain | Replay of a saved run (labelled as saved). Then the proof chain: raw data, rows the investigator opened, claims, verdict. Point at the claim hanging with no evidence. |
+| 1:50 | Verdict chapter | The judge's verdict line by line, including "Proven, with unsupported claims". |
+| 2:20 | Benchmarks: evolution tree, heatmap | v1 to v5 with what changed, solved counts and the promotion gate. v5 is shown as not run yet. |
+| 2:45 | Benchmarks headline | "Real AWS cases solved: v1 0/16 to v4 1/16." The agent is weak on real data today; the harness is what shows that, and it is the product. |
 
 ## 2. Problem
 

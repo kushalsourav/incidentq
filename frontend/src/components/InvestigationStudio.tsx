@@ -9,6 +9,7 @@ import { RunReport, StatusBadge } from './RunReport'
 import { IdChip } from '@/components/ui'
 import { TraceView } from './TraceView'
 import { isReadOnly, writeGuard } from './readOnly'
+import { plainModelReason } from '@/lib/fmt'
 
 type Props = { incidentId: string; runId?: string; health: Health | null; onChanged?: () => void; pollMs?: number }
 
@@ -57,7 +58,7 @@ export function InvestigationStudio({ incidentId, runId, health, onChanged, poll
   const readOnly = isReadOnly(health)
   const hasActive = runs.some(r => isActive(r.status)) || (run ? isActive(run.status) : false)
   const available = health?.ai_investigator_available === true
-  const disabledReason = !health ? 'Checking the API…' : !available ? (health.ai_investigator_reason ?? 'The AI investigator is not available.') : hasActive ? 'An investigation is already running for this incident.' : ''
+  const disabledReason = !health ? 'Checking the API…' : !available ? plainModelReason(health.ai_investigator_reason) : hasActive ? 'An investigation is already running for this incident.' : ''
 
   const start = async () => {
     setBusy(true); setError('')

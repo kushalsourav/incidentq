@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, type Health, type Incident, type Run } from '@/lib/api'
 
-export type Reliability = { evaluated: number; verified: number; mean: number | null }
+export type Reliability = { evaluated: number; verified: number; mean: number | null; /** Saved investigation runs across all incidents. */ runs?: number }
 
 export type AppState = {
   incidents: Incident[]
@@ -63,7 +63,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (cancelled) return
         const latest = groups.flat().map(r => r.latest_evaluation).filter((e): e is NonNullable<Run['latest_evaluation']> => !!e && e.overall_score != null)
         setReliability({
-          evaluated: latest.length, verified: latest.filter(e => e.verification_status === 'verified').length,
+          runs: groups.flat().length, evaluated: latest.length, verified: latest.filter(e => e.verification_status === 'verified').length,
           mean: latest.length ? latest.reduce((a, e) => a + (e.overall_score as number), 0) / latest.length : null,
         })
       }).catch(() => { if (!cancelled) setReliability(null) })

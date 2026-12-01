@@ -2,25 +2,26 @@
 import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '@/components/AppProvider'
-import { AnimatePresence, motion, Reveal, StaggerList, useInView, useReducedMotion, WordReveal } from '@/components/motion'
+import { AnimatePresence, DrawLine, motion, Reveal, StaggerList, useInView, useReducedMotion, WordReveal } from '@/components/motion'
 import { PageHeader, SectionHeader } from '@/components/shell'
-import { Button, Card, Chip, DataTable, Dialog, EmptyState, ListItem, SideSheet, Skeleton, TextField, Tooltip, Verdict, type Column } from '@/components/ui'
+import { Button, Card, Chip, Dialog, EmptyState, ListItem, SideSheet, Skeleton, TextField, Tooltip, Verdict, cx, toneContainer, verdictMeta } from '@/components/ui'
+import { EvolutionTree } from './EvolutionTree'
 import { useElementWidth } from '@/components/ui/Chart'
 import { Icon } from '@/components/ui/icons'
 import type { AgentVersions, Benchmark, Comparison, Proposal } from '@/lib/api'
 import { api, postJson } from '@/lib/api'
-import { guardPreview, guardReason, headline, latestByVersion, meanScore, moves, movesSentence, pctRight, SECTIONS, tileOutcome, versionOrder, type Section } from '@/lib/benchmarks'
+import { guardPreview, guardReason, headline, latestByVersion, meanScore, moves, movesSentence, pctRight, rightCount, SECTIONS, tileOutcome, versionOrder, type Section } from '@/lib/benchmarks'
 import { cachedGet, clearCaseCache, listTitle } from '@/lib/cases'
 import { moveOf, type Move, type Outcome, type OutcomeKind } from '@/lib/outcome'
 import { dur, ease, palette, series } from '@/lib/theme'
 
-type SectionData = { section: Section; versions: string[]; bench: Map<string, Benchmark> }
+export type SectionData = { section: Section; versions: string[]; bench: Map<string, Benchmark> }
 const MOVE: Record<Exclude<Move, 'same'>, { icon: string; cls: string; word: string }> = {
   fixed: { icon: 'arrow_upward', cls: 'bg-success-container text-on-success-container', word: 'Fixed against the baseline' },
   broken: { icon: 'arrow_downward', cls: 'bg-error-container text-on-error-container', word: 'Broke against the baseline' },
   changed: { icon: 'remove', cls: 'bg-surface-container-highest text-on-surface-variant', word: 'Changed, still unsolved' },
 }
-/** One table cell: a centred verdict chip. When the outcome changed against the baseline, the cell first shows the old verdict, then flips to the new one with a change icon. */
+/** One heatmap cell: an icon chip in the outcome's colour. When the outcome changed against the baseline, it first shows the old outcome, then flips to the new one and a change badge appears. */
 function OutcomeCell({ o, from, delay, tip, href }: { o: Outcome; from?: Outcome; delay: number; tip: string; href: string }) {
   const reduce = useReducedMotion()
   const ref = useRef<HTMLSpanElement>(null)
@@ -28,33 +29,60 @@ function OutcomeCell({ o, from, delay, tip, href }: { o: Outcome; from?: Outcome
   const [flipped, setFlipped] = useState(!from)
   useEffect(() => { if (!from || !inView) return; const t = window.setTimeout(() => setFlipped(true), reduce ? 0 : (delay + 0.6) * 1000); return () => window.clearTimeout(t) }, [from, inView, delay, reduce])
   const shown = flipped ? o : (from as Outcome)
+  const meta = verdictMeta(shown.kind)
   const move = from ? moveOf(from.kind, o.kind) : 'same'
-  return <span ref={ref} className="flex items-center justify-center gap-2">
+  return <span ref={ref} className="relative flex justify-center">
     <Tooltip content={tip}><Link href={href} aria-label={`${shown.label}: ${tip}`} className="no-underline hover:no-underline">
       <AnimatePresence mode="wait" initial={false}>
-        <motion.span key={shown.kind} className="inline-flex" initial={reduce ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={reduce ? undefined : { opacity: 0, y: -6 }} transition={{ duration: dur.short4, ease: ease.standard, delay: flipped && !from ? delay : 0 }}>
-          <Verdict kind={shown.kind} animate={false}>{shown.label}</Verdict></motion.span>
+        <motion.span key={shown.kind} className={cx('state-layer inline-flex h-9 w-[72px] items-center justify-center rounded-sm', toneContainer[meta.tone])} initial={reduce ? false : { opacity: 0, scale: 0.85 }} animate={{ opacity: 1, scale: 1 }} exit={reduce ? undefined : { opacity: 0, scale: 0.85 }} transition={{ duration: dur.short4, ease: ease.standard, delay: flipped && !from ? delay : 0 }}>
+          <Icon name={meta.icon} size={20} fill /></motion.span>
       </AnimatePresence></Link></Tooltip>
     {flipped && from && move !== 'same' && <motion.span initial={reduce ? false : { scale: 0 }} animate={{ scale: 1 }} transition={{ duration: dur.medium2, ease: ease.emphasized }} title={MOVE[move].word} role="img" aria-label={MOVE[move].word}
-      className={'grid size-6 place-items-center rounded-full ' + MOVE[move].cls}><Icon name={MOVE[move].icon} size={16} /></motion.span>}
+      className={'absolute -top-1.5 left-1/2 ml-[26px] grid size-5 place-items-center rounded-full ring-2 ring-surface ' + MOVE[move].cls}><Icon name={MOVE[move].icon} size={14} /></motion.span>}
   </span>
 }
-function CasesTable({ d, titles }: { d: SectionData; titles: Map<string, string> }) {
+/** Solved share per version, drawn above the version columns. */
+function SolvedLine({ d }: { d: SectionData }) {
+  const { ref, width } = useElementWidth<HTMLDivElement>(480)
+  const inView = useInView(ref, { once: true, amount: 0.3 })
+  const reduce = useReducedMotion()
+  const n = d.versions.length, H = 68, pad = 26
+  const pts = d.versions.map((v, i) => { const pct = pctRight(d.bench.get(v)); return pct == null ? null : { v, pct, x: ((i + 0.5) / n) * width, y: pad + (1 - pct / 100) * (H - pad * 2) } })
+  const line = pts.filter((p): p is NonNullable<typeof p> => !!p)
+  return <div ref={ref} className="w-full"><svg width={width} height={H} role="img" aria-label={`Share of cases solved per version: ${line.map(p => `${p.v} ${Math.round(p.pct)}%`).join(', ')}`} className="overflow-visible">
+    <line x1={0} x2={width} y1={H - pad} y2={H - pad} stroke={palette.hairline} strokeDasharray="3 4" />
+    {line.length > 1 && inView && <DrawLine d={line.map((p, i) => `${i ? 'L' : 'M'}${p.x},${p.y}`).join(' ')} stroke={palette.proof} strokeWidth={2} duration={dur.long4} />}
+    {line.map((p, i) => <motion.g key={p.v} initial={reduce ? false : { opacity: 0, scale: 0 }} animate={inView || reduce ? { opacity: 1, scale: 1 } : { opacity: 0 }} transition={{ delay: 0.15 + i * 0.12, duration: dur.medium1, ease: ease.emphasized }} style={{ transformOrigin: `${p.x}px ${p.y}px` }}>
+      <circle cx={p.x} cy={p.y} r={4} fill={palette.proof} /><text x={p.x} y={p.y - 9} textAnchor="middle" className="fill-on-surface text-label-s">{Math.round(p.pct)}%</text></motion.g>)}
+  </svg></div>
+}
+function Heatmap({ d, titles, focus }: { d: SectionData; titles: Map<string, string>; focus: string | null }) {
   const caseIds = useMemo(() => { const s = new Set<string>(); d.bench.forEach(b => b.cases.forEach(c => s.add(c.incident_id))); return [...s].sort((x, y) => (titles.get(x) ?? x).localeCompare(titles.get(y) ?? y)) }, [d, titles])
   if (!d.versions.length) return <EmptyState icon={<Icon name="science" size={24} />} title="No completed benchmark here yet">Run a benchmark from the Lab to fill this table.</EmptyState>
-  const base = d.versions[0]
-  const cols: Column<string>[] = [
-    { key: 'case', header: 'Case', render: id => <Link href={`/case/${encodeURIComponent(id)}`} className="text-on-surface no-underline hover:text-primary hover:no-underline">{titles.get(id) ?? 'Case'}</Link> },
-    ...d.versions.map((v, c) => ({ key: v, width: '200px', header: <span className="block text-center">{v}{c === 0 && d.versions.length > 1 && <span className="ml-2 text-label-s text-on-surface-variant">baseline</span>}</span>,
-      render: (id: string) => {
-        const o = tileOutcome(d.bench.get(v)?.cases.find(x => x.incident_id === id))
-        const from = c > 0 ? tileOutcome(d.bench.get(base)?.cases.find(x => x.incident_id === id)) : undefined
-        const changed = !!from && from.kind !== o.kind
-        return <OutcomeCell o={o} from={changed ? from : undefined} delay={0.05 + (caseIds.indexOf(id) % 12) * 0.04} href={`/case/${encodeURIComponent(id)}`}
-          tip={`${v}: ${o.label}${o.score != null ? `, score ${Math.round(o.score)}` : ''}${changed ? `. ${base} had: ${from!.label}` : ''}. Open the case.`} />
-      } })),
-  ]
-  return <DataTable ariaLabel={`Outcome of each case, by investigator version (${d.section.title})`} columns={cols} rows={caseIds} getKey={id => id} pageSize={12} />
+  const base = d.versions[0], n = d.versions.length
+  const cols = `minmax(170px,1.8fr) repeat(${n}, minmax(80px,1fr))`
+  return <div className="space-y-3">
+    <div className="overflow-x-auto"><div className="grid min-w-[480px] items-center gap-x-0 gap-y-0" style={{ gridTemplateColumns: cols }} role="table" aria-label={`Outcome of each case by investigator version (${d.section.title})`}>
+      <div className="text-label-m text-on-surface-variant">Cases solved</div><div style={{ gridColumn: `span ${n}` }}><SolvedLine d={d} /></div>
+      <div role="row" className="contents">
+        <div className="pb-1 text-label-l text-on-surface-variant">Case</div>
+        {d.versions.map((v, i) => <div key={v} className={cx('mx-1 rounded-sm py-1 text-center text-label-l transition-colors duration-300', focus === v ? 'bg-primary-container text-on-primary-container' : 'text-on-surface')}>{v}{i === 0 && n > 1 && <span className="block text-label-s text-on-surface-variant">baseline</span>}</div>)}</div>
+      {caseIds.map((id, r) => <div key={id} role="row" className="contents">
+        <Link href={`/case/${encodeURIComponent(id)}`} className="flex items-center self-stretch truncate border-t border-outline-variant py-2 pr-2 text-body-m text-on-surface no-underline hover:text-primary hover:no-underline">{titles.get(id) ?? 'Case'}</Link>
+        {d.versions.map((v, c) => {
+          const o = tileOutcome(d.bench.get(v)?.cases.find(x => x.incident_id === id))
+          const from = c > 0 ? tileOutcome(d.bench.get(base)?.cases.find(x => x.incident_id === id)) : undefined
+          const changed = !!from && from.kind !== o.kind
+          return <div key={v} role="cell" className={cx('flex items-center justify-center self-stretch border-t border-outline-variant py-2 transition-colors duration-300', focus === v && 'bg-primary-container/30')}>
+            <OutcomeCell o={o} from={changed ? from : undefined} delay={0.05 + (r % 12) * 0.04} href={`/case/${encodeURIComponent(id)}`}
+              tip={`${v}: ${o.label}${o.score != null ? `, score ${Math.round(o.score)}` : ''}${changed ? `. ${base} had: ${from!.label}` : ''}. Open the case.`} /></div>
+        })}</div>)}
+    </div></div>
+    <div className="flex flex-wrap items-center gap-2"><Chip icon={<span className="grid size-5 place-items-center rounded-xs bg-success-container text-on-success-container"><Icon name="verified" size={14} fill /></span>}>Proven or correctly declined</Chip>
+      <Chip icon={<span className="grid size-5 place-items-center rounded-xs bg-error-container text-on-error-container"><Icon name="gpp_bad" size={14} fill /></span>}>Wrong cause or caught guessing</Chip>
+      <Chip icon={<span className="grid size-5 place-items-center rounded-xs bg-surface-container-highest text-on-surface-variant"><Icon name="help" size={14} fill /></span>}>No answer or no cause found</Chip>
+      <span className="text-label-m text-on-surface-variant">An arrow marks a change against {base}. Hover a square for the outcome.</span></div>
+  </div>
 }
 /** Share of cases with a good outcome, per version, per group. Bars use the series roles; a tick marks the average score of the cases that got one. */
 function RightBars({ data }: { data: SectionData[] }) {
@@ -95,6 +123,7 @@ export function BenchmarkBoard() {
   const readOnly = !!health?.read_only
   const [state, setState] = useState<{ status: 'loading' | 'ready' | 'error'; error?: string; versions: AgentVersions | null; data: SectionData[]; proposals: Proposal[]; promo: Promo | null }>({ status: 'loading', versions: null, data: [], proposals: [], promo: null })
   const [tick, setTick] = useState(0)
+  const [focus, setFocus] = useState<string | null>(null)
   const [dialog, setDialog] = useState(false)
   const [reason, setReason] = useState('')
   const [msg, setMsg] = useState<{ ok: boolean; text: string; reasons?: string[] } | null>(null)
@@ -140,7 +169,16 @@ export function BenchmarkBoard() {
     const base = d.versions[0], cand = d.versions[d.versions.length - 1], b = d.bench.get(base), c = d.bench.get(cand)
     return { id: d.section.id, head: headline(d.section.title, base, cand, b, c), moves: movesSentence(moves(b, c), cand, base) }
   })() : null), [state.data])
-  const lead = [2, 1, 0].map(i => sentences[i]).find(Boolean) ?? null
+  const trend = useMemo(() => {
+    for (const i of [2, 1, 0]) {
+      const d = state.data[i]; if (!d || d.versions.length < 2) continue
+      const base = d.versions[0], cand = d.versions[d.versions.length - 1], b = d.bench.get(base), c = d.bench.get(cand)
+      if (!b || !c) continue
+      const label = d.section.id === 'petshop' ? 'Real AWS cases solved' : d.section.id === 'heldout' ? 'Held-out training cases solved' : 'Development cases solved'
+      return `${label}: ${base} ${rightCount(b)}/${b.cases.length} → ${cand} ${rightCount(c)}/${c.cases.length}`
+    }
+    return null
+  }, [state.data])
   const guard = state.promo ? guardPreview(state.promo.cand, state.promo.devCmp, state.promo.held) : null
   const verdict: { kind: OutcomeKind; word: string } = !guard || guard.kind === 'unknown' ? { kind: 'pending', word: 'Undecided' }
     : guard.kind === 'allowed' ? { kind: 'proven', word: 'Allowed' } : guard.kind === 'blocked' ? { kind: 'wrong', word: 'Blocked' }
@@ -167,15 +205,17 @@ export function BenchmarkBoard() {
   }
 
   return <div className="space-y-12">
-    <PageHeader id="benchmarks-title" title={state.status === 'ready' && lead ? <WordReveal text={lead.head} /> : state.status === 'loading' ? <Skeleton className="h-8 w-2/3" /> : 'Getting better, one version at a time.'}
+    <PageHeader id="benchmarks-title" title={state.status === 'ready' && trend ? <WordReveal text={trend} /> : state.status === 'loading' ? <Skeleton className="h-8 w-2/3" /> : 'Getting better, one version at a time.'}
       supporting="Every investigator version runs on the same cases and is judged the same way. A case is fixed only when it ends proven, or correctly declined where no cause can be found. Naming a wrong cause, or saying “not enough evidence” where a cause exists, is not a fix." />
     {state.status === 'error' && <EmptyState tone="error" icon={<Icon name="error" size={24} />} title="The benchmarks could not be loaded" action={<Button variant="tonal" onClick={() => setTick(t => t + 1)}>Try again</Button>}>{state.error}</EmptyState>}
     {state.status === 'loading' && <div className="space-y-4"><Skeleton className="h-40 w-full" /><Skeleton className="h-64 w-full" /></div>}
     {state.status === 'ready' && <>
+      {state.versions && <Reveal><Card as="section" large><SectionHeader id="evolution" title="How the investigator evolved" supporting="Each step is a new version written with Kiro and measured on held-out cases." />
+        <EvolutionTree versions={state.versions} sections={state.data.map(d => ({ id: d.section.id, versions: d.versions, bench: d.bench }))} onPick={v => { setFocus(v); document.getElementById('b-' + (state.data.find(d => d.versions.includes(v))?.section.id ?? 'heldout'))?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }} /></Card></Reveal>}
       {state.data.map((d, i) => <Reveal key={d.section.id}><Card as="section" large>
         <SectionHeader id={`b-${d.section.id}`} title={d.section.title} supporting={d.section.note} />
         {sentences[i] && <p className="mb-4 mt-0 text-body-m text-on-surface-variant">{sentences[i]!.head} {sentences[i]!.moves}</p>}
-        <CasesTable d={d} titles={titles} /></Card></Reveal>)}
+        <Heatmap d={d} titles={titles} focus={focus} /></Card></Reveal>)}
       <Reveal><Card as="section" large><SectionHeader title="Cases solved, by version" /><RightBars data={state.data} /></Card></Reveal>
       <Reveal><section aria-labelledby="promo">
         <SectionHeader id="promo" title={state.promo ? `Promote ${state.promo.cand}?` : 'Promotion'} />

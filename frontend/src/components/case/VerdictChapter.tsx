@@ -6,6 +6,7 @@ import { Scale } from '@/components/ui/icons'
 import { verdictOf } from '@/lib/judge'
 import { EvidenceNote } from './EvidenceNote'
 import { PostmortemActions } from './PostmortemActions'
+import { ProofChain } from './ProofChain'
 import { useCase } from './CaseContext'
 
 const sentences = (t: string) => t.split(/(?<=[.!?])\s+(?=[A-Z0-9])/).map(s => s.trim()).filter(Boolean)
@@ -16,7 +17,7 @@ function Section({ title, supporting, tone, children }: { title: string; support
 }
 
 export function VerdictChapter() {
-  const { run, steps, evaluation, scoring } = useCase()
+  const { incident, run, steps, evaluation, scoring } = useCase()
   const [done, setDone] = useState<Record<number, boolean>>({})
   const verdict = useMemo(() => verdictOf(run, evaluation.data, scoring), [run, evaluation.data, scoring])
   if (!run) return <EmptyState icon={<Scale size={28} />} title="No verdict yet">There is no saved investigation for this case, so there is nothing to conclude.</EmptyState>
@@ -49,6 +50,8 @@ export function VerdictChapter() {
       {diagnosed && a.summary && <FadeUp delay={0.2}><p className="mb-0 mt-4 text-body-l text-on-surface-variant">{a.summary}</p></FadeUp>}
     </div>
 
+    {steps.data && <Section title="The proof chain" supporting="From the raw data, through what the investigator opened, to each claim and the verdict."><div className="px-4 pb-2">
+      <ProofChain incident={incident} run={run} steps={steps.data} evaluation={evaluation.data} verdictText={verdict.text} verdictKind={verdict.kind} verdictTone={verdict.tone} /></div></Section>}
     {established.length > 0 && <Section title={diagnosed ? 'Why we believe this' : 'What it established'} supporting="Claims that cite evidence the investigator opened.">
       <StaggerList as="ol" className="m-0 list-none p-0" gap={0.08}>{established.map(({ c }, n) => <ListItem key={n} lines={1} leading={<span className="text-label-l">{n + 1}</span>} headline={<span className="text-body-m">{c.text}{notes(c.evidence_ids)}</span>} />)}</StaggerList></Section>}
     {withoutEvidence.length > 0 && <Section title="What it said without evidence" tone="error" supporting="The judge found no valid citation behind these.">

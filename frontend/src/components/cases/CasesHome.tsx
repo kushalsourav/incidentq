@@ -6,6 +6,7 @@ import { Button, Card, Divider, EmptyState, IconButton, MenuChip, SearchBar, Seg
 import { AlertTriangle, Database, FolderSearch, Icon } from '@/components/ui/icons'
 import { Grid12, PageHeader, SectionHeader } from '@/components/shell'
 import { TourBanner } from '@/components/tour/TourBanner'
+import { AnatomyPanel } from '@/components/lab/AnatomyPanel'
 import { caseKind, clearCaseCache, OUTCOME_WORDS, PETSHOP_CITATION, type CaseKind, type OutcomeKind } from '@/lib/cases'
 import { postJson, type Incident } from '@/lib/api'
 import { FEATURED_CASES } from '@/config/featured'
@@ -111,8 +112,9 @@ export function CasesHome() {
   }
 
   return <div>
-    <PageHeader title="Cases" supporting="AI investigations of real and training incidents, each checked by an independent judge." />
+    <PageHeader title="The proving ground for AI incident agents" supporting="Our agent investigates real AWS incidents. An independent referee checks every claim, and every new version is measured before it ships." />
     <TourBanner />
+    <AnatomyPanel />
     <div className="mb-6 flex min-h-12 flex-wrap items-center gap-4">
       <SegmentedButton ariaLabel="Case source" value={tab} onChange={v => { setTab(v); setService('') }} options={tabs.map(t => ({ value: t.value, label: t.label, count: t.count || '' }))} />
       <SearchBar className="min-w-[240px] flex-1 max-w-[420px]" label="Search cases" placeholder="Search cases" value={q} onChange={setQ} />

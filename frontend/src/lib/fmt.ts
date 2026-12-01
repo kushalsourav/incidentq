@@ -32,3 +32,9 @@ export function listJoin(items: string[]): string {
   if (items.length <= 1) return items[0] ?? ''
   return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
 }
+/** Turns the backend's technical "model not available" reason into a plain sentence. The exact setting names stay in the system status dialog only. */
+export function plainModelReason(reason: string | null | undefined): string {
+  if (!reason) return 'The investigator model is not available.'
+  if (/INCIDENTIQ_|API_KEY|env/i.test(reason)) return 'No investigator model is set up on this machine.'
+  return reason
+}

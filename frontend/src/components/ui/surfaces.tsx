@@ -235,6 +235,7 @@ export function Verdict({ kind, children, size = 'sm', tone, animate = true, del
     <Icon name={tone === 'warning' ? 'rule' : v.icon} size={size === 'lg' ? 28 : 18} fill />{children ?? v.word}</motion.span>
 }
 export const verdictWord = (k: OutcomeKind) => VERDICT[k].word
+export const verdictMeta = (k: OutcomeKind) => VERDICT[k]
 
 // ---------- footnote token ----------
 /** Small assist-chip-style token "[1]" attached to a claim. */

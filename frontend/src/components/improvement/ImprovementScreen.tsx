@@ -7,6 +7,7 @@ import { Icon } from '@/components/ui/icons'
 import { Reveal } from '@/components/motion'
 import { ApiError, api, postJson, type AgentVersion, type AgentVersions, type Benchmark, type Comparison, type ComparisonRow, type Proposal } from '@/lib/api'
 import { listTitle } from '@/lib/cases'
+import { plainModelReason } from '@/lib/fmt'
 import { hrefFor } from '@/lib/nav'
 import { useApp } from '../AppProvider'
 import { ChipList } from '../EvidenceChip'
@@ -51,7 +52,9 @@ export function ComparisonTable({ comparison, titles }: { comparison: Comparison
     <DataTable ariaLabel="Case-by-case comparison" columns={cols} rows={comparison.cases} getKey={r => r.incident_id} pageSize={10} />
   </div>
 }
-export function ImprovementScreen() {
+export type ImprovementFocus = 'versions' | 'benchmarks' | 'compare' | 'proposals'
+/** `focus` shows one section only (used inside the Lab's side sheet). */
+export function ImprovementScreen({ focus }: { focus?: ImprovementFocus } = {}) {
   const { health, incidents } = useApp()
   const titles = useMemo(() => new Map(incidents.map(i => [i.id, listTitle(i)])), [incidents])
   const readOnly = isReadOnly(health)
@@ -118,7 +121,7 @@ export function ImprovementScreen() {
     { key: 's', header: 'State', render: v => v.valid ? 'Ready' : <span className="text-error">Broken: {v.error}</span> },
     { key: 'a', header: <span className="block text-right">Actions</span>, render: v => <span className="flex flex-wrap justify-end gap-2">
       <Button variant="text" onClick={() => setInspectV(v.version)}>Inspect</Button>
-      <Button variant="tonal" title={!available ? health?.ai_investigator_reason ?? '' : benchmarkRunning ? 'A benchmark is running' : ''} {...writeGuard(readOnly, busy || !v.valid || !available || benchmarkRunning)} onClick={() => void startBenchmark(v.version)}>Run benchmark</Button>
+      <Button variant="tonal" title={!available ? plainModelReason(health?.ai_investigator_reason) : benchmarkRunning ? 'A benchmark is running' : ''} {...writeGuard(readOnly, busy || !v.valid || !available || benchmarkRunning)} onClick={() => void startBenchmark(v.version)}>Run benchmark</Button>
       {versions && v.version !== versions.active_version && <Button variant="outlined" {...writeGuard(readOnly, busy || !v.valid)} onClick={() => void activate(v.version)}>Activate…</Button>}</span> },
   ]
   const benchCols: Column<Benchmark>[] = [
@@ -130,10 +133,10 @@ export function ImprovementScreen() {
   ]
   const hist = versions?.history ?? []
   return <div className="space-y-8">
-    <PageHeader title="Improvement Lab" supporting="Measure each investigator version on the same cases, compare two benchmarks, and decide which version new runs use." />
+ {!focus && <PageHeader title="Improvement Lab" supporting="Measure each investigator version on the same cases, compare two benchmarks, and decide which version new runs use." />}
     {error && <Banner icon={<Icon name="error" />}><span role="alert">{error}</span></Banner>}
     {notice && <Banner icon={<Icon name="check_circle" />}><span role="status">{notice}</span></Banner>}
-    <Reveal><section aria-labelledby="iv"><SectionHeader id="iv" title="Investigator versions" supporting="New versions are added with Kiro, then measured here." />
+    {(!focus || focus === 'versions') && <Reveal><section aria-labelledby="iv"><SectionHeader id="iv" title="Investigator versions" supporting="New versions are added with Kiro, then measured here." />
       {!versions ? <Skeleton className="h-48 w-full" /> : <div className="space-y-4">
         <DataTable ariaLabel="Investigator versions" columns={versionCols} rows={versions.items} getKey={v => v.version} pageSize={8} />
         <Card className="flex flex-wrap items-center gap-4">
@@ -141,15 +144,15 @@ export function ImprovementScreen() {
           <Select label="Split" aria-label="Benchmark split" value={split} onChange={e => setSplit(e.target.value)} className="w-40"><option value="">All</option><option value="dev">Development</option><option value="heldout">Held-out</option></Select>
           <span className="min-w-60 flex-1 text-label-m text-on-surface-variant">Check a change made on development cases against held-out cases before promoting it.</span>
         </Card>
-        {!available && <Banner icon={<Icon name="cloud_off" />}><span role="status">Benchmarks need a model: {health?.ai_investigator_reason ?? 'the API is unavailable'}</span></Banner>}
+        {!available && <Banner icon={<Icon name="cloud_off" />}><span role="status">Benchmarks need a model: {health ? plainModelReason(health.ai_investigator_reason) : 'the API is unavailable'}</span></Banner>}
         {benchmarkRunning && <Banner icon={<Icon name="hourglass_top" />}>A benchmark is running. Benchmarks run one at a time so their cases do not collide.</Banner>}
         {hist.length > 0 && <details className="text-body-m"><summary className="cursor-pointer text-on-surface-variant">Version history</summary><ol className="m-0 mt-2 list-none space-y-1 p-0" aria-label="Version history">
           {hist.map(h => <li key={h.id} className="rounded-sm bg-surface-container-low px-3 py-2"><span className="mr-2 text-on-surface-variant">{new Date(h.at).toLocaleString()}</span><b className="font-medium">{h.kind.replace(/_/g, ' ')}</b> {h.version}
             {Array.isArray(h.data.reasons) ? ` (${(h.data.reasons as string[]).map(reasonText).join('; ')})` : ''}{h.data.reason ? `: ${h.data.reason}` : ''}</li>)}</ol></details>}
-      </div>}</section></Reveal>
-    <Reveal><section aria-labelledby="ib"><SectionHeader id="ib" title="Benchmarks" supporting="Fresh investigations on every labelled case, then independent evaluation. Click a row for details." />
-      <DataTable ariaLabel="Benchmarks" columns={benchCols} rows={benchmarks} getKey={b => b.id} pageSize={8} onRowClick={b => setInspectB(b)} empty="No benchmarks yet." /></section></Reveal>
-    <Reveal><section aria-labelledby="ic"><SectionHeader id="ic" title="Compare and promote" supporting="Pick two finished benchmarks. The guard checks them again when you promote." />
+      </div>}</section></Reveal>}
+    {(!focus || focus === 'benchmarks') && <Reveal><section aria-labelledby="ib"><SectionHeader id="ib" title="Benchmarks" supporting="Fresh investigations on every labelled case, then independent evaluation. Click a row for details." />
+      <DataTable ariaLabel="Benchmarks" columns={benchCols} rows={benchmarks} getKey={b => b.id} pageSize={8} onRowClick={b => setInspectB(b)} empty="No benchmarks yet." /></section></Reveal>}
+    {(!focus || focus === 'compare') && <Reveal><section aria-labelledby="ic"><SectionHeader id="ic" title="Compare and promote" supporting="Pick two finished benchmarks. The guard checks them again when you promote." />
       <Card large className="space-y-4">
         <div className="flex flex-wrap items-center gap-4">
           <Select label="Baseline" aria-label="Baseline benchmark" value={baseline} onChange={e => setBaseline(e.target.value)} className="w-80"><option value="">Choose a baseline</option>{completed.map(b => <option key={b.id} value={b.id}>{benchOpt(b)}</option>)}</Select>
@@ -165,12 +168,12 @@ export function ImprovementScreen() {
           <Button variant="outlined" {...writeGuard(readOnly, busy)} onClick={() => setRollOpen(true)}>Roll back</Button>
         </div>
         {comparison && <ComparisonTable comparison={comparison} titles={titles} />}
-      </Card></section></Reveal>
-    <Reveal><section aria-labelledby="ip"><SectionHeader id="ip" title="Improvement proposals" supporting="Created from evaluation failures, reviewed and implemented with Kiro." />
+      </Card></section></Reveal>}
+    {(!focus || focus === 'proposals') && <Reveal><section aria-labelledby="ip"><SectionHeader id="ip" title="Improvement proposals" supporting="Created from evaluation failures, reviewed and implemented with Kiro." />
       {proposals.length === 0 ? <EmptyState icon={<Icon name="lightbulb" size={24} />} title="No proposals yet">Open an evaluation with failures and choose “Create improvement proposal”.</EmptyState>
         : <Card className="overflow-hidden !p-0"><ul aria-label="Proposals" className="m-0 list-none p-0">{proposals.map((p, i) => <li key={p.id}>{i > 0 && <hr className="m-0 h-px border-0 bg-outline-variant" />}
           <ListItem lines={2} onClick={() => void openProposal(p.id)} leading={<Icon name="lightbulb" size={24} />} headline={p.body.title} supporting={[p.failure_codes.join(', '), p.applied_version ? `Applied in ${p.applied_version}` : ''].filter(Boolean).join(' · ')}
-            trailing={<Chip>{p.status === 'pending' ? 'To try' : p.status.replace('_', ' ')}</Chip>} /></li>)}</ul></Card>}</section></Reveal>
+            trailing={<Chip>{p.status === 'pending' ? 'To try' : p.status.replace('_', ' ')}</Chip>} /></li>)}</ul></Card>}</section></Reveal>}
 
     <Dialog open={rollOpen} onClose={() => setRollOpen(false)} title="Roll back to the previous version?" icon={<Icon name="history" size={24} />}
       actions={<><Button variant="text" onClick={() => setRollOpen(false)}>Cancel</Button><Button variant="filled" disabled={busy} onClick={() => { setRollOpen(false); void run(() => postJson('/api/agent-versions/rollback', { reason: reason || undefined }), 'Rolled back to the previous version.') }}>Roll back</Button></>}>

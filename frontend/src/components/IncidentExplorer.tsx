@@ -1,26 +1,35 @@
 'use client'
-
-import Link from 'next/link'
-import { useEffect, useState } from 'react'
-import { ArrowRight, FileText, ScanSearch, Search, UploadCloud } from '@/components/ui/icons'
+import { useEffect, useMemo, useState } from 'react'
+import { Banner, Button, Card, Chip, LinkButton, ListItem, SearchBar, SegmentedButton, Skeleton, TextField, Tooltip } from '@/components/ui'
+import { Icon } from '@/components/ui/icons'
+import { SectionHeader } from '@/components/shell'
 import { API, api, type Evidence, type Incident } from '@/lib/api'
+import { caseKind, kindLabel, listTitle, type CaseKind } from '@/lib/cases'
 import { hrefFor } from '@/lib/nav'
-import { ProvenanceDetails, sourceBadge } from './Provenance'
+import { ProvenanceDetails } from './Provenance'
 import { useReadOnly, writeGuard } from './readOnly'
-
-type Props = { incidents: Incident[]; activeId: string; onError: (message: string) => void; onUploaded: (id: string) => Promise<void> }
-
-export function IncidentExplorer({ incidents, activeId, onError, onUploaded }: Props) {
+type Props = { incidents: Incident[]; activeId: string; onError: (message: string) => void; onUploaded: (id: string) => Promise<void>; /** When set, picking a case calls this instead of navigating (used inside the Lab sheet). */ onSelect?: (id: string) => void }
+const LIST_PAGE = 10, EVIDENCE_PAGE = 20
+export function IncidentExplorer({ incidents, activeId, onError, onUploaded, onSelect }: Props) {
   const readOnly = useReadOnly()
-  const [evidence, setEvidence] = useState<Evidence[]>([])
+  const [evidence, setEvidence] = useState<Evidence[] | null>(null)
   const [query, setQuery] = useState('')
+  const [find, setFind] = useState('')
+  const [group, setGroup] = useState<CaseKind>('real')
+  const [page, setPage] = useState(0)
+  const [evPage, setEvPage] = useState(0)
   const [title, setTitle] = useState('My infrastructure incident')
   const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
   const active = incidents.find(x => x.id === activeId)
-
+  const kinds = useMemo(() => (['real', 'training', 'other'] as CaseKind[]).map(k => ({ k, n: incidents.filter(i => caseKind(i) === k).length })).filter(x => x.n > 0), [incidents])
+  useEffect(() => { if (active) setGroup(caseKind(active)) }, [active?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = useMemo(() => incidents.filter(i => caseKind(i) === group && (!find || listTitle(i).toLowerCase().includes(find.toLowerCase()))), [incidents, group, find])
+  const pages = Math.max(1, Math.ceil(shown.length / LIST_PAGE))
+  useEffect(() => { setPage(0) }, [group, find])
   useEffect(() => {
     if (!activeId) { setEvidence([]); return }
+    setEvidence(null); setEvPage(0)
     const controller = new AbortController()
     const params = new URLSearchParams(); if (query) params.set('query', query)
     fetch(`${API}/api/incidents/${encodeURIComponent(activeId)}/evidence?${params}`, { signal: controller.signal })
@@ -29,7 +38,6 @@ export function IncidentExplorer({ incidents, activeId, onError, onUploaded }: P
       .catch(e => { if (e.name !== 'AbortError') onError(String(e)) })
     return () => controller.abort()
   }, [activeId, query]) // eslint-disable-line react-hooks/exhaustive-deps
-
   const upload = async (e: React.FormEvent) => {
     e.preventDefault(); if (!file) return
     setBusy(true); onError('')
@@ -41,27 +49,48 @@ export function IncidentExplorer({ incidents, activeId, onError, onUploaded }: P
       if (element) element.value = ''
     } catch (err) { onError(err instanceof Error ? err.message : String(err)) } finally { setBusy(false) }
   }
-
-  return <>
-    <section className="content">
-      <div className="panel incidents"><div className="panel-title"><h2>Incident queue</h2><small>{incidents.length} saved</small></div>
-        {incidents.length === 0 && <p className="empty">No incidents yet. Start the backend to load the controlled samples, or upload your own logs.</p>}
-        {incidents.map(i => <Link key={i.id} href={hrefFor({ screen: 'incidents', incidentId: i.id })} className={'incident ' + (i.id === activeId ? 'active' : '')}>
-          <span className="badgeline"><span className={i.severity === 'high' || i.severity === 'critical' ? 'severity high' : 'severity'}>{i.severity} · {i.status}</span><small>{sourceBadge(i)}</small></span>
-          <b>{i.title}</b><span className="incident-foot">{i.event_count} evidence events <ArrowRight size={15} /></span></Link>)}
-      </div>
-      <div className="panel details"><div className="panel-title"><div><h2>Evidence explorer</h2><small>{active?.title || 'Select an incident'}</small></div>
-        {active ? <span className="actions"><Link className="ghost no-underline inline-flex items-center gap-1" href={hrefFor({ screen: 'xray', incidentId: active.id })}><ScanSearch size={14} aria-hidden />X-Ray</Link><Link className="ghost no-underline" href={hrefFor({ screen: 'detection', incidentId: active.id })}>Detection</Link><Link className="primary linkbtn" href={hrefFor({ screen: 'investigate', incidentId: active.id })}>Investigate →</Link></span> : <span className="pill">READ ONLY</span>}</div>
-        {active && <><div className="px-4 pt-3"><span className="pill">{sourceBadge(active)}</span><div className="mt-2"><ProvenanceDetails incident={active} /></div></div><div className="search"><Search size={15} /><input aria-label="Search evidence" placeholder="Filter by message or service..." value={query} onChange={e => setQuery(e.target.value)} /></div>
-          <div className="events">{evidence.length ? evidence.map(ev => <div key={ev.id} className="event"><div className="event-top"><span className={'level ' + ev.level.toLowerCase()}>{ev.level}</span><b>{ev.service}</b><small>{ev.timestamp || 'No timestamp'}</small></div><div className="event-message">{ev.message}</div><div className="event-meta">{ev.id} · {ev.source_file}:{ev.source_line}</div></div>) : <p className="empty">No evidence matches the filter.</p>}</div></>}
-        {!active && <p className="empty">Select an incident to inspect its original evidence.</p>}
-      </div>
-    </section>
-    <section className="panel upload"><div className="panel-title"><div><h2><UploadCloud size={18} /> Import an incident</h2><small>Supports UTF-8 JSONL, JSON, LOG, TXT and CSV • OTLP/JSON traces and metrics • logs and metric records ({'{"metric", "value"}'}) • 2 MiB maximum • detection runs automatically</small></div><span className="pill">LOCAL DEVELOPMENT</span></div>
-      <form onSubmit={e => void upload(e)} className="upload-form"><label>Incident title<input {...writeGuard(readOnly)} value={title} onChange={e => setTitle(e.target.value)} maxLength={200} required /></label>
-        <label>Evidence file<input id="upload-file" {...writeGuard(readOnly)} type="file" accept=".json,.jsonl,.log,.txt,.csv" onChange={e => setFile(e.target.files?.[0] || null)} required /></label>
-        <button {...writeGuard(readOnly, !file || busy)} className="primary" type="submit"><FileText size={15} />{busy ? 'Importing...' : 'Import evidence'}</button></form>
-      {readOnly && <p className="hint" role="note">Uploads are disabled in this read-only demo.</p>}
-      <p className="hint">Basic redaction only. Uploaded incidents have no ground truth, so their evaluations are always unverified. Do not upload confidential production logs.</p></section>
-  </>
+  const evShown = (evidence ?? []).slice(evPage * EVIDENCE_PAGE, evPage * EVIDENCE_PAGE + EVIDENCE_PAGE)
+  const evPages = Math.max(1, Math.ceil((evidence?.length ?? 0) / EVIDENCE_PAGE))
+  return <div className="space-y-8">
+    <section aria-labelledby="ex-title"><SectionHeader id="ex-title" title="Incidents" supporting="Every saved case, with its original evidence." />
+      <div className="grid gap-6 min-[840px]:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        <Card className="space-y-3 !p-0">
+          <div className="space-y-3 p-4 pb-0">
+            <SegmentedButton ariaLabel="Kind of case" value={group} onChange={setGroup} options={kinds.map(x => ({ value: x.k, label: x.k === 'real' ? 'Real AWS data' : x.k === 'training' ? 'Training cases' : 'Imported', count: x.n }))} />
+            <SearchBar value={find} onChange={setFind} placeholder="Find a case" label="Find a case" /></div>
+          {incidents.length === 0 ? <p className="m-0 p-4 text-body-m text-on-surface-variant">No incidents yet. Start the backend to load the training cases, or import your own logs below.</p>
+            : <ul className="m-0 list-none p-0" aria-label="Incident list">{shown.slice(page * LIST_PAGE, page * LIST_PAGE + LIST_PAGE).map(i => <li key={i.id} className="border-t border-outline-variant">
+              <ListItem lines={2} {...(onSelect ? { onClick: () => onSelect(i.id) } : { href: hrefFor({ screen: 'incidents', incidentId: i.id }) })} selected={i.id === activeId} headline={listTitle(i)} supporting={i.severity && i.severity !== 'unknown' ? `${i.severity} · ${i.status}` : i.status} trailing={`${i.event_count} events`} /></li>)}
+              {shown.length === 0 && <li className="border-t border-outline-variant p-4 text-body-m text-on-surface-variant">No case matches.</li>}</ul>}
+          {pages > 1 && <div className="flex items-center justify-end gap-2 border-t border-outline-variant px-4 py-2 text-label-m text-on-surface-variant">
+            <span>Page {page + 1} of {pages}</span>
+            <Button variant="text" disabled={page === 0} onClick={() => setPage(p => p - 1)}>Previous</Button><Button variant="text" disabled={page >= pages - 1} onClick={() => setPage(p => p + 1)}>Next</Button></div>}
+        </Card>
+        <Card className="space-y-4">
+          {!active ? <p className="m-0 text-body-m text-on-surface-variant">Select a case to read its original evidence.</p> : <>
+            <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><h2 className="m-0 text-title-l text-on-surface">{listTitle(active)}</h2><div className="mt-1"><Chip>{kindLabel(caseKind(active))}</Chip></div></div>
+              <div className="flex flex-wrap gap-2"><LinkButton variant="outlined" href={hrefFor({ screen: 'xray', incidentId: active.id })} icon={<Icon name="grid_view" size={18} />}>X-Ray</LinkButton>
+                <LinkButton variant="outlined" href={hrefFor({ screen: 'detection', incidentId: active.id })} icon={<Icon name="radar" size={18} />}>Detection</LinkButton>
+                <LinkButton variant="filled" href={hrefFor({ screen: 'case', incidentId: active.id })} icon={<Icon name="folder_open" size={18} />}>Open case file</LinkButton></div></div>
+            <ProvenanceDetails incident={active} />
+            <SearchBar value={query} onChange={setQuery} placeholder="Filter by message or service" label="Filter evidence" />
+            {evidence === null ? <Skeleton className="h-40 w-full" /> : evidence.length === 0 ? <p className="m-0 text-body-m text-on-surface-variant">No evidence matches the filter.</p>
+              : <ul className="m-0 list-none space-y-2 p-0">{evShown.map(ev => <li key={ev.id} className="rounded-md bg-surface-container-low px-3 py-2">
+                <div className="flex flex-wrap items-center gap-2 text-label-m"><Chip>{ev.level}</Chip><b className="font-medium text-on-surface">{ev.service}</b><span className="font-mono text-on-surface-variant">{ev.timestamp || 'No timestamp'}</span>
+                  <span className="ml-auto"><Tooltip content={`${ev.id} · ${ev.source_file}:${ev.source_line}`}><span className="text-on-surface-variant"><Icon name="info" size={16} /></span></Tooltip></span></div>
+                <div className="mt-1 break-words font-mono text-body-s text-on-surface">{ev.message}</div></li>)}</ul>}
+            {evPages > 1 && <div className="flex items-center justify-end gap-2 text-label-m text-on-surface-variant"><span>{evPage + 1} of {evPages}</span>
+              <Button variant="text" disabled={evPage === 0} onClick={() => setEvPage(p => p - 1)}>Previous</Button><Button variant="text" disabled={evPage >= evPages - 1} onClick={() => setEvPage(p => p + 1)}>Next</Button></div>}</>}
+        </Card>
+      </div></section>
+    <section aria-labelledby="up-title"><SectionHeader id="up-title" title="Import an incident" supporting="Your own logs and metrics. Detection runs automatically." />
+      <Card large className="space-y-4">
+        <form onSubmit={e => void upload(e)} className="flex flex-wrap items-center gap-4">
+          <TextField label="Incident title" className="min-w-64 flex-1" {...writeGuard(readOnly)} value={title} onChange={e => setTitle(e.target.value)} maxLength={200} required />
+          <input id="upload-file" {...writeGuard(readOnly)} type="file" aria-label="Evidence file" accept=".json,.jsonl,.log,.txt,.csv" onChange={e => setFile(e.target.files?.[0] || null)} required className="text-body-m text-on-surface" />
+          <Button variant="filled" type="submit" icon={<Icon name="upload" size={18} />} {...writeGuard(readOnly, !file || busy)}>{busy ? 'Importing…' : 'Import evidence'}</Button></form>
+        {readOnly && <Banner icon={<Icon name="lock" />}>Uploads are disabled in this read-only demo.</Banner>}
+        <p className="m-0 text-label-m text-on-surface-variant">Accepts JSONL, JSON, LOG, TXT and CSV, up to 2 MiB. Redaction is basic and uploads have no known cause, so their evaluations stay unverified. Do not upload confidential production logs.</p>
+      </Card></section>
+  </div>
 }
