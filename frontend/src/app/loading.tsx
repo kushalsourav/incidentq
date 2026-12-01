@@ -1,5 +1,5 @@
 export default function Loading() {
-  return <div role="status" aria-live="polite" className="animate-pulse rounded-xl border border-hairline bg-surface-2 p-8 text-sm text-fg-2">
+  return <div role="status" aria-live="polite" className="animate-pulse rounded-md border border-outline-variant bg-surface-container p-8 text-body-m text-on-surface-variant">
     Loading…
   </div>
 }

@@ -1,15 +1,15 @@
 'use client'
-import { Flag, Pause, Play, SkipBack, SkipForward, FastForward, Footprints } from 'lucide-react'
+import { FastForward, Flag, Footprints, Icon, Pause, Play, SkipBack, SkipForward } from '@/components/ui/icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AnimatePresence, CountUp, DrawLine, FadeUp, FillBar, motion, Typewriter, useInView, useReducedMotion } from '@/components/motion'
-import { Badge, Button, EmptyState, Footnote, Select, Skeleton } from '@/components/ui'
+import { AnimatePresence, CountUp, DrawLine, FadeUp, motion, Typewriter, useInView, useReducedMotion } from '@/components/motion'
+import { Button, Card, Divider, EmptyState, Footnote, IconButton, LinearProgress, SegmentedButton, Select, Skeleton, Slider } from '@/components/ui'
 import { XRayCanvas, type StageGeometry } from '@/components/xray/XRayCanvas'
 import { buildXRayModel, parseTimeMs } from '@/components/xray/xrayModel'
 import type { Evidence, EvidencePage } from '@/lib/api'
 import { cachedGet, classifyRun } from '@/lib/cases'
 import { fmtClock, fmtDate, plural } from '@/lib/fmt'
 import { thoughtNote, type Replay, type ReplayStep } from '@/lib/replay'
-import { easeOut, palette } from '@/lib/theme'
+import { dur, ease, easeOut, palette } from '@/lib/theme'
 import { useCase } from './CaseContext'
 
 const SPEEDS = [1, 2, 4] as const
@@ -58,7 +58,6 @@ function StageOverlay({ g, active, replay, rowsById, finished, pulse }: {
     : active.services === 'all' ? { x: (g.width) / 2, y: g.plotTop - 6 }
     : target && laneY0 != null ? { x: target.x, y: laneY0 } : { x: g.padL + 30, y: laneY0 ?? g.plotTop }
   const sweepKey = active?.ordinal ?? 0
-  const vx = g.width - 10, vy = (g.plotTop + g.plotBottom) / 2
   return <g pointerEvents="none">
     <defs><linearGradient id="scan-grad" x1="0" x2="1"><stop offset="0" stopColor={palette.proof} stopOpacity="0" /><stop offset="0.85" stopColor={palette.proof} stopOpacity="0.28" /><stop offset="1" stopColor={palette.proof} stopOpacity="0.9" /></linearGradient></defs>
     {/* lane highlight + scan-line for the active call */}
@@ -70,20 +69,20 @@ function StageOverlay({ g, active, replay, rowsById, finished, pulse }: {
     {active?.tool === 'get_evidence' && target && !reduce && <motion.circle key={`zoom-${sweepKey}`} cx={target.x} cy={target.y} fill="none" stroke={palette.proof} strokeWidth={2}
       initial={{ r: 46, opacity: 0 }} animate={{ r: 16, opacity: [0, 1, 0.9] }} transition={{ duration: 0.8, ease: easeOut }} />}
     {/* the components rank_metric_changes put on top: amber pulse on their peak reading */}
-    {active?.ranked && !reduce && active.ranked.slice(0, 3).map((r, ri) => { const p = r.peakId ? rowsById.get(r.peakId) : undefined; return p ? <motion.circle key={`rk-${sweepKey}-${ri}`} cx={p.x} cy={p.y} fill="none" stroke={palette.judge} strokeWidth={2.5}
+    {active?.ranked && !reduce && active.ranked.slice(0, 3).map((r, ri) => { const p = r.peakId ? rowsById.get(r.peakId) : undefined; return p ? <motion.circle key={`rk-${sweepKey}-${ri}`} cx={p.x} cy={p.y} fill="none" stroke={palette.danger} strokeWidth={2.5}
       initial={{ r: 12, opacity: 1 }} animate={{ r: 38, opacity: 0 }} transition={{ duration: 1.3, delay: 0.3, repeat: 1, ease: 'easeOut' }} /> : null })}
     {/* rows returned by the active call pulse */}
     {active && !reduce && active.readIds.map(id => { const p = rowsById.get(id); return p ? <motion.circle key={`${sweepKey}-${id}`} cx={p.x} cy={p.y} fill="none" stroke={palette.proof} strokeWidth={2}
       initial={{ r: 10, opacity: 0.9 }} animate={{ r: 30, opacity: 0 }} transition={{ duration: 1.1, delay: 0.5, ease: 'easeOut' }} /> : null })}
-    {/* verdict lines */}
-    {finished && replay.outcome === 'answered' && replay.cited.map((id, i) => { const p = rowsById.get(id); return p ? <DrawLine key={id} d={`M${p.x},${p.y} C${p.x + 60},${p.y} ${vx - 80},${vy} ${vx},${vy}`} stroke={palette.proof} strokeWidth={1.4} opacity={0.7} delay={0.15 * i} duration={0.9} /> : null })}
-    {finished && replay.outcome === 'answered' && <motion.circle cx={vx} cy={vy} r={6} fill={palette.proof} initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.5, type: 'spring' }} style={{ filter: 'drop-shadow(0 0 8px rgba(45,212,191,.8))' }} />}
+    {/* once the answer is written, the cited evidence is joined in footnote order; every segment starts and ends on a marker */}
+    {finished && replay.outcome === 'answered' && replay.cited.slice(1).map((id, i) => { const a = rowsById.get(replay.cited[i]), b = rowsById.get(id); if (!a || !b) return null
+      const mx = (a.x + b.x) / 2; return <DrawLine key={`${replay.cited[i]}-${id}`} d={`M${a.x},${a.y} C${mx},${a.y} ${mx},${b.y} ${b.x},${b.y}`} stroke={palette.proof} strokeWidth={2} opacity={0.7} delay={0.2 * i} duration={0.6} /> })}
     {/* pulse requested from the verdict chapter */}
     {pulse && rowsById.get(pulse.id) && <motion.circle key={`p-${pulse.n}`} cx={rowsById.get(pulse.id)!.x} cy={rowsById.get(pulse.id)!.y} fill="none" stroke={palette.claim} strokeWidth={3}
       initial={{ r: 12, opacity: 1 }} animate={{ r: 44, opacity: 0 }} transition={{ duration: 1.1, repeat: 2, ease: 'easeOut' }} />}
     {/* investigator cursor */}
     {!finished && <motion.g initial={false} animate={{ x: cursor.x, y: cursor.y }} transition={reduce ? { duration: 0 } : { type: 'spring', stiffness: 120, damping: 20 }}>
-      <circle r={14} fill={palette.claim} opacity={0.18} /><circle r={6} fill={palette.claim} style={{ filter: 'drop-shadow(0 0 8px rgba(167,139,250,.9))' }} /><circle r={2.4} fill={palette.fg} />
+      <circle r={14} fill={palette.claim} opacity={0.2} /><circle r={6} fill={palette.claim} /><circle r={2.4} fill={palette.bg} />
     </motion.g>}
   </g>
 }
@@ -93,48 +92,40 @@ function Notebook({ replay, pos, finished }: { replay: Replay; pos: number; fini
   const ref = useRef<HTMLOListElement>(null)
   useEffect(() => { const el = ref.current; if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }) }, [pos, finished])
   const shown = replay.steps.slice(0, pos)
-  return <ol ref={ref} className="m-0 max-h-[460px] list-none space-y-3 overflow-y-auto p-0 pr-1" aria-live="polite" aria-label="Investigator's notebook">
-    {shown.length === 0 && <li className="text-[13px] text-fg-3">The notebook is empty. Press play to follow the investigation.</li>}
+  return <ol ref={ref} className="m-0 max-h-[460px] list-none overflow-y-auto p-0" aria-live="polite" aria-label="Investigator's notebook">
+    {shown.length === 0 && <li className="px-4 py-3 text-body-m text-on-surface-variant">The notebook is empty. Press play to follow the investigation.</li>}
     {shown.map((s, i) => {
       const latest = i === shown.length - 1 && !finished
       const notes = s.readIds.map(id => ({ id, n: replay.footnoteOf.get(id), first: replay.firstRead.get(id) === s.index })).filter(x => x.n != null && x.first)
-      return <motion.li key={s.ordinal} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.35, ease: easeOut }}
-        className={'rounded-xl border px-3.5 py-2.5 ' + (s.error ? 'border-danger/40 bg-danger-soft' : latest ? 'border-claim/40 bg-claim-soft' : 'border-hairline bg-surface-2')}>
-        <div className="flex items-start gap-2.5">
-          <span className="mt-0.5 font-mono text-xs text-fg-3">{String(i + 1).padStart(2, '0')}</span>
-          <div className="min-w-0 flex-1 text-[14px] leading-snug text-fg">
-            {latest ? <Typewriter text={s.line} speed={14} /> : s.line}
-            {notes.map(x => <Footnote key={x.id} n={x.n as number} delay={latest ? 0.9 : 0} />)}
-            {s.thoughtMs != null && <div className="mt-0.5 text-xs text-fg-3">{thoughtNote(s.thoughtMs)}</div>}
-            {s.tool === 'get_evidence' && s.rows[0]?.message && <div className="mt-1.5 rounded-md border border-hairline bg-surface-1 px-2 py-1 font-mono text-xs text-fg-2">{s.rows[0].message}</div>}
-          </div>
+      return <motion.li key={s.ordinal} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: dur.medium2, ease: ease.decelerate }}
+        className={'flex gap-4 border-b border-outline-variant px-4 py-3 last:border-b-0 ' + (s.error ? 'bg-error-container text-on-error-container' : latest ? 'bg-secondary-container text-on-secondary-container' : 'text-on-surface')}>
+        <span className="w-5 shrink-0 pt-0.5 font-mono text-label-m text-on-surface-variant">{String(i + 1).padStart(2, '0')}</span>
+        <div className="min-w-0 flex-1 text-body-m">
+          {latest ? <Typewriter text={s.line} speed={12} /> : s.line}
+          {notes.map(x => <Footnote key={x.id} n={x.n as number} />)}
+          {s.thoughtMs != null && <div className="text-body-s text-on-surface-variant">{thoughtNote(s.thoughtMs)}</div>}
+          {s.tool === 'get_evidence' && s.rows[0]?.message && <div className="mt-2 rounded-xs bg-surface-container-highest px-2 py-1 font-mono text-body-s text-on-surface">{s.rows[0].message}</div>}
         </div>
       </motion.li>
     })}
-    {finished && <motion.li initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="rounded-xl border border-proof/40 bg-proof-soft px-3.5 py-2.5 text-[14px] text-fg">
-      {replay.outcome === 'answered' ? 'Wrote the answer.' : replay.outcome === 'limit' ? 'Ran out of steps.' : 'The run ended without an answer.'}
-      {replay.closing?.thoughtMs != null && <div className="mt-0.5 text-xs text-fg-3">{thoughtNote(replay.closing.thoughtMs)}</div>}</motion.li>}
+    {finished && <motion.li initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex gap-4 bg-primary-container px-4 py-3 text-body-m text-on-primary-container">
+      <Icon name={replay.outcome === 'answered' ? 'task_alt' : 'timer_off'} size={20} />
+      <div>{replay.outcome === 'answered' ? 'Wrote the answer.' : replay.outcome === 'limit' ? 'Ran out of steps.' : 'The run ended without an answer.'}
+        {replay.closing?.thoughtMs != null && <div className="text-body-s opacity-80">{thoughtNote(replay.closing.thoughtMs)}</div>}</div></motion.li>}
   </ol>
 }
 
-// ---------- scrubber / controls ----------
-function Controls({ p, total, onSkip, disabled }: { p: ReturnType<typeof usePlayer>; total: number; onSkip: () => void; disabled: boolean }) {
-  const pct = total ? (p.finished ? 1 : p.pos / total) : 0
-  const btn = 'grid size-9 place-items-center rounded-lg border border-hairline bg-surface-2 text-fg transition-colors hover:border-proof/50 disabled:opacity-40'
-  return <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-hairline bg-surface-1 px-4 py-3 shadow-edge">
-    <div className="flex items-center gap-1.5">
-      <button type="button" className={btn} aria-label="Previous step" onClick={() => p.step(-1)} disabled={disabled || p.pos === 0}><SkipBack size={15} /></button>
-      <button type="button" className={btn + ' !bg-proof !text-[#04201c] hover:shadow-glow-proof'} aria-label={p.playing ? 'Pause' : 'Play'} onClick={p.toggle} disabled={disabled}>{p.playing ? <Pause size={16} /> : <Play size={16} />}</button>
-      <button type="button" className={btn} aria-label="Next step" onClick={() => p.step(1)} disabled={disabled || p.pos >= total}><SkipForward size={15} /></button>
+// ---------- toolbar: play controls, slider with one tick per tool call, speed ----------
+function Controls({ p, total, onSkip }: { p: ReturnType<typeof usePlayer>; total: number; onSkip: () => void }) {
+  return <div role="toolbar" aria-label="Replay controls" className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md bg-surface-container-high px-4 py-1">
+    <div className="flex items-center">
+      <IconButton icon={<SkipBack size={24} />} label="Previous step" onClick={() => p.step(-1)} disabled={p.pos === 0} />
+      <IconButton icon={p.playing ? <Pause size={24} /> : <Play size={24} />} label={p.playing ? 'Pause' : 'Play'} variant="filled" onClick={p.toggle} />
+      <IconButton icon={<SkipForward size={24} />} label="Next step" onClick={() => p.step(1)} disabled={p.pos >= total} />
     </div>
-    <div className="relative min-w-[200px] flex-1" role="group" aria-label="Steps">
-      <div className="absolute left-0 right-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-surface-3"><motion.div className="h-full rounded-full bg-proof" animate={{ width: `${pct * 100}%` }} transition={{ duration: 0.4, ease: easeOut }} /></div>
-      <div className="relative flex justify-between py-2">{Array.from({ length: total }, (_, i) => <button key={i} type="button" aria-label={`Go to step ${i + 1}`} disabled={disabled} onClick={() => p.seek(i + 1)}
-        className={'size-3 rounded-full border transition-all ' + (i < p.pos ? 'border-proof bg-proof' : 'border-hairline bg-surface-3 hover:border-proof/60') + (i === p.pos - 1 ? ' scale-125 shadow-glow-proof' : '')} />)}</div>
-    </div>
-    <div className="flex items-center gap-1" role="group" aria-label="Speed">{SPEEDS.map(s => <button key={s} type="button" onClick={() => p.setSpeed(s)} aria-pressed={p.speed === s}
-      className={'rounded-md px-2 py-1 font-mono text-xs ' + (p.speed === s ? 'bg-proof-soft text-proof' : 'text-fg-3 hover:text-fg')}>{s}x</button>)}</div>
-    <Button onClick={onSkip} disabled={disabled} icon={<FastForward size={14} />}>Skip to verdict</Button>
+    <div className="min-w-[160px] flex-1"><Slider label="Step" min={0} max={total} value={p.finished ? total : p.pos} onChange={v => p.seek(v)} /></div>
+    <SegmentedButton ariaLabel="Speed" value={String(p.speed) as '1' | '2' | '4'} onChange={v => p.setSpeed(Number(v))} options={SPEEDS.map(s => ({ value: String(s) as '1' | '2' | '4', label: `${s}x` }))} />
+    <Button variant="text" onClick={onSkip} icon={<FastForward size={20} />}>Skip to verdict</Button>
   </div>
 }
 
@@ -260,62 +251,57 @@ export function InvestigationReplay() {
   if (total === 0) return <EmptyState icon={<Footprints size={22} />} title="This run made no tool calls">There is nothing to replay. {run.answer ? 'The answer is in the next chapter.' : ''}</EmptyState>
 
   const maxSteps = run.limits?.max_steps
-  return <div ref={root} className="space-y-5">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="m-0 text-[13px] text-fg-2"><Badge tone="claim" className="mr-2">Replay of a saved run</Badge>{fmtDate(run.created_at)} · {run.model_id} · investigator {run.agent_config_version}</p>
-      {runs.length > 1 && <Select aria-label="Saved run" value={run.id} onChange={e => setRunId(e.target.value)} className="!w-auto min-w-[260px]">
-        {runs.map(r => <option key={r.id} value={r.id}>{fmtDate(r.created_at)} · investigator {r.agent_config_version} · {classifyRun(r, evalByRun[r.id] ?? null).label}</option>)}</Select>}
-    </div>
-
-    <div className="grid grid-cols-[minmax(0,1fr)_340px] gap-5 max-[1180px]:grid-cols-1">
-      <div className="min-w-0 space-y-3">
-        <div data-tour="stage" className="overflow-hidden rounded-2xl border border-hairline bg-surface-2 shadow-edge">
-          <XRayCanvas events={stage.events} lanes={stage.lanes} untimed={stage.untimed} domain={model.domain} selectedId={selected} onSelect={setSelected}
-            litIds={readSoFar} dimIds={deadEnds} footnotes={footnotes} emptyText="The evidence this investigator read has no usable timestamps, so there is nothing to place on the stage."
-            overlay={g => {
-              const pos = new Map<string, { x: number; y: number }>()
-              stage.events.forEach(ev => { const y = g.laneY(ev.service); if (y != null && ev.timeMs != null) pos.set(ev.id, { x: g.toX(ev.timeMs), y }) })
-              replay.stageRows.forEach(r => { if (!pos.has(r.id)) { const t = parseTimeMs(r.ts_utc ?? r.timestamp), y = g.laneY(r.service); if (t != null && y != null) pos.set(r.id, { x: g.toX(t), y }) } })
-              return <StageOverlay g={g} active={active} replay={replay} rowsById={pos} finished={player.finished} pulse={pulse} />
-            }} />
-        </div>
-        {selectedRow && <FadeUp><div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3 text-[13px]">
-          <div className="mb-1 font-mono text-xs text-fg-3">{selectedRow.service} · {fmtClock(selectedRow.ts_utc ?? selectedRow.timestamp, true)} UTC</div>
-          <div className="font-mono text-fg">{selectedRow.message}</div></div></FadeUp>}
-        {stage.hidden > 0 && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-hairline px-4 py-2 text-[13px] text-fg-3">
-          <span>{stage.hidden} other {stage.hidden === 1 ? 'component' : 'components'} (not opened)</span>
-          {!partial && <button type="button" onClick={() => setShowAll(a => !a)} className="text-proof hover:underline">{showAll ? 'Hide them' : 'Show them'}</button>}</div>}
-        {partial && <p className="m-0 text-xs text-fg-3">This case is large, so the stage shows the symptom and the components the investigator opened.</p>}
-        <div className="flex flex-wrap items-center gap-4 rounded-xl border border-hairline bg-surface-1 px-4 py-3">
-          <span className="text-[13px] text-fg-2">Proof collected: <span className="font-mono text-fg"><CountUp value={collected} duration={0.4} /> of {required}</span></span>
-          <div className="min-w-[160px] flex-1"><FillBar value={required ? collected / required : 0} tone="proof" /></div>
-          {replay.citedUnread.length > 0 && player.finished && <span className="text-xs text-danger">{plural(replay.citedUnread.length, 'cited item')} {replay.citedUnread.length === 1 ? 'was' : 'were'} never opened in this run.</span>}
-        </div>
+  return <div ref={root} className="space-y-4">
+    <Card variant="filled" className="!p-0">
+      <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3">
+        <div className="min-w-0"><div className="text-title-m text-on-surface">Replay of a saved run</div>
+          <div className="text-body-s text-on-surface-variant">{fmtDate(run.created_at)} · {run.model_id} · investigator {run.agent_config_version}</div></div>
+        {runs.length > 1 && <Select aria-label="Saved run" value={run.id} onChange={e => setRunId(e.target.value)} className="w-[320px] max-w-full">
+          {runs.map(r => <option key={r.id} value={r.id}>{fmtDate(r.created_at)} · {r.agent_config_version} · {classifyRun(r, evalByRun[r.id] ?? null).label}</option>)}</Select>}
       </div>
-      <aside className="rounded-2xl border border-hairline bg-surface-1 p-4 shadow-edge">
-        <h3 className="mb-3 font-display text-2xl font-normal">Investigator&apos;s notebook</h3>
-        <Notebook replay={replay} pos={player.pos} finished={player.finished} />
-      </aside>
-    </div>
+      <div data-tour="stage" className="overflow-hidden border-t border-outline-variant bg-surface-container-low">
+        <XRayCanvas events={stage.events} lanes={stage.lanes} untimed={stage.untimed} domain={model.domain} selectedId={selected} onSelect={setSelected}
+          litIds={readSoFar} dimIds={deadEnds} footnotes={footnotes} emptyText="The evidence this investigator read has no usable timestamps, so there is nothing to place on the stage."
+          overlay={g => {
+            const pos = new Map<string, { x: number; y: number }>()
+            stage.events.forEach(ev => { const y = g.laneY(ev.service); if (y != null && ev.timeMs != null) pos.set(ev.id, { x: g.toX(ev.timeMs), y }) })
+            replay.stageRows.forEach(r => { if (!pos.has(r.id)) { const t = parseTimeMs(r.ts_utc ?? r.timestamp), y = g.laneY(r.service); if (t != null && y != null) pos.set(r.id, { x: g.toX(t), y }) } })
+            return <StageOverlay g={g} active={active} replay={replay} rowsById={pos} finished={player.finished} pulse={pulse} />
+          }} />
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-outline-variant px-4 py-3">
+        <span className="text-label-l text-on-surface">Proof collected: <span className="tabular-nums"><CountUp value={collected} duration={0.4} /> of {required}</span></span>
+        <div className="min-w-[160px] flex-1"><LinearProgress value={required ? collected / required : 0} label="Proof collected" /></div>
+        {replay.citedUnread.length > 0 && player.finished && <span className="text-body-s text-error">{plural(replay.citedUnread.length, 'cited item')} {replay.citedUnread.length === 1 ? 'was' : 'were'} never opened in this run.</span>}
+      </div>
+      {(stage.hidden > 0 || selectedRow) && <div className="space-y-2 border-t border-outline-variant px-4 py-3">
+        {stage.hidden > 0 && <div className="flex flex-wrap items-center gap-3 text-body-m text-on-surface-variant"><Icon name="visibility_off" size={20} />
+          <span>{stage.hidden} other {stage.hidden === 1 ? 'component' : 'components'} (not opened)</span>
+          {!partial && <Button variant="text" onClick={() => setShowAll(a => !a)}>{showAll ? 'Hide them' : 'Show them'}</Button>}</div>}
+        {selectedRow && <FadeUp><div className="rounded-sm bg-surface-container-highest px-3 py-2 text-body-m">
+          <div className="font-mono text-body-s text-on-surface-variant">{selectedRow.service} · {fmtClock(selectedRow.ts_utc ?? selectedRow.timestamp, true)} UTC</div>
+          <div className="font-mono text-on-surface">{selectedRow.message}</div></div></FadeUp>}
+      </div>}
+    </Card>
 
-    <div className="z-10 max-[1020px]:sticky max-[1020px]:bottom-3"><Controls p={player} total={total} onSkip={player.skip} disabled={false} /></div>
-    {lastStepShown == null && !player.playing && <p className="m-0 text-[13px] text-fg-3">Press space to play, and the arrow keys to step.</p>}
+    <div className="z-10 max-[1020px]:sticky max-[1020px]:bottom-20"><Controls p={player} total={total} onSkip={player.skip} /></div>
+    {lastStepShown == null && !player.playing && <p className="m-0 text-body-s text-on-surface-variant">Press space to play, and the arrow keys to step.{partial ? ' This case is large, so the stage shows the symptom and the components the investigator opened.' : ''}</p>}
+
+    <Card variant="outlined" className="!p-0"><div className="px-4 py-3 text-title-m text-on-surface">Investigator&apos;s notebook</div><Divider /><Notebook replay={replay} pos={player.pos} finished={player.finished} /></Card>
 
     <AnimatePresence>
-      {player.finished && (replay.outcome === 'limit' || replay.outcome === 'failed') && <motion.div key="end" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: easeOut }}
-        className="rounded-2xl border border-judge/40 bg-judge-soft p-6">
-        <div className="flex items-center gap-3"><Flag size={18} className="text-judge" /><h3 className="m-0 font-display text-[28px] font-normal">{replay.outcome === 'limit' ? 'Ran out of steps before reaching an answer' : 'The run ended before it reached an answer'}</h3></div>
-        <p className="mb-0 mt-2 text-[14px] text-fg-2">{replay.outcome === 'limit' ? `The investigator used ${plural(total, 'tool call')}${maxSteps ? ` within a limit of ${maxSteps} steps` : ''} and stopped without a diagnosis. Nothing was concluded, so there is nothing to verify.` : (run.failure_reason ?? 'The run did not finish.')}</p>
-      </motion.div>}
-      {player.finished && replay.outcome === 'answered' && run.answer && <motion.div key="verdict" initial={{ opacity: 0, y: 40 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease: easeOut, delay: 0.5 }}
-        className="rounded-2xl border border-proof/40 bg-surface-1 p-6 shadow-glow-proof">
-        <div className="mb-2 text-xs uppercase tracking-[.18em] text-proof">The investigator&apos;s answer</div>
-        <p className="m-0 font-display text-[28px] leading-snug text-fg">{run.answer.status === 'diagnosed' ? run.answer.root_cause : 'There is not enough evidence to name a cause.'}</p>
-        <div className="mt-3 flex flex-wrap items-center gap-3 text-[13px] text-fg-2">
-          {replay.cited.map(id => <Footnote key={id} n={replay.footnoteOf.get(id) as number} delay={0.9} />)}
-          <Button onClick={() => document.getElementById('chapter-verdict')?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' })}>See the full verdict</Button>
-        </div>
-      </motion.div>}
+      {player.finished && (replay.outcome === 'limit' || replay.outcome === 'failed') && <motion.div key="end" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: dur.medium4, ease: ease.decelerate }}>
+        <Card variant="filled" large className="!bg-warning-container text-on-warning-container">
+          <div className="flex items-center gap-3"><Flag size={24} /><h3 className="m-0 text-title-l">{replay.outcome === 'limit' ? 'Ran out of steps before reaching an answer' : 'The run ended before it reached an answer'}</h3></div>
+          <p className="mb-0 mt-2 text-body-m">{replay.outcome === 'limit' ? `The investigator used ${plural(total, 'tool call')}${maxSteps ? ` within a limit of ${maxSteps} steps` : ''} and stopped without a diagnosis. Nothing was concluded, so there is nothing to verify.` : (run.failure_reason ?? 'The run did not finish.')}</p></Card></motion.div>}
+      {player.finished && replay.outcome === 'answered' && run.answer && <motion.div key="verdict" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: dur.medium4, ease: ease.decelerate, delay: 0.3 }}>
+        <Card variant="elevated" large>
+          <div className="text-label-m text-primary">The investigator&apos;s answer</div>
+          <p className="m-0 mt-1 text-headline-s text-on-surface">{run.answer.status === 'diagnosed' ? run.answer.root_cause : 'There is not enough evidence to name a cause.'}</p>
+          <div className="mt-3 flex flex-wrap items-center gap-3 text-body-m text-on-surface-variant">
+            {replay.cited.map(id => <Footnote key={id} n={replay.footnoteOf.get(id) as number} />)}
+            <Button variant="tonal" onClick={() => document.getElementById('chapter-verdict')?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' })}>See the full verdict</Button>
+          </div></Card></motion.div>}
     </AnimatePresence>
   </div>
 }

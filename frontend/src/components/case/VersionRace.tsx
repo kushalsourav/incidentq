@@ -1,8 +1,8 @@
 'use client'
-import { Flag, RotateCw } from 'lucide-react'
+import { Flag, RotateCw } from '@/components/ui/icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CountUp, motion, useInView, useReducedMotion } from '@/components/motion'
-import { Badge, Button, EmptyState, Select, Skeleton, Stamp } from '@/components/ui'
+import { Button, Chip, EmptyState, Select, Skeleton, Verdict } from '@/components/ui'
 import { useElementWidth } from '@/components/ui/Chart'
 import { buildXRayModel } from '@/components/xray/xrayModel'
 import type { AgentVersions, Evidence, EvidencePage, Run, Step } from '@/lib/api'
@@ -10,7 +10,7 @@ import { versionOrder } from '@/lib/benchmarks'
 import { cachedGet, classifyRun, isGood, pickLatestRun } from '@/lib/cases'
 import { plural } from '@/lib/fmt'
 import { buildReplay, type Replay } from '@/lib/replay'
-import { easeOut, palette } from '@/lib/theme'
+import { dur, ease, palette } from '@/lib/theme'
 import { useCase } from './CaseContext'
 
 const TICK_MS = 1100
@@ -25,7 +25,7 @@ function Burst({ x, y }: { x: number; y: number }) {
   const reduce = useReducedMotion()
   if (reduce) return null
   return <g pointerEvents="none">{Array.from({ length: 16 }, (_, i) => { const a = (i / 16) * Math.PI * 2, d = 28 + (i % 3) * 12
-    return <motion.circle key={i} cx={x} cy={y} r={2.6} fill={i % 2 ? palette.proof : palette.fg} initial={{ opacity: 1, cx: x, cy: y }} animate={{ opacity: 0, cx: x + Math.cos(a) * d, cy: y + Math.sin(a) * d }} transition={{ duration: 0.9, ease: easeOut }} /> })}</g>
+    return <motion.circle key={i} cx={x} cy={y} r={2.6} fill={i % 2 ? palette.proof : palette.claim} initial={{ opacity: 1, cx: x, cy: y }} animate={{ opacity: 0, cx: x + Math.cos(a) * d, cy: y + Math.sin(a) * d }} transition={{ duration: dur.long4, ease: ease.decelerate }} /> })}</g>
 }
 
 /** One mini stage: component names in a left gutter, evidence markers by time, a cursor that follows the active call. */
@@ -44,7 +44,7 @@ function MiniStage({ replay, events, services, pos, done }: { replay: Replay; ev
   const tgt = active ? (active.readIds.map(id => byId.get(id)).find(Boolean) ?? null) : null
   const laneSvc = active && active.services !== 'all' ? active.services.find(s => services.includes(s)) : undefined
   const cur = tgt ? { x: x(tgt.ms), y: y(tgt.service) } : laneSvc ? { x: GUTTER + (width - GUTTER) / 2, y: y(laneSvc) } : { x: GUTTER + 14, y: 6 + laneH / 2 }
-  return <div ref={ref} className="w-full overflow-hidden rounded-xl border border-hairline bg-surface-2">
+  return <div ref={ref} className="w-full overflow-hidden rounded-sm bg-surface-container">
     <svg width={width} height={h} role="img" aria-label="Mini stage of the replay">
       {services.map((s, i) => <g key={s}><rect x={0} y={6 + i * laneH} width={width} height={laneH} fill={i % 2 ? palette.surface2 : palette.surface1} />
         <text x={10} y={6 + i * laneH + laneH / 2 + 4} fontSize="12" fill={palette.fg2}>{s.length > 15 ? s.slice(0, 14) + '…' : s}</text></g>)}
@@ -52,9 +52,9 @@ function MiniStage({ replay, events, services, pos, done }: { replay: Replay; ev
       {evs.map(e => { const on = read.has(e.id), isCited = done && cited.has(e.id), dim = done && on && !cited.has(e.id)
         return <g key={e.id} transform={`translate(${x(e.ms)},${y(e.service)})`} opacity={dim ? 0.35 : 1}>
           {on && <motion.circle r={11} fill={palette.proof} fillOpacity={0.16} stroke={palette.proof} strokeWidth={isCited ? 2.4 : 1.2} initial={reduce ? false : { scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 300, damping: 14 }} />}
-          <circle r={on ? 5 : 4} fill={on ? palette.proof : palette.fg3} /></g> })}
+          <circle r={on ? 5 : 4} fill={on ? palette.proof : palette.outline} /></g> })}
       {!done && <motion.g initial={false} animate={{ x: cur.x, y: cur.y }} transition={reduce ? { duration: 0 } : { type: 'spring', stiffness: 110, damping: 18 }}>
-        <circle r={13} fill={palette.claim} opacity={0.2} /><circle r={5.5} fill={palette.claim} style={{ filter: 'drop-shadow(0 0 6px rgba(167,139,250,.9))' }} /></motion.g>}
+        <circle r={13} fill={palette.claim} opacity={0.2} /><circle r={5.5} fill={palette.claim} /></motion.g>}
     </svg>
   </div>
 }
@@ -74,21 +74,20 @@ function LaneCard({ lane, tick, maxSteps, events, services, label, winner, anyWi
   const runnerX = Math.min(pos / Math.max(1, maxSteps), 1) * (finishX - 10) + 4
   const crossed = done && winner
   const dim = allDone && anyWinner && !winner
-  return <motion.div animate={{ opacity: dim ? 0.5 : 1 }} transition={{ duration: 0.6 }} className={'relative min-w-0 overflow-hidden rounded-2xl border bg-surface-1 p-4 shadow-edge ' + (winner && done ? 'border-proof/60 shadow-glow-proof' : 'border-hairline')}>
-    {winner && done && <motion.div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-proof/25 to-transparent" initial={{ x: '-100%' }} animate={{ x: '100%' }} transition={{ duration: 1.2, ease: 'easeInOut' }} />}
-    <div className="mb-3 flex items-center justify-between gap-2"><span className="text-[22px] font-medium leading-none">{label}</span>
-      <span className="font-mono text-xs text-fg-3">step <CountUp value={pos} duration={0.3} /> of {total}</span></div>
+  return <motion.div animate={{ opacity: dim ? 0.6 : 1 }} transition={{ duration: dur.long4, ease: ease.standard }} className={'relative min-w-0 overflow-hidden rounded-md border p-4 transition-colors duration-300 ' + (winner && done ? 'border-primary bg-primary-container/30' : 'border-outline-variant bg-surface')}>
+    <div className="mb-3 flex items-center justify-between gap-2"><span className="text-title-m text-on-surface">{label}</span>
+      <span className="font-mono text-label-m text-on-surface-variant">step <CountUp value={pos} duration={0.3} /> of {total}</span></div>
     <MiniStage replay={lane.replay} events={events} services={services} pos={pos} done={done} />
     <div ref={ref} className="mt-4">
       <svg width={trackW} height={34} role="img" aria-label="Race track">
         <line x1={4} x2={finishX} y1={20} y2={20} stroke={palette.hairline} strokeWidth={2} />
         <line x1={finishX} x2={finishX} y1={6} y2={34} stroke={palette.proof} strokeWidth={2} strokeDasharray="3 3" />
-        <motion.circle r={7} cy={20} fill={crossed ? palette.proof : lane.replay.outcome === 'limit' && done ? palette.judge : palette.claim} animate={{ cx: crossed ? finishX : runnerX }} transition={{ duration: 0.8, ease: easeOut }} style={{ filter: 'drop-shadow(0 0 6px rgba(167,139,250,.6))' }} />
+        <motion.circle r={7} cy={20} fill={crossed ? palette.proof : lane.replay.outcome === 'limit' && done ? palette.judge : palette.claim} animate={{ cx: crossed ? finishX : runnerX }} transition={{ duration: dur.long2, ease: ease.emphasized }} />
         {crossed && <Burst x={finishX} y={20} />}
       </svg>
     </div>
     {/* with a winner both lanes show what they ended with; with no winner a single banner below replaces the two stamps */}
-    <div className="mt-2 min-h-[56px]">{done && (anyWinner || solo) && <Stamp kind={o.kind === 'pending' ? 'unscored' : o.kind} size="md" delay={0.1}>{words}</Stamp>}</div>
+    <div className="mt-2 min-h-8">{done && (anyWinner || solo) && <Verdict kind={o.kind === 'pending' ? 'unscored' : o.kind} delay={0.1}>{words}</Verdict>}</div>
   </motion.div>
 }
 
@@ -177,21 +176,21 @@ export function VersionRace() {
   const missing = catalog.filter(v => !byVersion.has(v)).sort(versionOrder)
 
   if (!runs.length) return <EmptyState icon={<Flag size={22} />} title="No version has investigated this case yet">When two versions of the investigator have each run on it, they race here.</EmptyState>
-  return <div ref={root} data-tour="race" className="space-y-5">
+  return <div ref={root} data-tour="race" className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="m-0 text-[13px] text-fg-2"><Badge tone="claim" className="mr-2">Replays of saved runs</Badge>Same case, different investigator versions.</p>
-      {have.length > 1 && <div className="flex items-center gap-2 text-[13px] text-fg-2">
+      <p className="m-0 flex flex-wrap items-center gap-2 text-body-m text-on-surface-variant"><Chip>Replay of a saved run</Chip>Same case, different investigator versions.</p>
+      {have.length > 1 && <div className="flex items-center gap-2 text-body-m text-on-surface-variant">
         <Select aria-label="First version" value={a} onChange={e => setA(e.target.value)} className="!w-auto">{have.map(v => <option key={v} value={v}>{v}</option>)}</Select>vs
         <Select aria-label="Second version" value={b} onChange={e => setB(e.target.value)} className="!w-auto">{have.filter(v => v !== a).map(v => <option key={v} value={v}>{v}</option>)}</Select></div>}
     </div>
-    {error ? <EmptyState tone="danger" icon={<Flag size={22} />} title="The race could not be set up">{error}</EmptyState>
-      : !lanes ? <div className="grid grid-cols-2 gap-5 max-[900px]:grid-cols-1"><Skeleton className="h-[320px]" /><Skeleton className="h-[320px]" /></div>
-      : <div className={'grid gap-5 max-[900px]:grid-cols-1 ' + (lanes.length > 1 ? 'grid-cols-2' : 'grid-cols-1 max-w-[560px]')}>
+    {error ? <EmptyState tone="error" icon={<Flag size={22} />} title="The race could not be set up">{error}</EmptyState>
+      : !lanes ? <div className="grid grid-cols-2 gap-4 max-[900px]:grid-cols-1"><Skeleton className="h-[320px]" /><Skeleton className="h-[320px]" /></div>
+      : <div className={'grid gap-4 max-[900px]:grid-cols-1 ' + (lanes.length > 1 ? 'grid-cols-2' : 'grid-cols-1 max-w-[560px]')}>
         {lanes.map(l => <LaneCard key={l.run.id} lane={l} tick={tick} maxSteps={limit} events={events} services={services} label={l.run.agent_config_version} winner={l.run.id === winnerId} anyWinner={!!winnerId} solo={lanes.length === 1} allDone={allDone} />)}</div>}
-    {lanes && lanes.length > 1 && allDone && !winnerId && <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="m-0 rounded-xl border border-hairline bg-surface-1 px-4 py-3 text-center font-display text-[24px]">Neither version found the cause.</motion.p>}
+    {lanes && lanes.length > 1 && allDone && !winnerId && <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: dur.medium2, ease: ease.decelerate }} className="m-0 rounded-md bg-surface-container-highest px-4 py-3 text-center text-title-m text-on-surface">Neither version found the cause.</motion.p>}
     <div className="flex flex-wrap items-center gap-3">
-      <Button onClick={again} disabled={!lanes} icon={<RotateCw size={14} />}>Race again</Button>
-      {lanes && lanes.length === 1 && missing.length > 0 && <span className="text-[13px] text-fg-3">{missing.length === 1 ? `${missing[0]} has` : `${missing.slice(0, -1).join(', ')} and ${missing[missing.length - 1]} have`} not been run on this case.</span>}
+      <Button variant="tonal" onClick={again} disabled={!lanes} icon={<RotateCw size={18} />}>Race again</Button>
+      {lanes && lanes.length === 1 && missing.length > 0 && <span className="text-body-m text-on-surface-variant">{missing.length === 1 ? `${missing[0]} has` : `${missing.slice(0, -1).join(', ')} and ${missing[missing.length - 1]} have`} not been run on this case.</span>}
     </div>
   </div>
 }

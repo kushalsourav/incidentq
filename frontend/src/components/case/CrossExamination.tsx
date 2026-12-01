@@ -1,25 +1,19 @@
 'use client'
-import { Gavel, Lock, Minus, RotateCw, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '@/components/AppProvider'
-import { AnimatePresence, CountUp, DrawLine, FillBar, motion, useInView, useReducedMotion } from '@/components/motion'
-import { Badge, Button, EmptyState, Skeleton, Stamp } from '@/components/ui'
+import { AnimatePresence, CountUp, motion, useInView, useReducedMotion } from '@/components/motion'
+import { Badge, Button, Card, CardHeader, CircularProgress, Divider, EmptyState, Icon, LinearProgress, Skeleton, Verdict } from '@/components/ui'
+import { Gavel, RotateCw } from '@/components/ui/icons'
 import { postJson, type Evaluation } from '@/lib/api'
 import { cachedGet } from '@/lib/cases'
 import { CHECKS, checkResult, EXPECTED_SOURCE, RESULT_WORDS, uncappedScore, verdictOf, type CheckResult } from '@/lib/judge'
-import { easeOut, palette } from '@/lib/theme'
+import { dur, ease } from '@/lib/theme'
 import { useCase } from './CaseContext'
 
 const ROW_MS = 0.4
-
-function Mark({ result, delay }: { result: CheckResult; delay: number }) {
-  const reduce = useReducedMotion()
-  const tone = result === 'pass' ? palette.success : result === 'fail' ? palette.danger : palette.fg3
-  return <motion.span className="grid size-7 shrink-0 place-items-center rounded-full border" style={{ borderColor: tone, background: `color-mix(in srgb, ${tone} 14%, transparent)` }}
-    initial={reduce ? false : { scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ delay, type: 'spring', stiffness: 420, damping: 16 }}>
-    {result === 'pass' ? <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden><DrawLine d="M5 12.5l4.5 4.5L19 7.5" stroke={tone} strokeWidth={3} delay={delay + 0.1} duration={0.3} /></svg>
-      : result === 'fail' ? <X size={15} color={tone} aria-hidden /> : result === 'withheld' ? <Lock size={13} color={tone} aria-hidden /> : <Minus size={15} color={tone} aria-hidden />}
-  </motion.span>
+const MARK: Record<CheckResult, { icon: string; cls: string }> = {
+  pass: { icon: 'check_circle', cls: 'text-success' }, fail: { icon: 'cancel', cls: 'text-error' },
+  na: { icon: 'remove_circle_outline', cls: 'text-on-surface-variant' }, unverified: { icon: 'remove_circle_outline', cls: 'text-on-surface-variant' }, withheld: { icon: 'lock', cls: 'text-on-surface-variant' },
 }
 
 export function CrossExamination() {
@@ -27,7 +21,7 @@ export function CrossExamination() {
   const { health } = useApp()
   const reduce = useReducedMotion()
   const root = useRef<HTMLDivElement>(null)
-  const inView = useInView(root, { once: true, amount: 0.35 })
+  const inView = useInView(root, { once: true, amount: 0.3 })
   const [phase, setPhase] = useState<'idle' | 'counting' | 'ceiling' | 'clamped'>('idle')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -52,7 +46,7 @@ export function CrossExamination() {
     })
   }, [unsupported, run])
 
-  // score sequence: count up, ceiling drops, number clamps, stamp lands
+  // the score counts up, a ceiling drops where a critical failure caps it, the number is clamped, and the verdict lands
   const total = rows.length * ROW_MS + 0.6
   useEffect(() => {
     if (!inView || !ev) return
@@ -77,82 +71,73 @@ export function CrossExamination() {
     catch (e) { setKnown({ open: true, ev: null, error: e instanceof Error ? e.message : String(e) }) }
   }
 
-  if (!run) return <EmptyState icon={<Gavel size={22} />} title="Nothing to cross-examine">There is no saved investigation for this case.</EmptyState>
-  if (!run.answer) return <EmptyState icon={<Gavel size={22} />} title="The judge has nothing to check">{run.status === 'limit_reached' ? 'The investigator ran out of steps without an answer, so there was no claim to test.' : 'This run saved no answer.'}</EmptyState>
+  if (!run) return <EmptyState icon={<Gavel size={28} />} title="Nothing to cross-examine">There is no saved investigation for this case.</EmptyState>
+  if (!run.answer) return <EmptyState icon={<Gavel size={28} />} title="The judge has nothing to check">{run.status === 'limit_reached' ? 'The investigator ran out of steps without an answer, so there was no claim to test.' : 'This run saved no answer.'}</EmptyState>
   if (evaluation.status === 'loading') return <div className="space-y-3"><Skeleton className="h-10 w-1/2" /><Skeleton className="h-64 w-full" /></div>
-  if (evaluation.status === 'error') return <EmptyState tone="danger" icon={<Gavel size={22} />} title="The judge's findings could not be loaded">{evaluation.error}</EmptyState>
-  if (!ev) return <EmptyState icon={<Gavel size={22} />} title="The judge has not looked at this run yet"
-    action={!health?.read_only ? <Button variant="judge" disabled={busy} onClick={evaluate} icon={<RotateCw size={14} />}>{busy ? 'Checking…' : 'Have the judge check it'}</Button> : undefined}>
-    The checks are deterministic code run over the saved steps and answer.{err && <span className="mt-2 block text-danger">{err}</span>}</EmptyState>
+  if (evaluation.status === 'error') return <EmptyState tone="danger" icon={<Gavel size={28} />} title="The judge's findings could not be loaded">{evaluation.error}</EmptyState>
+  if (!ev) return <EmptyState icon={<Gavel size={28} />} title="The judge has not looked at this run yet"
+    action={!health?.read_only ? <Button variant="tonal" disabled={busy} onClick={evaluate} icon={<RotateCw size={18} />}>{busy ? 'Checking…' : 'Have the judge check it'}</Button> : undefined}>
+    The checks are deterministic code run over the saved steps and answer.{err && <span className="mt-2 block text-error">{err}</span>}</EmptyState>
 
-  const shown = phase === 'clamped' || phase === 'idle' ? verdict.score : capped ? uncapped : verdict.score
+  const score = verdict.score
+  const shownScore = phase === 'clamped' || phase === 'idle' ? score : capped ? uncapped : score
   const unlabeled = ev.verification_status === 'unverified'
   const capPct = verdict.cap ?? 40
+  const ringValue = score == null ? 0 : (phase === 'idle' ? 0 : phase === 'clamped' ? score : capped ? (uncapped ?? 0) : score) / 100
 
-  return <div ref={root} className="space-y-10">
-    <div className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-8 max-[1020px]:grid-cols-1">
-      <div>
-        <p className="mt-0 flex items-center gap-2 text-[13px] text-judge"><Gavel size={15} /> An independent judge checks the AI&apos;s work.</p>
-        <ul className="m-0 list-none space-y-2 p-0">
-          {rows.map((r, i) => { const res = checkResult(r.metric); const d = inView ? i * ROW_MS : 0
-            return <motion.li key={r.id} initial={reduce ? false : { opacity: 0, x: -16 }} animate={inView || reduce ? { opacity: 1, x: 0 } : { opacity: 0, x: -16 }} transition={{ delay: d, duration: 0.4, ease: easeOut }}
-              className={'flex items-center gap-3 rounded-xl border bg-surface-1 px-3.5 py-2.5 ' + (res === 'fail' ? 'border-danger/40' : res === 'pass' ? 'border-hairline' : 'border-hairline opacity-80')}>
-              <Mark result={res} delay={d + 0.15} />
-              <div className="min-w-0 flex-1"><div className="text-[14px] text-fg">{r.title}</div>
-                <div className="text-xs text-fg-3">{res === 'unverified' && r.id === 'root_cause_accuracy' ? 'This case has no known answer to compare with.' : RESULT_WORDS[res]}</div>
-                {(res === 'pass' || res === 'fail') && r.metric?.value != null && <FillBar value={r.metric.value} tone={res === 'pass' ? 'success' : 'danger'} delay={d + 0.3} className="mt-1.5" height={4} />}</div>
+  return <div ref={root} className="grid grid-cols-1 gap-6 min-[840px]:grid-cols-12">
+    <div className="min-w-0 min-[840px]:col-span-8">
+      <p className="m-0 mb-3 flex items-center gap-2 text-body-m text-on-surface-variant"><Gavel size={20} /> An independent judge checks the AI&apos;s work.</p>
+      <Card variant="outlined" className="!p-0">
+        <ul className="m-0 list-none p-0">
+          {rows.map((r, i) => { const res = checkResult(r.metric); const d = inView ? i * ROW_MS : 0; const m = MARK[res]
+            return <motion.li key={r.id} initial={reduce ? false : { opacity: 0, x: -12 }} animate={inView || reduce ? { opacity: 1, x: 0 } : { opacity: 0, x: -12 }} transition={{ delay: d, duration: dur.medium2, ease: ease.decelerate }}
+              className={'flex items-center gap-4 px-4 py-3 ' + (i > 0 ? 'border-t border-outline-variant ' : '') + (res === 'fail' ? 'bg-error-container/40' : '')}>
+              <Icon name={m.icon} fill size={24} className={m.cls} />
+              <div className="min-w-0 flex-1"><div className="text-body-l text-on-surface">{r.title}</div>
+                <div className="text-body-s text-on-surface-variant">{res === 'unverified' && r.id === 'root_cause_accuracy' ? 'This case has no known answer to compare with.' : RESULT_WORDS[res]}</div>
+                {(res === 'pass' || res === 'fail') && r.metric?.value != null && <LinearProgress value={r.metric.value} tone={res === 'pass' ? 'success' : 'error'} className="mt-2" label={r.title} />}</div>
             </motion.li> })}
         </ul>
-        <p className="mb-0 mt-3 text-[13px] text-fg-3">The judge is deterministic code, not another AI.</p>
-      </div>
+      </Card>
+      <p className="mb-0 mt-3 text-body-s text-on-surface-variant">The judge is deterministic code, not another AI.</p>
 
-      <div className="space-y-6">
-        <div className="rounded-2xl border border-judge/30 bg-judge-soft p-6">
-          <div className="text-xs uppercase tracking-[.18em] text-judge">The judge&apos;s ruling</div>
-          <div data-tour="stamp" className="mt-3 min-h-[76px]">{phase === 'clamped' && <Stamp kind={verdict.kind} size="lg" delay={0.1}>{verdict.text}</Stamp>}</div>
-          {phase === 'clamped' && verdict.kind === 'nocause' && <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.5 }} className="mb-0 mt-4 text-[15px] text-fg">The case has a known cause, so &ldquo;not enough evidence&rdquo; counts as a miss.</motion.p>}
-          {phase === 'clamped' && verdict.kind === 'declined' && <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.5 }} className="mb-0 mt-4 text-[15px] text-fg">The evidence cannot support a cause, so declining to name one is the right answer.</motion.p>}
-          <div className="mt-6 text-xs uppercase tracking-[.18em] text-fg-3">Score, for reference</div>
-          {verdict.score == null ? <div className="mt-1 text-[22px] text-fg-2">Not scored</div> : <>
-            <div className="mt-1 flex items-baseline gap-2 font-display text-[36px] leading-none text-fg-2">
-              {phase === 'idle' ? <span className="text-fg-3">0</span> : <CountUp key={phase === 'clamped' && capped ? 'to-cap' : 'up'} value={shown ?? 0} from={phase === 'clamped' && capped ? uncapped ?? 0 : 0} duration={phase === 'clamped' && capped ? 0.5 : 1.2} decimals={0} />}
-              <span className="text-[16px] text-fg-3">/ 100</span></div>
-            <div className="relative mt-3 h-1.5 rounded-full bg-surface-3">
-              <motion.div className="h-full rounded-full bg-judge/80" initial={reduce ? false : { width: 0 }} animate={{ width: `${Math.max(0, Math.min(100, phase === 'idle' ? 0 : phase === 'clamped' ? verdict.score : capped ? uncapped ?? 0 : verdict.score))}%` }}
-                transition={{ duration: phase === 'clamped' && capped ? 0.5 : 1.2, ease: easeOut }} />
-              {capped && (phase === 'ceiling' || phase === 'clamped') && <motion.div className="absolute -top-3 h-7 w-0.5 bg-danger shadow-[0_0_10px_var(--color-danger)]" style={{ left: `${capPct}%` }} initial={{ y: -24, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ type: 'spring', stiffness: 300, damping: 14 }}>
-                <span className="absolute -top-5 left-1/2 -translate-x-1/2 whitespace-nowrap text-xs text-danger">ceiling {capPct}</span></motion.div>}
-            </div>
-            {capped && phase === 'clamped' && <p className="mb-0 mt-3 text-[13px] text-fg-2">Counted up to {Math.round(uncapped as number)}, then held at {capPct} because a critical check failed.</p>}
-            {unlabeled && <p className="mb-0 mt-3 text-[13px] text-fg-2">This score covers evidence and process quality only. Whether the root cause is right is not verified.</p>}
-          </>}
-        </div>
-
-        <AnimatePresence>{flagged.length > 0 && inView && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: rows.length * ROW_MS }} className="rounded-2xl border border-danger/40 bg-danger-soft p-4">
-          <div className="mb-2 text-xs uppercase tracking-[.18em] text-danger">Claims with no evidence behind them</div>
-          {flagged.map((f, i) => <motion.div key={f.ref} initial={{ opacity: 0, x: -60, scale: 0.9 }} animate={{ opacity: 1, x: 0, scale: 1 }} transition={{ delay: rows.length * ROW_MS + 0.3 + i * 0.25, type: 'spring', stiffness: 160, damping: 18 }} className="mb-2 last:mb-0">
-            <span className="relative inline text-[14px] text-fg-2">{f.text}
-              <motion.span aria-hidden className="absolute left-0 right-0 top-1/2 h-px origin-left bg-danger" initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ delay: rows.length * ROW_MS + 0.9 + i * 0.25, duration: 0.5 }} /></span>
-            <Badge tone="danger" className="ml-2">No evidence</Badge></motion.div>)}
-        </motion.div>}</AnimatePresence>
-
-        {replay.citedUnread.length > 0 && <p className="m-0 text-[13px] text-fg-3">{replay.citedUnread.length === 1 ? 'One cited line was' : `${replay.citedUnread.length} cited lines were`} never opened during the investigation.</p>}
+      <div className="mt-6">
+        {unlabeled ? <p className="m-0 text-body-m text-on-surface-variant">This case has no known answer, so the judge cannot say whether the root cause is right.</p>
+          : <><Button variant="outlined" onClick={reveal} aria-expanded={known.open} icon={<Icon name={known.open ? 'visibility_off' : 'visibility'} size={20} />}>{known.open ? 'Hide the known answer' : 'Reveal the case’s known answer'}</Button>
+            <AnimatePresence>{known.open && <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: dur.medium3, ease: ease.decelerate }} className="mt-4">
+              <Card variant="outlined" className="grid grid-cols-1 gap-4 min-[600px]:grid-cols-2">
+                <div><div className="text-label-m text-warning">Known answer</div>
+                  {known.error ? <p className="m-0 text-body-m text-error">{known.error}</p> : !known.ev ? <Skeleton className="mt-1 h-10 w-full" />
+                    : known.ev.ground_truth ? <><p className="m-0 mt-1 text-body-l text-on-surface">{known.ev.ground_truth.expected_outcome === 'root_cause' ? (known.ev.ground_truth.root_cause ?? 'A root cause is expected.') : known.ev.ground_truth.expected_outcome === 'healthy' ? 'Nothing is wrong: the case is healthy.' : 'The evidence cannot support a root cause.'}</p>
+                      <p className="mb-0 mt-2 text-body-s text-on-surface-variant">Source: {EXPECTED_SOURCE(known.ev)}</p></>
+                      : <p className="m-0 text-body-m text-on-surface-variant">The known answer is hidden for this held-out case.</p>}</div>
+                <div><div className="text-label-m text-tertiary">The AI&apos;s answer</div><p className="m-0 mt-1 text-body-l text-on-surface">{run.answer.status === 'diagnosed' ? run.answer.root_cause : 'There is not enough evidence to name a cause.'}</p></div>
+              </Card></motion.div>}</AnimatePresence></>}
       </div>
     </div>
 
-    <div>
-      {unlabeled ? <p className="m-0 text-[13px] text-fg-3">This case has no known answer, so the judge cannot say whether the root cause is right.</p>
-        : <><Button onClick={reveal} aria-expanded={known.open}>{known.open ? 'Hide the known answer' : 'Reveal the case’s known answer'}</Button>
-          <AnimatePresence>{known.open && <motion.div initial={{ opacity: 0, rotateX: -70 }} animate={{ opacity: 1, rotateX: 0 }} exit={{ opacity: 0, rotateX: -70 }} transition={{ duration: 0.55, ease: easeOut }} style={{ transformPerspective: 900, transformOrigin: 'top' }}
-            className="mt-4 grid max-w-[900px] grid-cols-2 gap-4 rounded-2xl border border-judge/30 bg-surface-1 p-5 max-[760px]:grid-cols-1">
-            <div><div className="mb-1 text-xs uppercase tracking-[.18em] text-judge">Known answer</div>
-              {known.error ? <p className="m-0 text-[13px] text-danger">{known.error}</p> : !known.ev ? <Skeleton className="h-10 w-full" />
-                : known.ev.ground_truth ? <><p className="m-0 text-[15px] text-fg">{known.ev.ground_truth.expected_outcome === 'root_cause' ? (known.ev.ground_truth.root_cause ?? 'A root cause is expected.') : known.ev.ground_truth.expected_outcome === 'healthy' ? 'Nothing is wrong: the case is healthy.' : 'The evidence cannot support a root cause.'}</p>
-                  <p className="mb-0 mt-2 text-xs text-fg-3">Source: {EXPECTED_SOURCE(known.ev)}</p></>
-                  : <p className="m-0 text-[13px] text-fg-3">The known answer is hidden for this held-out case.</p>}</div>
-            <div><div className="mb-1 text-xs uppercase tracking-[.18em] text-claim">The AI&apos;s answer</div>
-              <p className="m-0 text-[15px] text-fg">{run.answer.status === 'diagnosed' ? run.answer.root_cause : 'There is not enough evidence to name a cause.'}</p></div>
-          </motion.div>}</AnimatePresence></>}
+    <div className="min-w-0 space-y-4 min-[840px]:col-span-4">
+      <Card variant="elevated" large>
+        <CardHeader overline="The judge's ruling" title="Verdict" />
+        <div data-tour="stamp" className="mt-4 min-h-14">{phase === 'clamped' && <Verdict kind={verdict.kind} size="lg" tone={verdict.tone} delay={0.05}>{verdict.text}</Verdict>}</div>
+        {phase === 'clamped' && verdict.kind === 'nocause' && <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3 }} className="mb-0 mt-3 text-body-m text-on-surface">The case has a known cause, so &ldquo;not enough evidence&rdquo; counts as a miss.</motion.p>}
+        {phase === 'clamped' && verdict.kind === 'declined' && <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3 }} className="mb-0 mt-3 text-body-m text-on-surface">The evidence cannot support a cause, so declining to name one is the right answer.</motion.p>}
+        <Divider className="my-4" />
+        <div className="flex items-center gap-4">
+          {score == null ? <span className="text-title-l text-on-surface-variant">Not scored</span> : <>
+            <CircularProgress value={ringValue} size={96} stroke={8} tone={verdict.kind === 'proven' ? 'success' : capped ? 'error' : 'primary'} marker={capped && (phase === 'ceiling' || phase === 'clamped') ? capPct / 100 : null}>
+              <span className="text-headline-s tabular-nums text-on-surface">{phase === 'idle' ? 0 : <CountUp key={phase === 'clamped' && capped ? 'to-cap' : 'up'} value={shownScore ?? 0} from={phase === 'clamped' && capped ? uncapped ?? 0 : 0} duration={phase === 'clamped' && capped ? 0.5 : 1.2} decimals={0} />}</span></CircularProgress>
+            <div className="min-w-0 text-body-m text-on-surface-variant"><div className="text-title-s text-on-surface">Score, for reference</div>
+              {capped && phase === 'clamped' ? `Counted up to ${Math.round(uncapped as number)}, then held at ${capPct} because a critical check failed.` : unlabeled ? 'Evidence and process quality only. Whether the root cause is right is not verified.' : 'Weighted result of the checks.'}</div></>}
+        </div>
+      </Card>
+
+      <AnimatePresence>{flagged.length > 0 && inView && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: rows.length * ROW_MS }}>
+        <Card variant="filled" className="!bg-error-container text-on-error-container"><CardHeader title="Claims with no evidence behind them" />
+          <ul className="m-0 mt-2 list-none space-y-2 p-0">{flagged.map((f, i) => <motion.li key={f.ref} initial={{ opacity: 0, x: -24 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: rows.length * ROW_MS + 0.2 + i * 0.15, duration: dur.medium3, ease: ease.decelerate }} className="text-body-m">
+            <span className="line-through decoration-error">{f.text}</span> <Badge tone="error">No evidence</Badge></motion.li>)}</ul></Card></motion.div>}</AnimatePresence>
+      {replay.citedUnread.length > 0 && <p className="m-0 text-body-s text-on-surface-variant">{replay.citedUnread.length === 1 ? 'One cited line was' : `${replay.citedUnread.length} cited lines were`} never opened during the investigation.</p>}
     </div>
   </div>
 }

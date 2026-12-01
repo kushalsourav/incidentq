@@ -49,23 +49,23 @@ export function XRayPanel({ tab, onTab, suffix, summary, event, investigation, t
 
   const bodies: Record<PanelTab, ReactNode> = { event, investigation, trust }
   return <div className="panel flex min-w-0 flex-col max-h-[75vh] min-[1100px]:max-h-[calc(100vh-1.5rem)]">
-    <div role="tablist" aria-label="Inspector and lenses" className="flex shrink-0 border-b border-hairline bg-surface-2" onKeyDown={onKeyDown}>
+    <div role="tablist" aria-label="Inspector and lenses" className="flex shrink-0 border-b border-outline-variant bg-surface-container" onKeyDown={onKeyDown}>
       {ORDER.map(t => {
         const selected = t === tab
         const extra = suffix?.[t]
         return <button key={t} ref={el => { tabRefs.current[t] = el }} type="button" role="tab" id={idOf(t, 'tab')} aria-label={extra ? `${NAME[t]} · ${extra}` : undefined} aria-selected={selected} aria-controls={idOf(t, 'panel')} tabIndex={selected ? 0 : -1}
-          className={'min-w-0 flex-1 border-b-2 px-2 py-2 text-center text-[12px] leading-tight focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-info ' +
-            (selected ? 'border-proof bg-surface-2 font-semibold text-fg' : 'border-transparent text-fg-2 hover:bg-surface-3')}
-          onClick={() => onTab(t)}>{NAME[t]}{extra && <span className="block text-xs font-normal text-fg-2">{extra}</span>}</button>
+          className={'min-w-0 flex-1 border-b-2 px-2 py-2 text-center text-body-s  focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-info ' +
+            (selected ? 'border-primary bg-surface-container font-semibold text-on-surface' : 'border-transparent text-on-surface-variant hover:bg-surface-container-high')}
+          onClick={() => onTab(t)}>{NAME[t]}{extra && <span className="block text-body-s font-normal text-on-surface-variant">{extra}</span>}</button>
       })}
     </div>
-    {tab !== 'event' && <div className="flex h-9 shrink-0 items-center gap-2 border-b border-hairline bg-surface-3 px-3 text-xs text-fg">
+    {tab !== 'event' && <div className="flex h-9 shrink-0 items-center gap-2 border-b border-outline-variant bg-surface-container-high px-3 text-body-s text-on-surface">
       {summary
         ? <div role="group" aria-label="Selected event" className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="min-w-0 flex-1 truncate" title={`${summary.id}, ${summary.severity}, ${summary.service}, ${summary.time}: ${summary.message}`}><b className="text-fg">Selected:</b> <code className="text-xs text-info">{summary.id}</code> {summary.severity}, {summary.service}, {summary.time}: {summary.message}</span>
-          <button type="button" className="shrink-0 rounded border border-hairline bg-surface-3 px-2 py-1 text-xs text-fg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-info"
+          <span className="min-w-0 flex-1 truncate" title={`${summary.id}, ${summary.severity}, ${summary.service}, ${summary.time}: ${summary.message}`}><b className="text-on-surface">Selected:</b> <code className="text-body-s text-info">{summary.id}</code> {summary.severity}, {summary.service}, {summary.time}: {summary.message}</span>
+          <button type="button" className="shrink-0 rounded-xs border border-outline-variant bg-surface-container-high px-2 py-1 text-body-s text-on-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-info"
             onClick={() => go('event')}>Open full inspector</button></div>
-        : <span className="text-fg-2">No event selected. Pick one on the canvas or click a cited id; it shows here.</span>}
+        : <span className="text-on-surface-variant">No event selected. Pick one on the canvas or click a cited id; it shows here.</span>}
     </div>}
     {ORDER.map(t => <div key={t} ref={el => { panelRefs.current[t] = el }} role="tabpanel" id={idOf(t, 'panel')} aria-labelledby={idOf(t, 'tab')} hidden={t !== tab}
       onScroll={e => { tops.current[t] = e.currentTarget.scrollTop }} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-2">{bodies[t]}</div>)}

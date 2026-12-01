@@ -34,7 +34,7 @@ export function GraphCanvas({ graph, selected, highlight, onSelect }: Props) {
       <button type="button" className="ghost !px-2 !py-1" aria-label="Zoom out" onClick={() => zoom(0.8)}>−</button>
       <button type="button" className="ghost !px-2 !py-1" aria-label="Reset view" onClick={() => setView({ x: 0, y: 0, k: 1 })}>Reset</button>
     </div>
-    <svg viewBox={vb} className="h-[560px] w-full cursor-grab touch-none select-none rounded-b-xl bg-surface-2" role="group" aria-label="Evidence graph"
+    <svg viewBox={vb} className="h-[560px] w-full cursor-grab touch-none select-none rounded-b-md bg-surface-container" role="group" aria-label="Evidence graph"
       onWheel={e => zoom(e.deltaY < 0 ? 1.1 : 0.9)}
       onPointerDown={e => { if ((e.target as Element).closest('[data-node]')) return; drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y } }}
       onPointerMove={e => { if (!drag.current) return; const s = 1 / view.k; setView(v => ({ ...v, x: drag.current!.vx - (e.clientX - drag.current!.x) * s, y: drag.current!.vy - (e.clientY - drag.current!.y) * s })) }}

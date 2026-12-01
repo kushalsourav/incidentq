@@ -33,6 +33,6 @@ export function ScoreCard({ evaluation: e }: { evaluation: Evaluation }) {
     {e.ground_truth && <section className="truth"><h4>Ground truth (revealed after the run)</h4>
       <p>Expected outcome: <b>{e.ground_truth.expected_outcome.replace('_', ' ')}</b>{e.ground_truth.root_cause && <> — {e.ground_truth.root_cause}</>}</p>
       {e.ground_truth.note && <small className="muted">{e.ground_truth.note}</small>}</section>}
-    <small className="muted versions">Evaluator {e.evaluator_version} · scoring {e.scoring_config_version} ({e.scoring_config_hash.slice(0, 8)}) · agent config {e.agent_config_version} · evaluated {new Date(e.created_at).toLocaleString()}</small>
+    <small className="muted versions">Evaluator {e.evaluator_version} · <span title={`Scoring fingerprint ${e.scoring_config_hash}`}>scoring {e.scoring_config_version}</span> · investigator {e.agent_config_version} · evaluated {new Date(e.created_at).toLocaleString()}</small>
   </div>
 }

@@ -1,43 +1,63 @@
-/** Design palette for charts and SVG. Mirrors the CSS tokens in globals.css (single source for non-CSS colour use). */
+/**
+ * Colour and motion tokens for charts, SVG and animation code. Colours are Material 3 role variables (set by src/theme/m3.ts),
+ * so they follow the light or dark scheme without any JavaScript. Use `withAlpha` for translucent fills.
+ */
+const role = (r: string) => `var(--md-sys-color-${r})`
 export const palette = {
-  bg: '#09090b',
-  surface1: '#111114',
-  surface2: '#17171b',
-  surface3: '#1f1f24',
-  hairline: '#2a2a30',
-  fg: '#f4f4f5',
-  fg2: '#a1a1aa',
-  fg3: '#71717a',
-  /** "Proof": evidence, footnotes, supported claims. */
-  proof: '#2dd4bf',
-  /** "AI claim": what the investigator says. */
-  claim: '#a78bfa',
-  /** "Judge": the independent evaluator. */
-  judge: '#f5b74a',
-  danger: '#f87171',
-  success: '#4ade80',
-  info: '#60a5fa',
-  neutral: '#8a8a94',
+  bg: role('surface'),
+  surface1: role('surface-container-low'),
+  surface2: role('surface-container'),
+  surface3: role('surface-container-high'),
+  surface4: role('surface-container-highest'),
+  hairline: role('outline-variant'),
+  outline: role('outline'),
+  fg: role('on-surface'),
+  fg2: role('on-surface-variant'),
+  fg3: role('outline'),
+  /** Primary: the first series, selected states, evidence that was read. */
+  proof: role('primary'),
+  onProof: role('on-primary'),
+  proofContainer: role('primary-container'),
+  secondary: role('secondary'),
+  /** Tertiary: the investigator's own marks (cursor, claims). */
+  claim: role('tertiary'),
+  claimContainer: role('tertiary-container'),
+  /** Warning: the judge, anomaly windows that need attention. */
+  judge: role('warning'),
+  judgeContainer: role('warning-container'),
+  danger: role('error'),
+  dangerContainer: role('error-container'),
+  success: role('success'),
+  successContainer: role('success-container'),
+  info: role('info'),
+  infoContainer: role('info-container'),
+  neutral: role('outline'),
 } as const
 export type PaletteKey = keyof typeof palette
 
-/** Colour with alpha, for SVG fills and glows. `alpha` is 0..1. */
-export function withAlpha(hex: string, alpha: number): string {
-  const h = hex.replace('#', '')
-  const n = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h, 16)
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`
+/** A translucent version of any palette colour. `alpha` is 0..1. */
+export function withAlpha(color: string, alpha: number): string {
+  return `color-mix(in srgb, ${color} ${Math.round(Math.max(0, Math.min(1, alpha)) * 100)}%, transparent)`
 }
+/** Series colours in order: primary, tertiary, secondary, then the semantic custom colours. */
+export const series = [palette.proof, palette.claim, palette.secondary, palette.success, palette.judge, palette.danger, palette.info] as const
 
-/** Colours used by evidence severity / level in charts and lanes. */
 export const levelColor: Record<string, string> = {
-  critical: palette.danger,
-  error: palette.danger,
-  warn: palette.judge,
-  warning: palette.judge,
-  info: palette.info,
-  debug: palette.neutral,
+  critical: palette.danger, error: palette.danger, warn: palette.judge, warning: palette.judge, info: palette.info, debug: palette.neutral,
 }
 
-/** Motion timings (seconds). UI = quick, story = cinematic. */
-export const timing = { ui: 0.25, uiSlow: 0.35, story: 0.75, storySlow: 0.9 } as const
-export const easeOut = [0.16, 1, 0.3, 1] as const
+/** Material 3 motion tokens. Easing is cubic-bezier control points; durations are seconds (short 50-200 ms, medium 250-400 ms, long 450-600 ms). */
+export const ease = {
+  emphasized: [0.2, 0, 0, 1],
+  decelerate: [0.05, 0.7, 0.1, 1],
+  accelerate: [0.3, 0, 0.8, 0.15],
+  standard: [0.2, 0, 0, 1],
+} as const
+export const dur = {
+  short1: 0.05, short2: 0.1, short3: 0.15, short4: 0.2,
+  medium1: 0.25, medium2: 0.3, medium3: 0.35, medium4: 0.4,
+  long1: 0.45, long2: 0.5, long3: 0.55, long4: 0.6,
+} as const
+/** Back-compat names used by existing animation code. */
+export const easeOut = ease.decelerate
+export const timing = { ui: dur.medium1, uiSlow: dur.medium3, story: dur.long2, storySlow: dur.long4 } as const

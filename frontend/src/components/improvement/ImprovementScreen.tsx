@@ -1,14 +1,19 @@
 'use client'
-
 import Link from 'next/link'
-import { useCallback, useEffect, useState } from 'react'
-import { ApiError, api, postJson, type AgentVersions, type Benchmark, type Comparison, type Proposal } from '@/lib/api'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { PageHeader, SectionHeader } from '@/components/shell'
+import { Banner, Button, Card, Chip, DataTable, Dialog, EmptyState, IdChip, ListItem, Select, SideSheet, Skeleton, TextField, type Column } from '@/components/ui'
+import { Icon } from '@/components/ui/icons'
+import { Reveal } from '@/components/motion'
+import { ApiError, api, postJson, type AgentVersion, type AgentVersions, type Benchmark, type Comparison, type ComparisonRow, type Proposal } from '@/lib/api'
+import { listTitle } from '@/lib/cases'
 import { hrefFor } from '@/lib/nav'
 import { useApp } from '../AppProvider'
 import { ChipList } from '../EvidenceChip'
 import { isReadOnly, WriteOnly, writeGuard } from '../readOnly'
-
-const OUTCOME_STYLE: Record<string, string> = { improved: 'text-proof', regressed: 'text-danger', unchanged: 'text-fg-2', incomparable: 'text-judge' }
+const OUTCOME_WORD: Record<string, string> = { improved: 'Improved', regressed: 'Regressed', unchanged: 'Unchanged', incomparable: 'Could not compare' }
+const SUITE_WORD = (b: { suite?: string; split?: string | null }) => `${b.suite === 'petshop' ? 'Real AWS data (public PetShop dataset)' : 'Training cases'}${b.split ? `, ${b.split === 'heldout' ? 'held-out' : b.split}` : ''}`
+const STATUS_WORD: Record<string, string> = { running: 'Running', completed: 'Finished', failed: 'Failed' }
 const REASON_TEXT: Record<string, string> = {
   baseline_missing: 'choose a completed benchmark of the active version', candidate_missing: 'choose a completed benchmark of this version',
   not_completed: 'both benchmarks must be completed', baseline_version_mismatch: 'the baseline is not a benchmark of the active version',
@@ -31,24 +36,24 @@ async function activateCall(version: string, body: unknown): Promise<{ ok: true;
   return { ok: false, message: typeof detail === 'string' ? detail : detail?.message ?? `Request failed (${res.status})`, reasons: Array.isArray(detail?.reasons) ? detail.reasons : [] }
 }
 
-export function ComparisonTable({ comparison }: { comparison: Comparison }) {
-  return <div className="px-5 pb-4" aria-label="Benchmark comparison">
-    <p className="mb-2 text-xs text-fg-2">{comparison.baseline.agent_version} ({comparison.baseline.model_id}) → {comparison.candidate.agent_version} ({comparison.candidate.model_id}):{' '}
-      {(['improved', 'regressed', 'unchanged', 'incomparable'] as const).map(k => <span key={k} className={`mr-3 ${OUTCOME_STYLE[k]}`}>{comparison.summary[k]} {k}</span>)}</p>
-    {comparison.warnings.map((w, i) => <p key={i} className="warn-box mb-2" role="note">{w}</p>)}
-    <table className="w-full text-left text-[12px]"><thead className="text-fg-2"><tr><th className="py-1">Case</th><th>Baseline</th><th>Candidate</th><th>Outcome</th></tr></thead>
-      <tbody>{comparison.cases.map(r => <tr key={r.incident_id} className="border-t border-hairline align-top">
-        <td className="py-1.5 pr-2"><code>{r.incident_id}</code></td>
-        {[r.baseline, r.candidate].map((c, i) => <td key={i} className="pr-2">{c?.evaluation_id ? <>{c.score != null ? c.score.toFixed(1) : 'not scored'} · accuracy {c.root_cause_accuracy ?? '—'}
-          {c.failures && c.failures.length > 0 && <div className="text-xs text-danger">{c.failures.join(', ')}</div>}
-          {c.run_id && <div><Link className="text-xs" href={hrefFor({ screen: 'evaluation', incidentId: r.incident_id, runId: c.run_id })}>evaluation</Link></div>}</> : <span className="muted">{c?.status ?? 'missing'}{c?.error ? `: ${c.error}` : ''}</span>}</td>)}
-        <td className={OUTCOME_STYLE[r.outcome]}><b>{r.outcome}</b>{r.reasons.map((x, i) => <div key={i} className="text-xs">{x}</div>)}</td>
-      </tr>)}</tbody></table>
+export function ComparisonTable({ comparison, titles }: { comparison: Comparison; titles?: Map<string, string> }) {
+  const score = (c: ComparisonRow['baseline']) => c?.evaluation_id ? (c.score != null ? `Score ${c.score.toFixed(0)}` : 'Not scored') : (c?.status ?? 'Missing')
+  const cols: Column<ComparisonRow>[] = [
+    { key: 'case', header: 'Case', render: r => titles?.get(r.incident_id) ?? 'Case' },
+    { key: 'base', header: comparison.baseline.agent_version ?? 'Baseline', render: r => <span className="text-body-s">{score(r.baseline)}{r.baseline?.run_id && <> · <Link href={hrefFor({ screen: 'evaluation', incidentId: r.incident_id, runId: r.baseline.run_id })}>evaluation</Link></>}</span> },
+    { key: 'cand', header: comparison.candidate.agent_version ?? 'Candidate', render: r => <span className="text-body-s">{score(r.candidate)}{r.candidate?.failures && r.candidate.failures.length > 0 && <span className="block text-error">{r.candidate.failures.join(', ')}</span>}
+      {r.candidate?.run_id && <> · <Link href={hrefFor({ screen: 'evaluation', incidentId: r.incident_id, runId: r.candidate.run_id })}>evaluation</Link></>}</span> },
+    { key: 'out', header: 'Result', render: r => <span title={r.reasons.join('; ')} className="inline-flex"><Chip>{OUTCOME_WORD[r.outcome]}</Chip></span> },
+  ]
+  return <div className="space-y-3" aria-label="Benchmark comparison">
+    <p className="m-0 text-body-m text-on-surface-variant">{comparison.baseline.agent_version} → {comparison.candidate.agent_version}: {(['improved', 'regressed', 'unchanged', 'incomparable'] as const).filter(k => comparison.summary[k] > 0).map(k => `${comparison.summary[k]} ${OUTCOME_WORD[k].toLowerCase()}`).join(', ') || 'nothing to compare'}.</p>
+    {comparison.warnings.map((w, i) => <Banner key={i} icon={<Icon name="info" />}>{w}</Banner>)}
+    <DataTable ariaLabel="Case-by-case comparison" columns={cols} rows={comparison.cases} getKey={r => r.incident_id} pageSize={10} />
   </div>
 }
-
 export function ImprovementScreen() {
-  const { health } = useApp()
+  const { health, incidents } = useApp()
+  const titles = useMemo(() => new Map(incidents.map(i => [i.id, listTitle(i)])), [incidents])
   const readOnly = isReadOnly(health)
   const [versions, setVersions] = useState<AgentVersions | null>(null)
   const [proposals, setProposals] = useState<Proposal[]>([])
@@ -64,6 +69,9 @@ export function ImprovementScreen() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [inspectV, setInspectV] = useState<string | null>(null)
+  const [inspectB, setInspectB] = useState<Benchmark | null>(null)
+  const [rollOpen, setRollOpen] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -104,83 +112,100 @@ export function ImprovementScreen() {
   const completed = benchmarks.filter(b => b.status === 'completed')
   const benchmarkRunning = benchmarks.some(b => b.status === 'running')
   const available = health?.ai_investigator_available === true
-
-  return <section className="studio">
-    {error && <div className="error" role="alert">{error}</div>}
-    {notice && <div className="rounded-lg border border-proof bg-proof-soft px-3 py-2 text-xs text-proof" role="status">{notice}</div>}
-    <div className="panel">
-      <div className="panel-title"><div><h2>Investigator versions</h2><small>Runtime config in backend/agent_config/. New versions are added as files (with Kiro), then measured here.</small></div></div>
-      {!versions ? <p className="empty">Loading versions…</p> : <div className="px-5 py-3">
-        <table className="w-full text-left text-[12px]"><thead className="text-fg-2"><tr><th className="py-1">Version</th><th>Config / prompt hash</th><th>Status</th><th /></tr></thead>
-          <tbody>{versions.items.map(v => <tr key={v.version} className="border-t border-hairline" aria-label={`Version ${v.version}`}>
-            <td className="py-2"><b>{v.version}</b>{v.version === versions.active_version && <span className="ml-2 rounded bg-proof-soft px-1.5 py-0.5 text-xs text-proof">active</span>}</td>
-            <td><code className="text-xs">{v.config_hash?.slice(0, 10) ?? '—'} / {v.prompt_hash?.slice(0, 10) ?? '—'}</code></td>
-            <td>{v.valid ? 'ready' : <span className="text-danger">broken: {v.error}</span>}</td>
-            <td className="flex flex-wrap justify-end gap-2 py-1.5">
-              <button type="button" className="ghost !py-1" title={!available ? health?.ai_investigator_reason ?? '' : benchmarkRunning ? 'A benchmark is running' : ''} {...writeGuard(readOnly, busy || !v.valid || !available || benchmarkRunning)} onClick={() => void startBenchmark(v.version)}>Run benchmark</button>
-              {v.version !== versions.active_version && <button type="button" className="ghost !py-1" {...writeGuard(readOnly, busy || !v.valid)} onClick={() => void activate(v.version)}>Activate…</button>}
-            </td></tr>)}</tbody></table>
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-          <label className="flex items-center gap-1">Benchmark suite<select aria-label="Benchmark suite" value={suite} onChange={e => setSuite(e.target.value)} className="rounded border border-hairline bg-surface-2 px-2 py-1 text-fg">
-            <option value="controlled">controlled synthetic cases</option><option value="petshop">PetShop (public dataset)</option></select></label>
-          <label className="flex items-center gap-1">Split<select aria-label="Benchmark split" value={split} onChange={e => setSplit(e.target.value)} className="rounded border border-hairline bg-surface-2 px-2 py-1 text-fg">
-            <option value="">all</option><option value="dev">dev</option><option value="heldout">held-out</option></select></label>
-          <small className="muted">Check a change developed on dev cases against held-out cases before promoting it.</small>
+  const benchOpt = (b: Benchmark) => `${b.agent_version}, ${SUITE_WORD(b)}, ${new Date(b.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`
+  const versionCols: Column<AgentVersion>[] = [
+    { key: 'v', header: 'Version', render: v => <span className="inline-flex items-center gap-2 font-medium">{v.version}{versions && v.version === versions.active_version && <Chip selected>In use</Chip>}</span> },
+    { key: 's', header: 'State', render: v => v.valid ? 'Ready' : <span className="text-error">Broken: {v.error}</span> },
+    { key: 'a', header: <span className="block text-right">Actions</span>, render: v => <span className="flex flex-wrap justify-end gap-2">
+      <Button variant="text" onClick={() => setInspectV(v.version)}>Inspect</Button>
+      <Button variant="tonal" title={!available ? health?.ai_investigator_reason ?? '' : benchmarkRunning ? 'A benchmark is running' : ''} {...writeGuard(readOnly, busy || !v.valid || !available || benchmarkRunning)} onClick={() => void startBenchmark(v.version)}>Run benchmark</Button>
+      {versions && v.version !== versions.active_version && <Button variant="outlined" {...writeGuard(readOnly, busy || !v.valid)} onClick={() => void activate(v.version)}>Activate…</Button>}</span> },
+  ]
+  const benchCols: Column<Benchmark>[] = [
+    { key: 'v', header: 'Version', render: b => <span className="font-medium">{b.agent_version}</span> },
+    { key: 'su', header: 'Cases', render: b => SUITE_WORD(b) },
+    { key: 'st', header: 'State', render: b => <Chip selected={b.status === 'completed'}>{STATUS_WORD[b.status]}</Chip> },
+    { key: 'm', header: 'Model', render: b => <span>{b.model_id}{b.model_id === 'protocol-stub' && <span className="ml-1 text-warning">(protocol stub: mechanics only)</span>}</span> },
+    { key: 'n', numeric: true, header: 'Cases done', render: b => `${b.cases.filter(c => c.status === 'done').length} of ${b.cases.length}` },
+  ]
+  const hist = versions?.history ?? []
+  return <div className="space-y-8">
+    <PageHeader title="Improvement Lab" supporting="Measure each investigator version on the same cases, compare two benchmarks, and decide which version new runs use." />
+    {error && <Banner icon={<Icon name="error" />}><span role="alert">{error}</span></Banner>}
+    {notice && <Banner icon={<Icon name="check_circle" />}><span role="status">{notice}</span></Banner>}
+    <Reveal><section aria-labelledby="iv"><SectionHeader id="iv" title="Investigator versions" supporting="New versions are added with Kiro, then measured here." />
+      {!versions ? <Skeleton className="h-48 w-full" /> : <div className="space-y-4">
+        <DataTable ariaLabel="Investigator versions" columns={versionCols} rows={versions.items} getKey={v => v.version} pageSize={8} />
+        <Card className="flex flex-wrap items-center gap-4">
+          <Select label="Cases" aria-label="Benchmark suite" value={suite} onChange={e => setSuite(e.target.value)} className="w-72"><option value="controlled">Training cases</option><option value="petshop">Real AWS data (public PetShop dataset)</option></Select>
+          <Select label="Split" aria-label="Benchmark split" value={split} onChange={e => setSplit(e.target.value)} className="w-40"><option value="">All</option><option value="dev">Development</option><option value="heldout">Held-out</option></Select>
+          <span className="min-w-60 flex-1 text-label-m text-on-surface-variant">Check a change made on development cases against held-out cases before promoting it.</span>
+        </Card>
+        {!available && <Banner icon={<Icon name="cloud_off" />}><span role="status">Benchmarks need a model: {health?.ai_investigator_reason ?? 'the API is unavailable'}</span></Banner>}
+        {benchmarkRunning && <Banner icon={<Icon name="hourglass_top" />}>A benchmark is running. Benchmarks run one at a time so their cases do not collide.</Banner>}
+        {hist.length > 0 && <details className="text-body-m"><summary className="cursor-pointer text-on-surface-variant">Version history</summary><ol className="m-0 mt-2 list-none space-y-1 p-0" aria-label="Version history">
+          {hist.map(h => <li key={h.id} className="rounded-sm bg-surface-container-low px-3 py-2"><span className="mr-2 text-on-surface-variant">{new Date(h.at).toLocaleString()}</span><b className="font-medium">{h.kind.replace(/_/g, ' ')}</b> {h.version}
+            {Array.isArray(h.data.reasons) ? ` (${(h.data.reasons as string[]).map(reasonText).join('; ')})` : ''}{h.data.reason ? `: ${h.data.reason}` : ''}</li>)}</ol></details>}
+      </div>}</section></Reveal>
+    <Reveal><section aria-labelledby="ib"><SectionHeader id="ib" title="Benchmarks" supporting="Fresh investigations on every labelled case, then independent evaluation. Click a row for details." />
+      <DataTable ariaLabel="Benchmarks" columns={benchCols} rows={benchmarks} getKey={b => b.id} pageSize={8} onRowClick={b => setInspectB(b)} empty="No benchmarks yet." /></section></Reveal>
+    <Reveal><section aria-labelledby="ic"><SectionHeader id="ic" title="Compare and promote" supporting="Pick two finished benchmarks. The guard checks them again when you promote." />
+      <Card large className="space-y-4">
+        <div className="flex flex-wrap items-center gap-4">
+          <Select label="Baseline" aria-label="Baseline benchmark" value={baseline} onChange={e => setBaseline(e.target.value)} className="w-80"><option value="">Choose a baseline</option>{completed.map(b => <option key={b.id} value={b.id}>{benchOpt(b)}</option>)}</Select>
+          <Icon name="arrow_forward" className="text-on-surface-variant" />
+          <Select label="Candidate" aria-label="Candidate benchmark" value={candidate} onChange={e => setCandidate(e.target.value)} className="w-80"><option value="">Choose a candidate</option>{completed.map(b => <option key={b.id} value={b.id}>{benchOpt(b)}</option>)}</Select>
         </div>
-        {!available && <p className="hint mt-2" role="status">Benchmarks need a model: {health?.ai_investigator_reason ?? 'API unavailable'}</p>}
-        {benchmarkRunning && <p className="hint mt-2">A benchmark is running. Benchmarks run one at a time so their cases do not collide.</p>}
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-          <label className="flex items-center gap-1">Baseline<select aria-label="Baseline benchmark" value={baseline} onChange={e => setBaseline(e.target.value)} className="rounded border border-hairline bg-surface-2 px-2 py-1 text-fg">
-            <option value="">choose…</option>{completed.map(b => <option key={b.id} value={b.id}>{b.agent_version} · {b.model_id} · {new Date(b.created_at).toLocaleTimeString()}</option>)}</select></label>
-          <label className="flex items-center gap-1">Candidate<select aria-label="Candidate benchmark" value={candidate} onChange={e => setCandidate(e.target.value)} className="rounded border border-hairline bg-surface-2 px-2 py-1 text-fg">
-            <option value="">choose…</option>{completed.map(b => <option key={b.id} value={b.id}>{b.agent_version} · {b.model_id} · {new Date(b.created_at).toLocaleTimeString()}</option>)}</select></label>
-          <input aria-label="Promotion reason" {...writeGuard(readOnly)} placeholder="Reason (needed if nothing improved, or to force)" value={reason} onChange={e => setReason(e.target.value)} maxLength={1000}
-            className="min-w-64 flex-1 rounded-lg border border-hairline bg-surface-2 p-2 text-fg" />
-          <button type="button" className="ghost" {...writeGuard(readOnly, busy)} onClick={() => void run(() => postJson('/api/agent-versions/rollback', { reason: reason || undefined }), 'Rolled back to the previous version.')}>Roll back</button>
+        <TextField label="Reason (needed if nothing improved, or to force)" aria-label="Promotion reason" {...writeGuard(readOnly)} value={reason} onChange={e => setReason(e.target.value)} maxLength={1000} />
+        {blocked && <Banner icon={<Icon name="block" />}><div role="alert" aria-label="Promotion blocked"><b className="font-medium">Promotion of {blocked.version} was blocked.</b><ul className="m-0 mt-1 pl-5">{blocked.reasons.map(r => <li key={r}>{reasonText(r)}</li>)}</ul></div></Banner>}
+        <div className="flex flex-wrap justify-end gap-2">
+          {blocked && (blocked.reasons.length === 1 && blocked.reasons[0] === 'no_improvement_needs_reason'
+            ? <Button variant="tonal" {...writeGuard(readOnly, busy || !reason.trim())} onClick={() => void activate(blocked.version)}>Activate with this reason</Button>
+            : <Button variant="tonal" {...writeGuard(readOnly, busy || !reason.trim())} onClick={() => void activate(blocked.version, true)}>Force with this reason</Button>)}
+          <Button variant="outlined" {...writeGuard(readOnly, busy)} onClick={() => setRollOpen(true)}>Roll back</Button>
         </div>
-        {blocked && <div className="warn-box mt-3" role="alert" aria-label="Promotion blocked"><b>Promotion of {blocked.version} blocked.</b><ul>{blocked.reasons.map(r => <li key={r}>{reasonText(r)}</li>)}</ul>
-          {blocked.reasons.length === 1 && blocked.reasons[0] === 'no_improvement_needs_reason'
-            ? <button type="button" className="ghost mt-2" {...writeGuard(readOnly, busy || !reason.trim())} onClick={() => void activate(blocked.version)}>Activate with the reason above</button>
-            : <button type="button" className="ghost mt-2" {...writeGuard(readOnly, busy || !reason.trim())} onClick={() => void activate(blocked.version, true)}>Force with the reason above</button>}</div>}
-        <details className="mt-3 text-xs"><summary className="cursor-pointer text-fg-2">Version history ({versions.history.length})</summary><ol className="mt-1" aria-label="Version history">
-          {versions.history.map(h => <li key={h.id} className="border-b border-hairline py-1"><span className="muted mr-2">{new Date(h.at).toLocaleString()}</span><b>{h.kind}</b> {h.version}
-            {Array.isArray(h.data.reasons) ? ` (${(h.data.reasons as string[]).map(reasonText).join('; ')})` : ''}{h.data.reason ? `: ${h.data.reason}` : ''}</li>)}</ol></details>
-      </div>}
-    </div>
+        {comparison && <ComparisonTable comparison={comparison} titles={titles} />}
+      </Card></section></Reveal>
+    <Reveal><section aria-labelledby="ip"><SectionHeader id="ip" title="Improvement proposals" supporting="Created from evaluation failures, reviewed and implemented with Kiro." />
+      {proposals.length === 0 ? <EmptyState icon={<Icon name="lightbulb" size={24} />} title="No proposals yet">Open an evaluation with failures and choose “Create improvement proposal”.</EmptyState>
+        : <Card className="overflow-hidden !p-0"><ul aria-label="Proposals" className="m-0 list-none p-0">{proposals.map((p, i) => <li key={p.id}>{i > 0 && <hr className="m-0 h-px border-0 bg-outline-variant" />}
+          <ListItem lines={2} onClick={() => void openProposal(p.id)} leading={<Icon name="lightbulb" size={24} />} headline={p.body.title} supporting={[p.failure_codes.join(', '), p.applied_version ? `Applied in ${p.applied_version}` : ''].filter(Boolean).join(' · ')}
+            trailing={<Chip>{p.status === 'pending' ? 'To try' : p.status.replace('_', ' ')}</Chip>} /></li>)}</ul></Card>}</section></Reveal>
 
-    <div className="panel">
-      <div className="panel-title"><div><h2>Benchmarks</h2><small>Fresh investigations on every labeled controlled case, then independent evaluation.</small></div></div>
-      {benchmarks.length === 0 ? <p className="empty">No benchmarks yet.</p> : <ul className="px-5 py-3 text-xs" aria-label="Benchmarks">{benchmarks.map(b => <li key={b.id} className="border-b border-hairline py-1.5">
-        <b>{b.agent_version}</b> · {b.suite ?? 'controlled'}{b.split ? `/${b.split}` : ''} · <span className={b.status === 'completed' ? 'text-proof' : b.status === 'failed' ? 'text-danger' : 'text-judge'}>{b.status}</span> · {b.model_id}
-        {b.model_id === 'protocol-stub' && <span className="ml-1 text-judge">(protocol stub: mechanics only)</span>}{b.status !== 'running' && <> · saved result</>} · {b.cases.filter(c => c.status === 'done').length}/{b.cases.length} cases · <code>{b.id}</code>{b.error ? ` · ${b.error}` : ''}</li>)}</ul>}
-      {comparison && <ComparisonTable comparison={comparison} />}
-    </div>
+    <Dialog open={rollOpen} onClose={() => setRollOpen(false)} title="Roll back to the previous version?" icon={<Icon name="history" size={24} />}
+      actions={<><Button variant="text" onClick={() => setRollOpen(false)}>Cancel</Button><Button variant="filled" disabled={busy} onClick={() => { setRollOpen(false); void run(() => postJson('/api/agent-versions/rollback', { reason: reason || undefined }), 'Rolled back to the previous version.') }}>Roll back</Button></>}>
+      New runs will use the version that was in use before the current one. The reason above, if any, is recorded.</Dialog>
 
-    <div className="panel">
-      <div className="panel-title"><div><h2>Improvement proposals</h2><small>Created from evaluation failures (Evaluation Lab). Templated suggestions, reviewed and implemented with Kiro.</small></div></div>
-      {proposals.length === 0 ? <p className="empty">No proposals yet. Open an evaluation with failures and choose “Create improvement proposal”.</p>
-        : <ul className="px-5 py-3 text-xs" aria-label="Proposals">{proposals.map(p => <li key={p.id} className="flex flex-wrap items-center gap-2 border-b border-hairline py-1.5">
-          <span className="rounded bg-surface-3 px-1.5 py-0.5 text-xs uppercase">{p.status}</span><button type="button" className="text-left underline decoration-dotted" onClick={() => void openProposal(p.id)}>{p.body.title}</button>
-          <span className="muted">{p.failure_codes.join(', ')}</span>{p.applied_version && <span className="muted">→ {p.applied_version}</span>}</li>)}</ul>}
-      {selected && <div className="mx-5 mb-4 rounded-xl border border-hairline p-4 text-xs" aria-label="Proposal detail">
-        <div className="mb-2 flex items-center justify-between"><b className="font-sans font-semibold text-sm">{selected.body.title}</b><button type="button" className="ghost !px-2 !py-1" onClick={() => setSelected(null)} aria-label="Close proposal">×</button></div>
-        <p className="muted mb-2">{selected.body.kind} · generator {selected.generator_version} · from <Link href={hrefFor({ screen: 'evaluation', incidentId: selected.incident_id, runId: selected.source_run_id })}>evaluation of run {selected.source_run_id}</Link> ({selected.source_agent_version})</p>
-        <h4 className="mt-2 text-fg-2">Observed weakness</h4><ul>{selected.body.observed_weakness.map((w, i) => <li key={i}>{w}</li>)}</ul>
-        <h4 className="mt-2 text-fg-2">Suspected reason <span className="text-judge">({selected.body.suspected_reason.label})</span></h4><ul>{selected.body.suspected_reason.text.map((w, i) => <li key={i}>{w}</li>)}</ul>
-        <h4 className="mt-2 text-fg-2">Proposed change</h4><ul>{selected.body.proposed_change.map((w, i) => <li key={i}>{w}</li>)}</ul>
-        <p className="mt-2">Trace steps: {selected.body.evidence.steps.map(s => '#' + s).join(', ') || 'none'} · Evidence: <ChipList ids={selected.body.evidence.evidence_ids} /></p>
-        <p className="mt-1">Target files: {selected.body.target_files.map(f => <code key={f} className="mr-2">{f}</code>)}</p>
-        <p className="mt-1">Regression cases: {selected.body.regression_cases.join(', ')}</p>
-        <details className="mt-2"><summary className="cursor-pointer text-fg-2">Kiro task (Markdown)</summary><pre className="mt-1 max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-surface-2 p-2 text-xs" aria-label="Kiro task">{task}</pre>
-          <button type="button" className="ghost mt-1" onClick={() => void navigator.clipboard?.writeText(task)}>Copy</button></details>
-        {selected.status === 'pending' && <WriteOnly fallback={<p className="muted mt-3" role="note">Proposal status: {selected.status}. Marking it applied or rejected is disabled in this read-only demo.</p>}><div className="mt-3 flex flex-wrap items-center gap-2">
-          <select aria-label="Applied version" value={applyVersion} onChange={e => setApplyVersion(e.target.value)} className="rounded border border-hairline bg-surface-2 px-2 py-1 text-fg">
-            <option value="">version that implements it…</option>{versions?.items.filter(v => v.valid && v.version !== selected.source_agent_version).map(v => <option key={v.version} value={v.version}>{v.version}</option>)}</select>
-          <button type="button" className="ghost" disabled={busy || !applyVersion} onClick={() => void run(async () => { await postJson(`/api/proposals/${selected.id}/status`, { status: 'applied', applied_version: applyVersion }); await openProposal(selected.id) }, 'Proposal marked applied.')}>Mark applied</button>
-          <button type="button" className="ghost" disabled={busy || !reason.trim()} title="Uses the reason field above" onClick={() => void run(async () => { await postJson(`/api/proposals/${selected.id}/status`, { status: 'rejected', reason }); await openProposal(selected.id) }, 'Proposal rejected.')}>Reject (reason above)</button>
-        </div></WriteOnly>}
-        {selected.history && <p className="muted mt-2">History: {selected.history.map(h => h.kind).join(' → ')}</p>}
+    <Dialog open={!!inspectV} onClose={() => setInspectV(null)} title={`Inspect ${inspectV ?? ''}`} actions={<Button variant="text" onClick={() => setInspectV(null)}>Close</Button>}>
+      {(() => { const v = versions?.items.find(x => x.version === inspectV); return v ? <dl className="m-0 grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-3">
+        <dt>Setup fingerprint</dt><dd className="m-0"><IdChip label="Copy" id={v.config_hash ?? ''} /></dd>
+        <dt>Prompt fingerprint</dt><dd className="m-0"><IdChip label="Copy" id={v.prompt_hash ?? ''} /></dd></dl> : null })()}</Dialog>
+
+    <Dialog open={!!inspectB} onClose={() => setInspectB(null)} title={inspectB ? `${inspectB.agent_version} benchmark` : 'Benchmark'} actions={<Button variant="text" onClick={() => setInspectB(null)}>Close</Button>}>
+      {inspectB && <div className="space-y-3"><p className="m-0">{SUITE_WORD(inspectB)}. {STATUS_WORD[inspectB.status]}, {new Date(inspectB.created_at).toLocaleString()}. Model: {inspectB.model_id}. Saved result.</p>
+        {inspectB.error && <p className="m-0 text-error">{inspectB.error}</p>}
+        <div className="flex flex-wrap gap-2"><IdChip label="Copy benchmark id" id={inspectB.id} /><IdChip label="Copy setup fingerprint" id={inspectB.agent_config_hash} /></div></div>}</Dialog>
+
+    <SideSheet open={!!selected} onClose={() => setSelected(null)} title={selected?.body.title ?? 'Proposal'} width={620}>
+      {selected && <div className="space-y-4 text-body-m text-on-surface-variant" aria-label="Proposal detail">
+        <p className="m-0">{selected.body.kind} · from the <Link href={hrefFor({ screen: 'evaluation', incidentId: selected.incident_id, runId: selected.source_run_id })}>evaluation of a {selected.source_agent_version} run</Link></p>
+        <div><div className="mb-1 text-label-l">What went wrong</div><ul className="m-0 pl-5 text-on-surface">{selected.body.observed_weakness.map((w, i) => <li key={i}>{w}</li>)}</ul></div>
+        <div><div className="mb-1 text-label-l">Suspected reason ({selected.body.suspected_reason.label})</div><ul className="m-0 pl-5 text-on-surface">{selected.body.suspected_reason.text.map((w, i) => <li key={i}>{w}</li>)}</ul></div>
+        <div><div className="mb-1 text-label-l">What to change</div><ul className="m-0 pl-5 text-on-surface">{selected.body.proposed_change.map((w, i) => <li key={i}>{w}</li>)}</ul></div>
+        <p className="m-0">Evidence: <ChipList ids={selected.body.evidence.evidence_ids} /></p>
+        <details><summary className="cursor-pointer">Inspect</summary><div className="mt-2 space-y-2">
+          <p className="m-0">Trace steps: {selected.body.evidence.steps.map(s => '#' + s).join(', ') || 'none'}</p>
+          <p className="m-0">Target files: {selected.body.target_files.map(f => <code key={f} className="mr-2 font-mono">{f}</code>)}</p>
+          <p className="m-0">Regression cases: {selected.body.regression_cases.join(', ')}</p>
+          <p className="m-0">Generator {selected.generator_version}</p></div></details>
+        <details><summary className="cursor-pointer">Task for Kiro</summary><pre className="mb-2 mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-md bg-surface-container p-3 font-mono text-body-s" aria-label="Kiro task">{task}</pre>
+          <Button variant="text" icon={<Icon name="content_copy" size={18} />} onClick={() => void navigator.clipboard?.writeText(task)}>Copy</Button></details>
+        {selected.status === 'pending' && <WriteOnly fallback={<p className="m-0 text-label-m" role="note">Marking a proposal applied or rejected is disabled in this read-only demo.</p>}><div className="flex flex-wrap items-center gap-3">
+          <Select label="Version that implements it" aria-label="Applied version" value={applyVersion} onChange={e => setApplyVersion(e.target.value)} className="w-64"><option value="">Version that implements it</option>{versions?.items.filter(v => v.valid && v.version !== selected.source_agent_version).map(v => <option key={v.version} value={v.version}>{v.version}</option>)}</Select>
+          <Button variant="tonal" disabled={busy || !applyVersion} onClick={() => void run(async () => { await postJson(`/api/proposals/${selected.id}/status`, { status: 'applied', applied_version: applyVersion }); await openProposal(selected.id) }, 'Proposal marked applied.')}>Mark applied</Button>
+          <Button variant="outlined" disabled={busy || !reason.trim()} title="Uses the reason field in the compare section" onClick={() => void run(async () => { await postJson(`/api/proposals/${selected.id}/status`, { status: 'rejected', reason }); await openProposal(selected.id) }, 'Proposal rejected.')}>Reject</Button></div></WriteOnly>}
+        {selected.history && <p className="m-0 text-label-m">History: {selected.history.map(h => h.kind).join(' → ')}</p>}
       </div>}
-    </div>
-  </section>
+    </SideSheet>
+  </div>
 }

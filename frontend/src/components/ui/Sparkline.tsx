@@ -1,7 +1,7 @@
 'use client'
 import { useId } from 'react'
 import { DrawLine, motion, useReducedMotion } from '@/components/motion'
-import { palette, withAlpha } from '@/lib/theme'
+import { dur, ease, palette, withAlpha } from '@/lib/theme'
 
 /** Build a smooth-ish SVG path for `values` inside a w x h box. */
 export function sparkPath(values: number[], w: number, h: number, pad = 2): { line: string; area: string; last: [number, number]; pts: [number, number][] } | null {
@@ -17,12 +17,12 @@ export function Sparkline({ values, width = 160, height = 40, color = palette.pr
   const gid = useId().replace(/:/g, '')
   const reduce = useReducedMotion()
   const p = sparkPath(values, width, height)
-  if (!p) return <div style={{ width, height }} className="grid place-items-center text-xs text-fg-3">no signal</div>
+  if (!p) return <div style={{ width, height }} className="grid place-items-center text-body-s text-on-surface-variant">no signal</div>
   return <svg width={fluid ? '100%' : width} height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={ariaLabel ?? 'Signal over time'} className="overflow-visible">
     <defs><linearGradient id={gid} x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor={withAlpha(color, 0.35)} /><stop offset="1" stopColor={withAlpha(color, 0)} /></linearGradient></defs>
-    <motion.path key={'a' + replayKey} d={p.area} fill={`url(#${gid})`} initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.5, duration: 0.6 }} />
-    <DrawLine key={'l' + replayKey} d={p.line} stroke={color} strokeWidth={1.6} duration={0.9} />
-    {loop && <motion.circle key="cursor" r={4.5} fill={palette.claim} style={{ filter: 'drop-shadow(0 0 6px rgba(167,139,250,.9))' }} initial={false} animate={{ cx: p.pts.map(q => q[0]), cy: p.pts.map(q => q[1]) }} transition={{ duration: 4.2, repeat: Infinity, repeatDelay: 1.2, ease: 'linear' }} />}
-    <motion.circle key={'c' + replayKey} cx={p.last[0]} cy={p.last[1]} r={2.6} fill={color} initial={reduce ? false : { scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.9, type: 'spring', stiffness: 400, damping: 15 }} />
+    <motion.path key={'a' + replayKey} d={p.area} fill={`url(#${gid})`} initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3, duration: dur.long4 }} />
+    <DrawLine key={'l' + replayKey} d={p.line} stroke={color} strokeWidth={1.6} duration={dur.long4} />
+    {loop && <motion.circle key="cursor" r={4.5} fill={palette.claim} initial={false} animate={{ cx: p.pts.map(q => q[0]), cy: p.pts.map(q => q[1]) }} transition={{ duration: 4.2, repeat: Infinity, repeatDelay: 1.2, ease: 'linear' }} />}
+    <motion.circle key={'c' + replayKey} cx={p.last[0]} cy={p.last[1]} r={2.6} fill={color} initial={reduce ? false : { scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.6, duration: dur.medium1, ease: ease.emphasized }} />
   </svg>
 }

@@ -35,13 +35,20 @@ export function uncappedScore(ev: Evaluation, cfg: ScoringConfig | null): number
 
 export type Verdict = { kind: OutcomeKind; text: string; score: number | null; capped: boolean; cap: number | null
   /** The case has a known cause but the run said there was not enough evidence: counts as a miss. */
-  miss: boolean }
-/** Final stamp for a run and its evaluation. The outcome comes first; the score is secondary. */
+  miss: boolean
+  /** Titles of checks that failed. A "proven" result with a failed check is shown in the warning style, never as a clean proof. */
+  failedChecks: string[]
+  tone?: 'warning' }
+/** Final verdict for a run and its evaluation. The outcome comes first; the score is secondary. */
 export function verdictOf(run: Run | null, ev: Evaluation | null, cfg: ScoringConfig | null): Verdict {
   const o = classifyRun(run, ev)
   const cap = cfg?.score_cap_on_critical ?? 40
   const capped = !!ev?.score_cap_applied
-  const text = o.kind === 'guessing' && capped ? `Caught guessing, capped at ${cap}` : o.kind === 'proven' && o.score != null ? `Proven, ${Math.round(o.score)}/100` : o.label
-  return { kind: o.kind, text, score: o.score, capped, cap: capped ? cap : null, miss: o.kind === 'nocause' }
+  const failed = ev ? CHECKS.filter(c => checkResult(ev.metrics.find(m => m.id === c.id)) === 'fail') : []
+  const unsupported = failed.some(c => c.id === 'unsupported_claim_rate')
+  let text: string = o.kind === 'guessing' && capped ? `Caught guessing, capped at ${cap}` : o.kind === 'proven' && o.score != null ? `Proven · ${Math.round(o.score)}` : o.label
+  let tone: 'warning' | undefined
+  if (o.kind === 'proven' && failed.length) { tone = 'warning'; text = unsupported ? 'Proven, with unsupported claims' : 'Proven, with a failed check' }
+  return { kind: o.kind, text, score: o.score, capped, cap: capped ? cap : null, miss: o.kind === 'nocause', failedChecks: failed.map(c => c.title), tone }
 }
 export const EXPECTED_SOURCE = (ev: Evaluation) => ev.ground_truth?.dataset ? 'PetShop dataset label' : 'Training label'

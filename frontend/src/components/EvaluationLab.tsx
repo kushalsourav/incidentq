@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
-import { ClipboardCheck } from 'lucide-react'
+import { ClipboardCheck } from '@/components/ui/icons'
 import { api, isActive, type Evaluation, type Run } from '@/lib/api'
 import { hrefFor } from '@/lib/nav'
 import { StatusBadge } from './RunReport'
@@ -75,7 +75,7 @@ export function EvaluationLab({ incidentId, runId, onChanged }: Props) {
       <div className="panel-title"><div><h2>Scorecard</h2><small>Run {selectedRun.id} · <Link href={hrefFor({ screen: 'investigate', incidentId, runId: selectedRun.id })}>open trace</Link></small></div></div>
       {history.length > 1 && <div className="history" aria-label="Evaluation history">{history.map((h, i) => <button type="button" key={h.id} className={'hist' + (h.id === selectedEval ? ' active' : '')} onClick={() => setSelectedEval(h.id)}>
         {i === 0 ? 'Latest' : `Earlier ${i}`} · {h.overall_score != null ? h.overall_score.toFixed(1) : 'not scored'}</button>)}</div>}
-      {report && report.failures.length > 0 && <div className="flex flex-wrap items-center gap-2 px-5 pt-3 text-xs">
+      {report && report.failures.length > 0 && <div className="flex flex-wrap items-center gap-2 px-4 pt-3 text-body-s">
         <button type="button" className="ghost" {...writeGuard(readOnly, busy)} onClick={() => void propose(report.id)}>Create improvement proposal</button>
         {proposalId && <Link href="/improvements">Proposal {proposalId} created. Open the Improvement Loop →</Link>}</div>}
       {report ? <ScoreCard evaluation={report} /> : <p className="empty">{history.length ? 'Loading evaluation…' : 'This run has not been evaluated yet.'}</p>}

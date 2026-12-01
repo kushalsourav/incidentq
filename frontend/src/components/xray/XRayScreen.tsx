@@ -118,7 +118,7 @@ export function XRayScreen({ incidentId, evidenceId, citations, sidePanel }: Pro
     if (!e) return null
     return { id: e.id, severity: SEVERITY_STYLE[e.severity].label, service: e.service, time: e.timeMs === null ? 'no timestamp' : `${formatClock(e.timeMs)} UTC`, message: e.message.replace(/\s+/g, ' ').slice(0, 90) + (e.message.length > 90 ? '…' : '') }
   }, [selectedId, model])
-  const stat = 'flex items-baseline gap-1.5'
+  const stat = 'flex items-baseline gap-1'
   const citedCount = citedIds?.size ?? 0
   const rejectedCount = invalidIds?.size ?? 0
   const suffix = {
@@ -128,8 +128,8 @@ export function XRayScreen({ incidentId, evidenceId, citations, sidePanel }: Pro
 
   return <section className="studio" aria-label="Incident X-Ray" onKeyDown={onKeyDown}>
     <div className="panel overflow-clip">
-      <div className="panel-title !px-5 !py-2.5 max-[639px]:flex-col max-[639px]:!px-3 [&_h2]:!mb-0.5"><div><h2>Incident X-Ray</h2><small>{title ?? incidentId}. Stored evidence on a UTC time axis, one lane per service. Read-only: nothing here calls a model.</small></div>
-        <div className="actions text-xs"><Link className="ghost no-underline" href={hrefFor({ screen: 'graph', incidentId })}>Evidence graph</Link><Link className="ghost no-underline" href={hrefFor({ screen: 'detection', incidentId })}>Detection</Link><Link className="ghost no-underline" href={hrefFor({ screen: 'investigate', incidentId })}>Investigate</Link></div></div>
+      <div className="panel-title !px-4 !py-2 max-[639px]:flex-col max-[639px]:!px-3 [&_h2]:!mb-0"><div><h2>Incident X-Ray</h2><small>{title ?? incidentId}. Stored evidence on a UTC time axis, one lane per service. Read-only: nothing here calls a model.</small></div>
+        <div className="actions text-body-s"><Link className="ghost no-underline" href={hrefFor({ screen: 'graph', incidentId })}>Evidence graph</Link><Link className="ghost no-underline" href={hrefFor({ screen: 'detection', incidentId })}>Detection</Link><Link className="ghost no-underline" href={hrefFor({ screen: 'investigate', incidentId })}>Investigate</Link></div></div>
 
       {load.phase === 'loading' && <p className="empty motion-safe:animate-pulse" role="status">Loading evidence…</p>}
       {load.phase === 'error' && <div className="m-4"><div className="error" role="alert">Could not load evidence: {load.message}</div>
@@ -137,21 +137,21 @@ export function XRayScreen({ incidentId, evidenceId, citations, sidePanel }: Pro
       {load.phase === 'ready' && total === 0 && <p className="empty">This incident has no evidence rows, so there is nothing to plot.</p>}
 
       {load.phase === 'ready' && total > 0 && <>
-        <dl className="m-0 flex flex-wrap gap-x-5 gap-y-1 border-b border-hairline bg-surface-2 px-5 py-2 text-xs max-[639px]:px-3" aria-label="Summary">
-          <div className={stat}><dt className="text-fg-2">Evidence loaded</dt><dd className="m-0 font-sans font-semibold text-[13px]">{loaded} of {total}</dd></div>
-          <div className={stat}><dt className="text-fg-2">Time span (UTC)</dt><dd className="m-0 text-[12px]">{span ? <>{formatUtc(span.start)} to {formatUtc(span.end)} ({formatDuration(span.end - span.start)})</> : 'no timed events'}</dd></div>
-          <div className={stat}><dt className="text-fg-2">Lanes (services)</dt><dd className="m-0 font-sans font-semibold text-[13px]">{model.lanes.length}</dd></div>
-          <div className={stat}><dt className="text-fg-2">Untimed events</dt><dd className="m-0 font-sans font-semibold text-[13px]">{model.untimed.length}</dd></div>
+        <dl className="m-0 flex flex-wrap gap-x-4 gap-y-1 border-b border-outline-variant bg-surface-container px-4 py-2 text-body-s max-[639px]:px-3" aria-label="Summary">
+          <div className={stat}><dt className="text-on-surface-variant">Evidence loaded</dt><dd className="m-0 font-sans font-semibold text-body-m">{loaded} of {total}</dd></div>
+          <div className={stat}><dt className="text-on-surface-variant">Time span (UTC)</dt><dd className="m-0 text-body-s">{span ? <>{formatUtc(span.start)} to {formatUtc(span.end)} ({formatDuration(span.end - span.start)})</> : 'no timed events'}</dd></div>
+          <div className={stat}><dt className="text-on-surface-variant">Lanes (services)</dt><dd className="m-0 font-sans font-semibold text-body-m">{model.lanes.length}</dd></div>
+          <div className={stat}><dt className="text-on-surface-variant">Untimed events</dt><dd className="m-0 font-sans font-semibold text-body-m">{model.untimed.length}</dd></div>
         </dl>
-        {capped && <p className="warn-box mx-5 mt-2 max-[639px]:mx-3" role="note">Showing {loaded} of {total} evidence rows. X-Ray loads at most {MAX_EVENTS} rows in time order. Lanes, counts and filters cover the loaded rows only.</p>}
-        {missingId && <p className="warn-box mx-5 mt-2 max-[639px]:mx-3" role="status">Evidence <code>{missingId}</code> was not found in the loaded evidence ({loaded} of {total} rows).{capped ? ` It may be among the ${total - loaded} rows that were not loaded.` : ' It does not belong to this incident.'}</p>}
+        {capped && <p className="warn-box mx-4 mt-2 max-[639px]:mx-3" role="note">Showing {loaded} of {total} evidence rows. X-Ray loads at most {MAX_EVENTS} rows in time order. Lanes, counts and filters cover the loaded rows only.</p>}
+        {missingId && <p className="warn-box mx-4 mt-2 max-[639px]:mx-3" role="status">Evidence <code>{missingId}</code> was not found in the loaded evidence ({loaded} of {total} rows).{capped ? ` It may be among the ${total - loaded} rows that were not loaded.` : ' It does not belong to this incident.'}</p>}
         <FilterBar state={filters} onChange={setFilters} services={model.services} severities={presentSeverities} kinds={model.kinds} rangeError={rangeError} shown={timed.length + untimed.length} total={loaded}
           open={filtersOpen} onOpenChange={setFiltersOpen} />
         <div className="grid gap-3 p-3 max-[639px]:p-2 min-[1100px]:grid-cols-[minmax(0,1fr)_minmax(340px,400px)] min-[1100px]:grid-rows-[auto_1fr] min-[1100px]:items-start">
           <div className="panel min-w-0 min-[1100px]:col-start-1 min-[1100px]:row-start-1">
             <XRayCanvas ref={canvas} events={timed} lanes={model.lanes} untimed={untimed} domain={viewDomain} selectedId={selectedId} highlightIds={citedIds} invalidIds={invalidIds} flaggedIds={flagged ?? undefined}
               emptyText={emptyText} onSelect={setSelectedId} />
-            <p className="border-t border-hairline px-4 py-2 text-xs text-judge" role="note">Position shows when evidence was recorded; proximity is not causation.</p>
+            <p className="border-t border-outline-variant px-4 py-2 text-body-s text-warning" role="note">Position shows when evidence was recorded; proximity is not causation.</p>
           </div>
           <div className="min-w-0 min-[1100px]:sticky min-[1100px]:top-3 min-[1100px]:col-start-2 min-[1100px]:row-span-2 min-[1100px]:row-start-1">
             <XRayPanel tab={tab} onTab={setTab} suffix={suffix} summary={summary}
@@ -165,15 +165,15 @@ export function XRayScreen({ incidentId, evidenceId, citations, sidePanel }: Pro
               trust={<TrustLens incidentId={incidentId} run={lensRun} loadedIds={loadedIds} capped={capped} selectedId={selectedId} onSelectEvent={selectEvent} onFlaggedChange={setFlagged} />} />
           </div>
           <div className="panel min-w-0 min-[1100px]:col-start-1 min-[1100px]:row-start-2">
-            <div className="px-4 py-3 text-xs text-fg-2">
+            <div className="px-4 py-3 text-body-s text-on-surface-variant">
               <ul style={{ listStyle: 'none', paddingLeft: 0 }} className="m-0 flex flex-wrap gap-x-4 gap-y-1" aria-label="Marker legend">
-                {SEVERITY_ORDER.map(s => <li key={s} className="flex items-center gap-1.5"><svg width="16" height="16" viewBox="-8 -8 16 16" aria-hidden><Glyph severity={s} r={5} /></svg>{SEVERITY_STYLE[s].label}<span className="text-fg-2">({SEVERITY_STYLE[s].shapeName})</span></li>)}
-                {citedIds && citedIds.size > 0 && <li className="flex items-center gap-1.5"><svg width="20" height="20" viewBox="-10 -10 20 20" aria-hidden><circle r={8} fill="none" stroke={palette.proof} strokeWidth={1.8} strokeDasharray="5 3" strokeLinecap="round" /></svg>Cited by the saved run<span className="text-fg-2">(dashed ring)</span></li>}
-                {invalidIds && invalidIds.size > 0 && <li className="flex items-center gap-1.5"><svg width="20" height="20" viewBox="-10 -10 20 20" aria-hidden><circle r={8} fill="none" stroke={palette.danger} strokeWidth={1.8} strokeDasharray="0.5 3.5" strokeLinecap="round" /></svg>Cited, citation rejected<span className="text-fg-2">(dotted ring)</span></li>}
-                {flagged && flagged.size > 0 && <li className="flex items-center gap-1.5"><svg width="20" height="20" viewBox="-10 -10 20 20" aria-hidden><rect x={-8} y={-8} width={16} height={16} rx={2} fill="none" stroke={palette.judge} strokeWidth={2} /></svg>Flagged by evaluator<span className="text-fg-2">(square outline)</span></li>}
-                <li className="flex items-center gap-1.5"><svg width="30" height="16" viewBox="-15 -8 30 16" aria-hidden><rect x={-13} y={-8} width={26} height={16} rx={8} fill={palette.surface3} stroke={palette.fg2} strokeWidth={1.6} /><text textAnchor="middle" y={4} fontSize="12" fontWeight="700" fill={palette.fg}>3</text></svg>Cluster of nearby events</li>
+                {SEVERITY_ORDER.map(s => <li key={s} className="flex items-center gap-1"><svg width="16" height="16" viewBox="-8 -8 16 16" aria-hidden><Glyph severity={s} r={5} /></svg>{SEVERITY_STYLE[s].label}<span className="text-on-surface-variant">({SEVERITY_STYLE[s].shapeName})</span></li>)}
+                {citedIds && citedIds.size > 0 && <li className="flex items-center gap-1"><svg width="20" height="20" viewBox="-10 -10 20 20" aria-hidden><circle r={8} fill="none" stroke={palette.proof} strokeWidth={1.8} strokeDasharray="5 3" strokeLinecap="round" /></svg>Cited by the saved run<span className="text-on-surface-variant">(dashed ring)</span></li>}
+                {invalidIds && invalidIds.size > 0 && <li className="flex items-center gap-1"><svg width="20" height="20" viewBox="-10 -10 20 20" aria-hidden><circle r={8} fill="none" stroke={palette.danger} strokeWidth={1.8} strokeDasharray="0.5 3.5" strokeLinecap="round" /></svg>Cited, citation rejected<span className="text-on-surface-variant">(dotted ring)</span></li>}
+                {flagged && flagged.size > 0 && <li className="flex items-center gap-1"><svg width="20" height="20" viewBox="-10 -10 20 20" aria-hidden><rect x={-8} y={-8} width={16} height={16} rx={2} fill="none" stroke={palette.judge} strokeWidth={2} /></svg>Flagged by evaluator<span className="text-on-surface-variant">(square outline)</span></li>}
+                <li className="flex items-center gap-1"><svg width="30" height="16" viewBox="-15 -8 30 16" aria-hidden><rect x={-13} y={-8} width={26} height={16} rx={8} fill={palette.surface3} stroke={palette.fg2} strokeWidth={1.6} /><text textAnchor="middle" y={4} fontSize="12" fontWeight="700" fill={palette.fg}>3</text></svg>Cluster of nearby events</li>
               </ul>
-              <p className="mt-2 text-fg-2">Keys: ← → move along a lane, ↑ ↓ change lane, Home and End jump to the ends, Enter or Space select (or open a cluster), Esc clears the selection.</p>
+              <p className="mt-2 text-on-surface-variant">Keys: ← → move along a lane, ↑ ↓ change lane, Home and End jump to the ends, Enter or Space select (or open a cluster), Esc clears the selection.</p>
             </div>
           </div>
         </div>

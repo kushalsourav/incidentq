@@ -25,7 +25,7 @@ export function RunReport({ run }: { run: Run }) {
     <div className="report-head">
       <StatusBadge status={run.status} />
       {run.failure_reason && <span className="reason">reason: {run.failure_reason.replace(/_/g, ' ')}</span>}
-      <small className="muted">{run.provider} / {run.model_id} · agent config {run.agent_config_version} ({run.agent_config_hash.slice(0, 8)}) · {seconds(run)}
+      <small className="muted">{run.provider} / {run.model_id} · <span title={`Setup fingerprint ${run.agent_config_hash}`}>investigator {run.agent_config_version}</span> · {seconds(run)}
         {run.tokens_in != null && <> · tokens {run.tokens_in}/{run.tokens_out}</>}</small>
       {run.served_models && run.served_models.length > 0 && <small className="muted" aria-label="Served model">
         served by {run.served_models.join(', ')}{run.upstream_providers && run.upstream_providers.length > 0 && <> via {run.upstream_providers.join(', ')}</>}

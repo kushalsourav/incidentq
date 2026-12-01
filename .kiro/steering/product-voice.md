@@ -23,6 +23,12 @@ Honesty (non-negotiable)
 - Replays of saved runs are labelled "Replay of a saved run" and never presented as live.
 - Correlation and time order are never presented as causation.
 
-Visual system
-- Use only the new design tokens, fonts and motion primitives from Prompt 1. The old navy theme, old fonts (DM Sans, Space Grotesk) and legacy CSS must not appear anywhere.
-- Animations use the shared motion primitives and respect prefers-reduced-motion.
+Visual system: Material Design 3
+- All colour comes from Material 3 colour roles (primary, on-primary, primary-container, on-primary-container, secondary..., tertiary..., error..., surface, surface-dim, surface-bright, surface-container-lowest/low/(default)/high/highest, on-surface, on-surface-variant, outline, outline-variant, inverse-surface, inverse-on-surface) generated from one seed colour (#006A6A) with @material/material-color-utilities, for a light and a dark scheme. Status colours (success, warning, info) are custom colours harmonised to the seed, each with color / on-color / container / on-container roles. No raw hex in components.
+- Typography uses only the Material 3 type scale (display, headline, title, body, label; L/M/S) in Roboto Flex; Roboto Mono only for log lines, timestamps and ids.
+- Shape uses only the Material 3 shape scale: none 0, extra-small 4, small 8, medium 12, large 16, extra-large 28, full. Cards medium (12), chips small (8), text fields extra-small (4, top corners for filled), dialogs and sheets extra-large (28), buttons and FABs full.
+- Elevation uses Material levels 0 to 5. In the dark theme, express elevation with surface-container tones, not shadows.
+- Interaction uses state layers (hover 8%, focus 10%, pressed 10%, dragged 16% of the content colour) and visible focus rings.
+- Layout uses an 8dp grid (4dp for fine adjustments) and Material window size classes: compact < 600, medium 600 to 839, expanded 840 to 1199, large 1200 to 1599, extra-large >= 1600. Page margins 16 (compact) / 24 (medium and up); spacing between panes 24; max content width 1440.
+- Motion uses Material easing and duration tokens: emphasized cubic-bezier(0.2, 0, 0, 1), emphasized decelerate cubic-bezier(0.05, 0.7, 0.1, 1), emphasized accelerate cubic-bezier(0.3, 0, 0.8, 0.15), standard cubic-bezier(0.2, 0, 0, 1); short 50 to 200 ms, medium 250 to 400 ms, long 450 to 600 ms. Respect prefers-reduced-motion.
+- Icons: Material Symbols Rounded only.

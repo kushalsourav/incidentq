@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
-import { Play, Square } from 'lucide-react'
+import { Play, Square } from '@/components/ui/icons'
 import { api, isActive, type Health, type Run, type Step } from '@/lib/api'
 import { hrefFor, useNavigate } from '@/lib/nav'
 import { RunReport, StatusBadge } from './RunReport'

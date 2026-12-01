@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
-import { Radar } from 'lucide-react'
+import { Radar } from '@/components/ui/icons'
 import { api, type DetectionRun, type DetectionRunSummary, type HistoryEvent, type IncidentDetail, type TimeSeries } from '@/lib/api'
 import { hrefFor } from '@/lib/nav'
 import { useApp } from '../AppProvider'
@@ -13,6 +13,7 @@ import { CorrelationPanel } from './CorrelationPanel'
 import { DetectionPanel } from './DetectionPanel'
 import { IncidentManagement } from './IncidentManagement'
 import { TimeSeriesChart } from './TimeSeriesChart'
+import { Select } from '@/components/ui'
 
 const BUCKETS = [10, 60, 300, 3600]
 
@@ -71,12 +72,12 @@ export function DetectionScreen({ incidentId }: { incidentId: string }) {
     {error && <div className="error" role="alert">{error}</div>}
     <div className="panel">
       <div className="panel-title"><div><h2>Time series</h2><small>Counts and metric values from stored evidence only.</small></div>
-        <div className="actions items-center text-xs">
-          <label className="flex items-center gap-1">Bucket<select aria-label="Bucket size" value={bucket} onChange={e => setBucket(Number(e.target.value))} className="rounded border border-hairline bg-surface-2 px-2 py-1 text-fg">
-            {BUCKETS.map(b => <option key={b} value={b}>{b < 60 ? `${b}s` : b < 3600 ? `${b / 60}m` : '1h'}</option>)}</select></label>
+        <div className="actions items-center text-body-s">
+          <label className="flex items-center gap-1">Bucket<Select aria-label="Bucket size" value={String(bucket)} onChange={e => setBucket(Number(e.target.value))} className="w-auto min-w-32">
+            {BUCKETS.map(b => <option key={b} value={String(b)}>{b < 60 ? `${b}s` : b < 3600 ? `${b / 60}m` : '1h'}</option>)}</Select></label>
           <label className="flex items-center gap-1"><input type="checkbox" checked={includeMerged} onChange={e => setIncludeMerged(e.target.checked)} /> include merged</label>
         </div></div>
-      {seriesError && <div className="error mx-5 mt-3" role="alert">{seriesError}</div>}
+      {seriesError && <div className="error mx-4 mt-3" role="alert">{seriesError}</div>}
       {series ? <TimeSeriesChart key={`${bucket}-${includeMerged}`} series={series} anomalies={run?.result.anomalies ?? []} /> : !seriesError && <p className="empty">Loading series…</p>}
     </div>
     <div className="panel">

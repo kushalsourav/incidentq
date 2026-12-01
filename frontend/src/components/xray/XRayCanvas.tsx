@@ -1,7 +1,7 @@
 'use client'
 
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { ChevronDown, ChevronRight, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, X } from '@/components/ui/icons'
 import { clusterLanes, createTimeScale, type Cluster, type Domain, type Lane, type Severity, type XEvent } from './xrayModel'
 import { SEVERITY_STYLE, eventLabel, formatClock, formatUtc, niceTicks } from './xrayView'
 import { palette } from '@/lib/theme'
@@ -188,15 +188,15 @@ export const XRayCanvas = forwardRef<XRayCanvasHandle, Props>(function XRayCanva
     onKeyDown={e => { if (e.key === 'Escape') setOpenCluster(null) }}>
     {events.length === 0
       ? <p className="empty" role="status">{emptyText ?? 'No timed events to plot.'}</p>
-      : <><div ref={wrapRef} className="flex rounded-t-xl bg-surface-2">
-        <div data-testid="xray-lane-labels" aria-hidden className="relative shrink-0 border-r border-hairline" style={{ width: labelW, height }}>
-          <span className="absolute text-xs text-fg-2" style={{ left: narrow ? 8 : 14, top: plotTop - 24 }}>TIME (UTC) →</span>
+      : <><div ref={wrapRef} className="flex rounded-t-md bg-surface-container">
+        <div data-testid="xray-lane-labels" aria-hidden className="relative shrink-0 border-r border-outline-variant" style={{ width: labelW, height }}>
+          <span className="absolute text-body-s text-on-surface-variant" style={{ left: narrow ? 8 : 14, top: plotTop - 24 }}>TIME (UTC) →</span>
           {laneItems.map((l, i) => {
             const total = l.items.reduce((n, it) => n + it.ids.length, 0)
             return <div key={l.service} className="absolute inset-x-0 flex flex-col justify-center" title={l.service === 'unknown' ? 'unknown: the source row had no service name' : l.service}
               style={{ top: plotTop + i * LANE_H, height: LANE_H, paddingLeft: narrow ? 8 : 14, paddingRight: 6, background: i % 2 ? palette.surface2 : palette.surface2 }}>
-              <div className="truncate text-xs font-semibold leading-tight text-fg">{l.service}</div>
-              <div className="text-xs leading-tight text-fg-2">{total} event{total === 1 ? '' : 's'}</div>
+              <div className="truncate text-body-s font-semibold text-on-surface">{l.service}</div>
+              <div className="text-body-s text-on-surface-variant">{total} event{total === 1 ? '' : 's'}</div>
             </div>
           })}
         </div>
@@ -254,38 +254,38 @@ export const XRayCanvas = forwardRef<XRayCanvasHandle, Props>(function XRayCanva
             laneIndex: (svc: string) => laneItems.findIndex(l => l.service === svc), width, plotTop, plotBottom, laneH: LANE_H, padL: PAD_L, padR: PAD_R })}
         </svg>
           </div>
-          {scrollInfo.can && !scrollInfo.atStart && <div aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-surface-2 to-transparent" data-testid="xray-fade-left" />}
-          {scrollInfo.can && !scrollInfo.atEnd && <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-surface-2 to-transparent" data-testid="xray-fade-right" />}
+          {scrollInfo.can && !scrollInfo.atStart && <div aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-surface-container to-transparent" data-testid="xray-fade-left" />}
+          {scrollInfo.can && !scrollInfo.atEnd && <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-surface-container to-transparent" data-testid="xray-fade-right" />}
         </div>
       </div>
-      {scrollInfo.can && <p className="border-t border-hairline bg-surface-2 px-3 py-1 text-xs text-fg-2">Scroll to see more of the timeline</p>}</>}
-    {open?.cluster && <section role="region" aria-label="Cluster members" className="border-t border-hairline bg-surface-2 px-4 py-3 text-xs">
+      {scrollInfo.can && <p className="border-t border-outline-variant bg-surface-container px-3 py-1 text-body-s text-on-surface-variant">Scroll to see more of the timeline</p>}</>}
+    {open?.cluster && <section role="region" aria-label="Cluster members" className="border-t border-outline-variant bg-surface-container px-4 py-3 text-body-s">
       <div className="flex items-start justify-between gap-2">
-        <p className="text-fg"><b>{open.ids.length} events</b> in <b>{open.cluster.service}</b>, {formatUtc(open.cluster.start)} to {formatUtc(open.cluster.end)} UTC. They are close together on the time axis, so they are grouped. Every member is listed and selectable.</p>
+        <p className="text-on-surface"><b>{open.ids.length} events</b> in <b>{open.cluster.service}</b>, {formatUtc(open.cluster.start)} to {formatUtc(open.cluster.end)} UTC. They are close together on the time axis, so they are grouped. Every member is listed and selectable.</p>
         <button type="button" className="ghost !px-2 !py-1" aria-label="Close cluster member list" onClick={() => setOpenCluster(null)}><X size={14} aria-hidden /></button>
       </div>
       <ul role="list" style={PLAIN_LIST} className="m-0 mt-2 max-h-60 overflow-y-auto">{open.ids.map(id => {
         const e = byId.get(id) as XEvent
-        return <li key={id}><button type="button" className={'flex w-full flex-wrap items-start gap-x-2 gap-y-0.5 border-b border-hairline px-2 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-info sm:flex-nowrap ' + (selectedId === id ? 'bg-surface-3' : 'hover:bg-surface-3')}
+        return <li key={id}><button type="button" className={'flex w-full flex-wrap items-start gap-x-2 gap-y-0 border-b border-outline-variant px-2 py-1 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-info sm:flex-nowrap ' + (selectedId === id ? 'bg-surface-container-high' : 'hover:bg-surface-container-high')}
           aria-pressed={selectedId === id} onClick={() => onSelect(id)}>
-          <svg width="16" height="16" viewBox="-8 -8 16 16" aria-hidden className="mt-0.5 shrink-0"><Glyph severity={e.severity} r={5} /></svg>
-          <span className="shrink-0 text-fg-2 sm:w-24">{SEVERITY_STYLE[e.severity].label}</span>
-          <span className="shrink-0 font-mono text-xs text-fg-2 sm:w-24">{e.timeMs === null ? '' : formatClock(e.timeMs)}</span>
-          <span className="min-w-0 basis-full break-words text-fg sm:basis-0 sm:flex-1">{e.message.length > 140 ? e.message.slice(0, 139) + '…' : e.message}</span></button></li>
+          <svg width="16" height="16" viewBox="-8 -8 16 16" aria-hidden className="mt-0 shrink-0"><Glyph severity={e.severity} r={5} /></svg>
+          <span className="shrink-0 text-on-surface-variant sm:w-24">{SEVERITY_STYLE[e.severity].label}</span>
+          <span className="shrink-0 font-mono text-body-s text-on-surface-variant sm:w-24">{e.timeMs === null ? '' : formatClock(e.timeMs)}</span>
+          <span className="min-w-0 basis-full break-words text-on-surface sm:basis-0 sm:flex-1">{e.message.length > 140 ? e.message.slice(0, 139) + '…' : e.message}</span></button></li>
       })}</ul>
     </section>}
-    {untimed.length > 0 && <section aria-label="Untimed evidence" className="border-t border-hairline px-4 py-3 text-xs">
-      <button type="button" className="flex items-center gap-2 text-left text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-info" aria-expanded={untimedOpen || events.length === 0}
+    {untimed.length > 0 && <section aria-label="Untimed evidence" className="border-t border-outline-variant px-4 py-3 text-body-s">
+      <button type="button" className="flex items-center gap-2 text-left text-on-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-info" aria-expanded={untimedOpen || events.length === 0}
         onClick={() => setUntimedOpen(o => !o)} disabled={events.length === 0}>
         {untimedOpen || events.length === 0 ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
-        <b>Untimed evidence ({untimed.length})</b><span className="text-fg-2">: no usable timestamp, so not placed on the time axis</span></button>
+        <b>Untimed evidence ({untimed.length})</b><span className="text-on-surface-variant">: no usable timestamp, so not placed on the time axis</span></button>
       {(untimedOpen || events.length === 0) && <ul role="list" style={PLAIN_LIST} className="m-0 mt-2 max-h-60 overflow-y-auto">{untimed.map(e => <li key={e.id}>
         <button type="button" ref={ref$(`un:${e.id}`)} aria-label={eventLabel(e)} aria-pressed={selectedId === e.id} onClick={() => onSelect(e.id)}
-          className={'flex w-full flex-wrap items-start gap-x-2 gap-y-0.5 border-b border-hairline px-2 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-info sm:flex-nowrap ' + (selectedId === e.id ? 'bg-surface-3' : 'hover:bg-surface-3')}>
-          <svg width="16" height="16" viewBox="-8 -8 16 16" aria-hidden className="mt-0.5 shrink-0"><Glyph severity={e.severity} r={5} /></svg>
-          <span className="shrink-0 text-fg-2 sm:w-24">{SEVERITY_STYLE[e.severity].label}</span>
-          <span className="min-w-0 shrink-0 break-words text-fg-2 sm:w-28">{e.service}</span>
-          <span className="min-w-0 basis-full break-words text-fg sm:basis-0 sm:flex-1">{e.message.length > 140 ? e.message.slice(0, 139) + '…' : e.message}</span></button></li>)}</ul>}
+          className={'flex w-full flex-wrap items-start gap-x-2 gap-y-0 border-b border-outline-variant px-2 py-1 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-info sm:flex-nowrap ' + (selectedId === e.id ? 'bg-surface-container-high' : 'hover:bg-surface-container-high')}>
+          <svg width="16" height="16" viewBox="-8 -8 16 16" aria-hidden className="mt-0 shrink-0"><Glyph severity={e.severity} r={5} /></svg>
+          <span className="shrink-0 text-on-surface-variant sm:w-24">{SEVERITY_STYLE[e.severity].label}</span>
+          <span className="min-w-0 shrink-0 break-words text-on-surface-variant sm:w-28">{e.service}</span>
+          <span className="min-w-0 basis-full break-words text-on-surface sm:basis-0 sm:flex-1">{e.message.length > 140 ? e.message.slice(0, 139) + '…' : e.message}</span></button></li>)}</ul>}
     </section>}
   </div>
 })

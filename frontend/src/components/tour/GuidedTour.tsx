@@ -1,5 +1,5 @@
 'use client'
-import { X } from 'lucide-react'
+import { X } from '@/components/ui/icons'
 import { usePathname, useRouter } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '@/components/AppProvider'
@@ -104,16 +104,16 @@ export function GuidedTour() {
     <AnimatePresence>{running && step && <motion.div key="tour" className="pointer-events-none fixed inset-0 z-[60]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <svg className="absolute inset-0 size-full" aria-hidden>
         <defs><mask id="tour-mask"><rect width="100%" height="100%" fill="white" />
-          {hole && <motion.rect rx={16} fill="black" initial={false} animate={{ x: hole.x, y: hole.y, width: hole.w, height: hole.h }} transition={{ type: 'spring', stiffness: 160, damping: 24 }} />}</mask></defs>
-        <rect width="100%" height="100%" fill="rgba(5,5,7,.72)" mask="url(#tour-mask)" />
-        {hole && <motion.rect rx={16} fill="none" stroke={palette.proof} strokeWidth={2} initial={false} animate={{ x: hole.x, y: hole.y, width: hole.w, height: hole.h }} transition={{ type: 'spring', stiffness: 160, damping: 24 }} style={{ filter: 'drop-shadow(0 0 12px rgba(45,212,191,.7))' }} />}
+          {hole && <motion.rect rx={16} fill="black" initial={false} animate={{ x: hole.x, y: hole.y, width: hole.w, height: hole.h }} transition={{ duration: 0.4, ease: [0.2, 0, 0, 1] }} />}</mask></defs>
+        <rect width="100%" height="100%" fill="var(--md-sys-color-scrim)" fillOpacity={0.5} mask="url(#tour-mask)" />
+        {hole && <motion.rect rx={16} fill="none" stroke={palette.proof} strokeWidth={2} initial={false} animate={{ x: hole.x, y: hole.y, width: hole.w, height: hole.h }} transition={{ duration: 0.4, ease: [0.2, 0, 0, 1] }} style={{ filter: 'drop-shadow(0 0 12px rgba(45,212,191,.7))' }} />}
       </svg>
       <motion.div key={i} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0, left: cardX, top: cardY }} transition={{ duration: 0.4, ease: easeOut }}
-        className="pointer-events-auto absolute w-[360px] max-w-[calc(100vw-2rem)] rounded-2xl border border-proof/40 bg-surface-2 p-4 shadow-glow-proof" style={{ left: cardX, top: cardY }} role="dialog" aria-label="Guided tour">
-        <div className="mb-1 flex items-start justify-between gap-2"><span className="font-mono text-xs text-proof">{i + 1} of {steps.length}</span>
-          <button type="button" onClick={finish} aria-label="Close the tour" className="text-fg-3 hover:text-fg"><X size={16} /></button></div>
-        <h3 className="m-0 mb-1 font-display text-[26px] font-normal leading-tight">{step.title}</h3>
-        <p className="mb-4 mt-0 text-[13px] leading-relaxed text-fg-2">{step.text}</p>
+        className="pointer-events-auto absolute w-[360px] max-w-[calc(100vw-2rem)] rounded-xl bg-surface-container-high p-6 elev-3" style={{ left: cardX, top: cardY }} role="dialog" aria-label="Guided tour">
+        <div className="mb-1 flex items-start justify-between gap-2"><span className="font-mono text-body-s text-primary">{i + 1} of {steps.length}</span>
+          <button type="button" onClick={finish} aria-label="Close the tour" className="text-on-surface-variant hover:text-on-surface"><X size={16} /></button></div>
+        <h3 className="m-0 mb-1 font-sans text-headline-s font-normal">{step.title}</h3>
+        <p className="mb-4 mt-0 text-body-m text-on-surface-variant">{step.text}</p>
         <div className="flex items-center justify-between"><Button onClick={() => setI(n => Math.max(0, n - 1))} disabled={i === 0}>Back</Button>
           {i < steps.length - 1 ? <Button variant="primary" onClick={() => setI(n => n + 1)}>Next</Button> : <Button variant="primary" onClick={finish}>Done</Button>}</div>
       </motion.div>

@@ -8,6 +8,7 @@ import { StatusBadge } from '../RunReport'
 import { EventChips } from './EventChip'
 import { linkCitations, parseTimeMs, type CitationLinks } from './xrayModel'
 import { formatUtc } from './xrayView'
+import { Select } from '@/components/ui'
 
 type ListState = { phase: 'loading' } | { phase: 'error'; message: string } | { phase: 'ready'; runs: Run[] }
 type DetailState = { phase: 'idle' } | { phase: 'loading' } | { phase: 'error'; message: string } | { phase: 'ready'; run: Run }
@@ -34,7 +35,7 @@ const pct = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? `${Ma
 const STANCE_NOTE: Record<string, string> = { supported: 'Evidence cited as support', rejected: 'Evidence cited against', unresolved: 'Evidence cited (stance unresolved)' }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="mt-3"><h4 className="mb-1 text-xs uppercase tracking-[.12em] text-fg-2">{title}</h4>{children}</section>
+  return <section className="mt-3"><h4 className="mb-1 text-body-s text-on-surface-variant">{title}</h4>{children}</section>
 }
 
 export function InvestigationLens({ incidentId, loadedIds, capped, selectedId, onSelectEvent, onRunChange, onCitationsChange, onlyCited, onOnlyCitedChange }: Props) {
@@ -79,17 +80,17 @@ export function InvestigationLens({ incidentId, loadedIds, capped, selectedId, o
   const shownDiagnosed = runs.find(r => r.id === activeId)?.answer?.status === 'diagnosed'
   const otherDiagnosed = runs.filter(r => r.id !== activeId && r.answer?.status === 'diagnosed').length
 
-  return <section className="panel flex min-w-0 flex-col p-4 text-xs" aria-label="Investigation Lens">
+  return <section className="panel flex min-w-0 flex-col p-4 text-body-s" aria-label="Investigation Lens">
     <div className="flex flex-wrap items-start justify-between gap-2">
-      <div><h3 className="font-sans font-semibold text-sm text-fg">Investigation Lens</h3>
-        <p className="mt-1 text-xs text-fg-2">What a saved investigation run claimed, linked to the stored evidence.</p></div>
-      {runs.length > 1 && <label className="flex min-w-0 max-w-full flex-col gap-1 text-xs text-fg-2">Saved run
-        <select className="w-full min-w-0 max-w-[22rem] overflow-hidden text-ellipsis whitespace-nowrap rounded-md border border-hairline bg-surface-2 px-2 py-1 text-xs text-fg" aria-label="Saved run" value={activeId ?? ''} onChange={e => setChosen(e.target.value)}>
+      <div><h3 className="font-sans font-semibold text-body-m text-on-surface">Investigation Lens</h3>
+        <p className="mt-1 text-body-s text-on-surface-variant">What a saved investigation run claimed, linked to the stored evidence.</p></div>
+      {runs.length > 1 && <label className="flex min-w-0 max-w-full flex-col gap-1 text-body-s text-on-surface-variant">Saved run
+        <Select className="w-auto min-w-32" aria-label="Saved run" value={activeId ?? ''} onChange={e => setChosen(e.target.value)}>
           {runs.map((r, i) => <option key={r.id} value={r.id}>{i === 0 ? 'Latest: ' : ''}{when(r.created_at)} · {r.status.replace(/_/g, ' ')} · {r.model_id}</option>)}
-        </select></label>}
+        </Select></label>}
     </div>
 
-    {!shownDiagnosed && otherDiagnosed > 0 && <p className="mt-2 rounded-md border border-hairline bg-info-soft px-3 py-1.5 text-xs text-fg" role="note" data-testid="lens-other-runs">
+    {!shownDiagnosed && otherDiagnosed > 0 && <p className="mt-2 rounded-sm border border-outline-variant bg-info-container px-3 py-1 text-body-s text-on-surface" role="note" data-testid="lens-other-runs">
       {otherDiagnosed} other saved run{otherDiagnosed === 1 ? ' has' : 's have'} a diagnosis — choose in the run selector.</p>}
     {list.phase === 'loading' && <p className="empty motion-safe:animate-pulse" role="status">Loading saved runs…</p>}
     {list.phase === 'error' && <div className="mt-3"><div className="error" role="alert">Could not load saved runs: {list.message}</div><button type="button" className="ghost" onClick={retry}>Try again</button></div>}
@@ -101,59 +102,59 @@ export function InvestigationLens({ incidentId, loadedIds, capped, selectedId, o
     {run && links && <>
       <div className="mt-3 flex flex-wrap items-center gap-2" aria-label="Run status">
         <StatusBadge status={run.status} />
-        <span className="text-xs text-fg-2">Saved run, not live. Read from the stored record; this screen calls no model and starts no investigation.</span>
+        <span className="text-body-s text-on-surface-variant">Saved run, not live. Read from the stored record; this screen calls no model and starts no investigation.</span>
       </div>
 
       {links.state === 'run_active' && <p className="warn-box mt-3" role="status">This run is {run.status} in the stored record. It has no answer yet, and this snapshot does not update while you watch. <button type="button" className="underline" onClick={retry}>Reload the saved run</button>.</p>}
-      {links.state === 'run_failed' && <div className="mt-3 rounded-lg border border-danger bg-danger-soft p-3 text-danger" role="status">
+      {links.state === 'run_failed' && <div className="mt-3 rounded-sm border border-error bg-error-container p-3 text-error" role="status">
         <b>{run.status === 'failed' ? 'Run failed' : run.status === 'timed_out' ? 'Run timed out' : run.status === 'limit_reached' ? 'Run stopped at a limit' : run.status === 'cancelled' ? 'Run cancelled' : `Run ended: ${run.status}`}</b>
         {links.reason && links.reason !== run.status ? <> (reason: {links.reason.replace(/_/g, ' ')})</> : null}
         <p className="mt-1">No diagnosis was produced. Nothing has been inferred in its place.</p></div>}
       {links.state === 'no_answer' && <p className="warn-box mt-3" role="status">The run finished without a stored answer. No diagnosis was produced.</p>}
-      {links.state === 'insufficient_evidence' && <div className="mt-3 rounded-lg border border-judge bg-judge-soft p-3 text-judge" role="status">
+      {links.state === 'insufficient_evidence' && <div className="mt-3 rounded-sm border border-warning bg-warning-container p-3 text-warning" role="status">
         <b>Insufficient evidence: no diagnosis.</b> The model reported that the evidence does not establish a root cause.
-        {a?.summary && <p className="mt-1 text-fg">{a.summary}</p>}</div>}
-      {links.state === 'diagnosed' && a && <div className="mt-3 rounded-lg border border-hairline bg-surface-2 p-3">
+        {a?.summary && <p className="mt-1 text-on-surface">{a.summary}</p>}</div>}
+      {links.state === 'diagnosed' && a && <div className="mt-3 rounded-sm border border-outline-variant bg-surface-container p-3">
         <span className="eyebrow">PROBABLE ROOT CAUSE (AI-INFERRED, NOT VERIFIED HERE)</span>
-        <p className="mt-1 text-[13px] font-semibold text-fg">{a.root_cause || 'The run is marked diagnosed but stored no root cause text.'}</p>
-        <div className="mt-2 flex flex-wrap items-center gap-2"><span className="text-fg-2">Cited:</span>{chips(a.root_cause_evidence_ids ?? [])}</div>
-        {a.summary && <p className="mt-2 text-fg">{a.summary}</p>}</div>}
+        <p className="mt-1 text-body-m font-semibold text-on-surface">{a.root_cause || 'The run is marked diagnosed but stored no root cause text.'}</p>
+        <div className="mt-2 flex flex-wrap items-center gap-2"><span className="text-on-surface-variant">Cited:</span>{chips(a.root_cause_evidence_ids ?? [])}</div>
+        {a.summary && <p className="mt-2 text-on-surface">{a.summary}</p>}</div>}
 
-      {a && confidence && <p className="mt-2 text-xs text-fg-2" data-testid="lens-confidence">
+      {a && confidence && <p className="mt-2 text-body-s text-on-surface-variant" data-testid="lens-confidence">
         Model confidence {confidence} is self-reported by the model, not independently verified.</p>}
 
-      {links.links.length > 0 && <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-fg">
+      {links.links.length > 0 && <div className="mt-3 flex flex-wrap items-center gap-3 text-body-s text-on-surface">
         <span>{links.links.length} cited id{links.links.length === 1 ? '' : 's'}: {links.links.length - invalid.length - missing.length} accepted and loaded, {invalid.length} rejected, {missing.length} not in loaded evidence.</span>
-        <label className="flex items-center gap-1.5"><input type="checkbox" checked={onlyCited} onChange={e => onOnlyCitedChange(e.target.checked)} />Show only cited events</label></div>}
+        <label className="flex items-center gap-1"><input type="checkbox" checked={onlyCited} onChange={e => onOnlyCitedChange(e.target.checked)} />Show only cited events</label></div>}
 
-      {invalid.length > 0 && <section className="mt-3 rounded-lg border border-danger bg-danger-soft p-3 text-danger" aria-label="Invalid citations">
-        <h4 className="mb-1 text-xs uppercase tracking-[.12em]">Invalid citations ({invalid.length})</h4>
+      {invalid.length > 0 && <section className="mt-3 rounded-sm border border-error bg-error-container p-3 text-error" aria-label="Invalid citations">
+        <h4 className="mb-1 text-body-s">Invalid citations ({invalid.length})</h4>
         <p className="mb-2">The citation check rejected these ids. They are shown as the model wrote them and are not counted as support.</p>
-        <ul style={{ listStyle: 'none', paddingLeft: 0 }} className="m-0 flex flex-col gap-1.5">{invalid.map(l => <li key={l.id} className="flex flex-wrap items-start gap-2">
+        <ul style={{ listStyle: 'none', paddingLeft: 0 }} className="m-0 flex flex-col gap-1">{invalid.map(l => <li key={l.id} className="flex flex-wrap items-start gap-2">
           {chips([l.id])}</li>)}</ul></section>}
       {missing.length > 0 && <p className="warn-box mt-3" role="note">{missing.length} cited id{missing.length === 1 ? ' is' : 's are'} not in the loaded evidence ({missing.map(l => l.id).join(', ')}).
         {capped ? ' Only part of this incident\'s evidence is loaded, so they may be among the rows that were not loaded.' : ' They do not match a stored row of this incident.'}</p>}
 
       {(a?.hypotheses?.length ?? 0) > 0 && <Section title="Hypotheses (as stored)">
-        <ul style={{ listStyle: 'none', paddingLeft: 0 }} className="m-0">{a?.hypotheses.map((h, i) => <li key={i} className="border-b border-hairline py-2">
-          <div className="flex flex-wrap items-center gap-2"><span className={'stance ' + h.stance}>{h.stance}</span><span className="text-fg">{h.statement}</span></div>
-          <div className="mt-1 flex flex-wrap items-center gap-2"><span className="text-fg-2">{STANCE_NOTE[h.stance] ?? 'Evidence cited'}:</span>{chips(h.evidence_ids ?? [])}</div></li>)}</ul></Section>}
+        <ul style={{ listStyle: 'none', paddingLeft: 0 }} className="m-0">{a?.hypotheses.map((h, i) => <li key={i} className="border-b border-outline-variant py-2">
+          <div className="flex flex-wrap items-center gap-2"><span className={'stance ' + h.stance}>{h.stance}</span><span className="text-on-surface">{h.statement}</span></div>
+          <div className="mt-1 flex flex-wrap items-center gap-2"><span className="text-on-surface-variant">{STANCE_NOTE[h.stance] ?? 'Evidence cited'}:</span>{chips(h.evidence_ids ?? [])}</div></li>)}</ul></Section>}
       {(a?.claims?.length ?? 0) > 0 && <Section title="Claims">
-        <ul style={{ listStyle: 'none', paddingLeft: 0 }} className="m-0">{a?.claims.map((c, i) => <li key={i} className="border-b border-hairline py-2">
-          <p className="text-fg">{c.text}</p><div className="mt-1 flex flex-wrap items-center gap-2"><span className="text-fg-2">Cited:</span>{chips(c.evidence_ids ?? [])}</div></li>)}</ul></Section>}
-      {(a?.next_checks?.length ?? 0) > 0 && <Section title="Next checks (suggested by the model)"><ul className="m-0 text-fg">{a?.next_checks.map((n, i) => <li key={i}>{n}</li>)}</ul></Section>}
+        <ul style={{ listStyle: 'none', paddingLeft: 0 }} className="m-0">{a?.claims.map((c, i) => <li key={i} className="border-b border-outline-variant py-2">
+          <p className="text-on-surface">{c.text}</p><div className="mt-1 flex flex-wrap items-center gap-2"><span className="text-on-surface-variant">Cited:</span>{chips(c.evidence_ids ?? [])}</div></li>)}</ul></Section>}
+      {(a?.next_checks?.length ?? 0) > 0 && <Section title="Next checks (suggested by the model)"><ul className="m-0 text-on-surface">{a?.next_checks.map((n, i) => <li key={i}>{n}</li>)}</ul></Section>}
 
       <Section title="Saved-run provenance">
-        <dl className="m-0 grid grid-cols-[110px_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs">
-          <dt className="text-fg-2">Run id</dt><dd className="m-0 break-all"><code>{run.id}</code></dd>
-          <dt className="text-fg-2">Model</dt><dd className="m-0">{run.provider} / {run.model_id}</dd>
-          {run.served_models && run.served_models.length > 0 && <><dt className="text-fg-2">Served model</dt>
+        <dl className="m-0 grid grid-cols-[110px_minmax(0,1fr)] gap-x-2 gap-y-1 text-body-s">
+          <dt className="text-on-surface-variant">Run</dt><dd className="m-0"><span title={run.id}>Saved run</span></dd>
+          <dt className="text-on-surface-variant">Model</dt><dd className="m-0">{run.provider} / {run.model_id}</dd>
+          {run.served_models && run.served_models.length > 0 && <><dt className="text-on-surface-variant">Served model</dt>
             <dd className="m-0">{run.served_models.join(', ')}{run.upstream_providers && run.upstream_providers.length > 0 ? ` via ${run.upstream_providers.join(', ')}` : ''}</dd></>}
-          <dt className="text-fg-2">Agent version</dt><dd className="m-0">{run.agent_config_version} <span className="text-fg-2">(config hash {run.agent_config_hash.slice(0, 8)})</span></dd>
-          <dt className="text-fg-2">Saved</dt><dd className="m-0">{when(run.created_at)} UTC</dd>
-          <dt className="text-fg-2">Tokens</dt><dd className="m-0">{run.tokens_in != null || run.tokens_out != null ? `${run.tokens_in ?? '?'} in, ${run.tokens_out ?? '?'} out` : 'not recorded'}</dd>
+          <dt className="text-on-surface-variant">Agent version</dt><dd className="m-0">{run.agent_config_version} <span className="text-on-surface-variant" title={`Setup fingerprint ${run.agent_config_hash}`}>(hover for fingerprint)</span></dd>
+          <dt className="text-on-surface-variant">Saved</dt><dd className="m-0">{when(run.created_at)} UTC</dd>
+          <dt className="text-on-surface-variant">Tokens</dt><dd className="m-0">{run.tokens_in != null || run.tokens_out != null ? `${run.tokens_in ?? '?'} in, ${run.tokens_out ?? '?'} out` : 'not recorded'}</dd>
         </dl></Section>
-      <p className="mt-3 text-xs text-fg-2">Stored fields only. No dependency or propagation edges are drawn here, and X-Ray never infers links between events from their timing.
+      <p className="mt-3 text-body-s text-on-surface-variant">Stored fields only. No dependency or propagation edges are drawn here, and X-Ray never infers links between events from their timing.
         The Evidence Graph shows service-call edges that come from trace spans, labelled observed.</p>
     </>}
   </section>

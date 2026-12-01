@@ -1,9 +1,9 @@
 'use client'
-import { Play, Radar } from 'lucide-react'
+import { Play, Radar } from '@/components/ui/icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '@/components/AppProvider'
-import { DrawLine, FadeUp, motion, Pulse, Reveal, Typewriter, useInView, useReducedMotion } from '@/components/motion'
-import { Badge, Button, EmptyState, Footnote, Skeleton } from '@/components/ui'
+import { DrawLine, FadeUp, motion, Reveal, Typewriter, useInView, useReducedMotion } from '@/components/motion'
+import { Badge, Button, Card, CardHeader, EmptyState, Footnote, Skeleton } from '@/components/ui'
 import { PulseChart, SmallMultiple, useElementWidth, type Pt } from '@/components/ui/Chart'
 import { postJson, type DetectionRun, type DetectionRunSummary, type EvidencePage, type TimeSeries } from '@/lib/api'
 import { anomalyWindow, firstAppearances, traceLinks, whatWeSaw, type Appearance, type TraceLink } from '@/lib/alert'
@@ -58,7 +58,7 @@ function BlastRadius({ seen, links }: { seen: Appearance[]; links: TraceLink[] }
       })}
       {seen.map((s, i) => <motion.g key={s.service} initial={reduce ? false : { opacity: 0.25 }} animate={inView || reduce ? { opacity: 1 } : { opacity: 0.25 }} transition={{ delay: 0.3 + i * 0.5, duration: 0.5 }}>
         <motion.circle cx={xs[i]} cy={70} r={20} fill={palette.surface2} stroke={palette.hairline} strokeWidth={1.5}
-          animate={inView || reduce ? { stroke: palette.proof, filter: 'drop-shadow(0 0 8px rgba(45,212,191,.55))' } : {}} transition={{ delay: 0.3 + i * 0.5, duration: 0.5 }} />
+          animate={inView || reduce ? { stroke: palette.proof } : {}} transition={{ delay: 0.3 + i * 0.5, duration: 0.5 }} />
         <text x={xs[i]} y={75} textAnchor="middle" fontSize="13" fill={palette.fg} fontFamily="var(--font-mono)">{i + 1}</text>
         <text x={xs[i]} y={112} textAnchor="middle" fontSize="13" fill={palette.fg}>{s.service.length > 22 ? s.service.slice(0, 21) + '…' : s.service}</text>
         <text x={xs[i]} y={130} textAnchor="middle" fontSize="12" fill={palette.fg3}>{fmtClock(s.at)}</text>
@@ -115,51 +115,49 @@ export function AlertChapter() {
   }
   const watch = () => { scrollToChapter('investigation'); window.setTimeout(requestPlay, 450) }
 
-  return <div className="space-y-10">
-    <div>
-      <div className="mb-4 flex flex-wrap items-center gap-2.5">
-        <Badge tone={real ? 'proof' : 'neutral'}>{kindLabel(kind)}</Badge>
-        <span className="text-[13px] text-fg-2">{caseVariant(incident) ? `${caseVariant(incident)} · ` : ''}{fmtWhen(summary.start)}</span>
-      </div>
-      <motion.h1 data-tour="title" layoutId={`case-title-${incident.id}`} className="max-w-[1000px] font-display text-[clamp(44px,6vw,64px)] leading-[1.02] tracking-tight">{summary.symptom}</motion.h1>
-    </div>
+  const blastWorth = seen.length >= 2
+  return <div className="space-y-6">
+    <Card variant="filled" large>
+      <div className="mb-2 flex flex-wrap items-center gap-2 text-label-m text-on-surface-variant">
+        <Badge tone={real ? 'primary' : 'neutral'}>{kindLabel(kind)}</Badge><span>{caseVariant(incident) ? `${caseVariant(incident)} · ` : ''}{fmtWhen(summary.start)}</span></div>
+      <motion.h1 data-tour="title" layoutId={`case-title-${incident.id}`} className="m-0 text-headline-s text-on-surface">{summary.symptom}</motion.h1>
 
-    {state.status === 'loading' && <div className="space-y-3"><Skeleton className="h-6 w-3/4" /><Skeleton className="h-[220px] w-full" /></div>}
-    {state.status === 'error' && <EmptyState tone="danger" icon={<Radar size={22} />} title="The alert details could not be loaded" action={<Button onClick={() => setVersion(v => v + 1)}>Try again</Button>}>{state.error}</EmptyState>}
+      {state.status === 'loading' && <div className="mt-4 space-y-3"><Skeleton className="h-5 w-3/4" /><Skeleton className="h-5 w-1/2" /></div>}
+      {state.status === 'error' && <div className="mt-4"><EmptyState tone="danger" icon={<Radar size={28} />} title="The alert details could not be loaded" action={<Button variant="outlined" onClick={() => setVersion(v => v + 1)}>Try again</Button>}>{state.error}</EmptyState></div>}
+      {state.status === 'ready' && <div ref={sentRef} className="mt-4">
+        <div className="text-label-m text-on-surface-variant">What we saw</div>
+        {state.data?.detection
+          ? <><p className="m-0 mt-1 text-body-l text-on-surface"><Typewriter text={sentence} start={sentInView} speed={14} /><Footnote n={1} tone="neutral" label="Time order is not cause" /></p>
+              <p className="m-0 mt-2 text-body-s text-on-surface-variant">[1] Time order shows where trouble appeared first. It does not show what caused it.</p></>
+          : <EmptyState icon={<Radar size={28} />} title="No anomaly check has been run on this case"
+              action={!health?.read_only ? <Button variant="filled" onClick={runDetection} disabled={busy}>{busy ? 'Looking…' : 'Look for anomalies'}</Button> : undefined}>
+              This chapter reads the deterministic anomaly check. It uses rules over the stored evidence and calls no model.{actionError && <span className="mt-2 block text-error">{actionError}</span>}</EmptyState>}
+      </div>}
+    </Card>
 
     {state.status === 'ready' && <>
-      <div ref={sentRef}>
-        <h3 className="mb-2 text-xs uppercase tracking-[.18em] text-fg-3">What we saw</h3>
-        {state.data?.detection
-          ? <p className="max-w-[860px] font-display text-[26px] leading-snug text-fg"><Typewriter text={sentence} start={sentInView} speed={18} />
-              <Footnote n={1} tone="neutral" label="Time order is not cause" /></p>
-          : <EmptyState icon={<Radar size={22} />} title="No anomaly check has been run on this case"
-              action={!health?.read_only ? <Button variant="primary" onClick={runDetection} disabled={busy}>{busy ? 'Looking…' : 'Look for anomalies'}</Button> : undefined}>
-              The alert chapter reads the deterministic anomaly check. It uses rules over the stored evidence and calls no model.{actionError && <span className="mt-2 block text-danger">{actionError}</span>}</EmptyState>}
-        {state.data?.detection && <p className="mt-2 text-[13px] text-fg-3"><span className="font-mono text-fg-2">1</span> Time order shows where trouble appeared first. It does not show what caused it.</p>}
-      </div>
-
-      {!real && series && <Reveal><PulseChart main={series.main} secondary={series.all} band={band} height={240}
-        pin={seen[0] ? { t: seen[0].ms, label: `First signal · ${seen[0].service}` } : null} mainLabel="Errors and warnings per minute" secondaryLabel="All events per minute" /></Reveal>}
+      {!real && series && <Reveal><Card variant="outlined"><CardHeader title="Errors and warnings per minute" supporting="Against all events per minute, with the anomaly window shaded." />
+        <div className="mt-4"><PulseChart main={series.main} secondary={series.all} band={band} height={240}
+          pin={seen[0] ? { t: seen[0].ms, label: `First signal · ${seen[0].service}` } : null} mainLabel="Errors and warnings per minute" secondaryLabel="All events per minute" /></div></Card></Reveal>}
 
       {real && (multiples.length > 0
-        ? <div><div className="grid grid-cols-3 gap-4 max-[1100px]:grid-cols-2 max-[680px]:grid-cols-1">
+        ? <section aria-label="Metric charts"><div className="mb-3 text-title-m text-on-surface">What the metrics did</div>
+          <div className="grid grid-cols-1 gap-4 min-[600px]:grid-cols-2 min-[1200px]:grid-cols-3">
             {multiples.map((m, i) => <SmallMultiple key={m.key} title={`${prettyComponent(m.svc)}${m.lead ? '' : ' · changed most'}`} subtitle={m.metric.replace('.', ' ')} metric={m.metric}
-              points={m.a?.points ?? []} baseline={m.a?.baseline ?? null} band={anomalyBand} delay={i * 0.12} color={m.lead ? palette.proof : palette.claim}
+              points={m.a?.points ?? []} baseline={m.a?.baseline ?? null} band={anomalyBand} delay={i * 0.08} color={m.lead ? palette.proof : palette.claim}
               format={v => fmtValue(m.metric, v)} unitTip={unitOf(m.metric) === 'other' ? undefined : UNIT_NOTE} />)}</div>
-          <p className="mt-3 text-[13px] text-fg-3">The dataset records five readings per metric, five minutes apart. The shaded band is the dataset&apos;s own anomaly time; the faint band is the usual range. {PETSHOP_CITATION}</p></div>
+          <p className="mb-0 mt-3 text-body-s text-on-surface-variant">The dataset records five readings per metric, five minutes apart. The shaded band is the dataset&apos;s own anomaly time; the faint band is the usual range. {PETSHOP_CITATION}</p></section>
         : <EmptyState title="No metric series to draw">This case has no timed metric values.</EmptyState>)}
 
-      {real && graph && focus.length > 0 && <Reveal><div><h3 className="mb-2 text-xs uppercase tracking-[.18em] text-fg-3">How the components connect</h3><ComponentGraph graph={graph} focus={focus} walk={replay.walk} /></div></Reveal>}
+      {real && graph && focus.length > 0 && <Reveal><Card variant="outlined"><CardHeader title="How the components connect" supporting="Recorded dependencies around the symptom component. Lines are structure, not cause." />
+        <div className="mt-4"><ComponentGraph graph={graph} focus={focus} walk={replay.walk} /></div></Card></Reveal>}
 
-      {seen.length > 0 && <Reveal><div>
-        <h3 className="mb-1 text-xs uppercase tracking-[.18em] text-fg-3">Blast radius</h3>
-        <p className="mb-2 text-[13px] text-fg-3">{state.data?.links.length ? 'Services in order of first appearance. Solid lines are calls recorded in the traces.' : 'Services in order of first appearance. No trace links are recorded, so no connections are drawn.'}</p>
-        <BlastRadius seen={seen} links={state.data?.links ?? []} /></div></Reveal>}
+      {blastWorth && <Reveal><Card variant="outlined"><CardHeader title="Blast radius" supporting={state.data?.links.length ? 'Services in order of first appearance. Solid lines are calls recorded in the traces.' : 'Services in order of first appearance. No trace links are recorded, so no connections are drawn.'} />
+        <div className="mt-2"><BlastRadius seen={seen} links={state.data?.links ?? []} /></div></Card></Reveal>}
 
       <FadeUp delay={0.1}><div className="flex flex-wrap items-center gap-4">
-        <Pulse active={hasRun} repeat><Button variant="primary" disabled={!hasRun} onClick={watch} icon={<Play size={15} />} className="px-5 py-2.5 text-[14px]">Watch the investigation</Button></Pulse>
-        {!hasRun && <span className="text-[13px] text-fg-3">There is no saved investigation for this case yet.</span>}
+        <Button variant="filled" disabled={!hasRun} onClick={watch} icon={<Play size={20} />}>Watch the investigation</Button>
+        {!hasRun && <span className="text-body-m text-on-surface-variant">There is no saved investigation for this case yet.</span>}
       </div></FadeUp>
     </>}
   </div>

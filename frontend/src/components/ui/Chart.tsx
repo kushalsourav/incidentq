@@ -2,7 +2,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { DrawLine, motion, useReducedMotion } from '@/components/motion'
 import { fmtClock } from '@/lib/fmt'
-import { easeOut, palette, withAlpha } from '@/lib/theme'
+import { dur, ease, palette, withAlpha } from '@/lib/theme'
+import { Chip } from '@/components/ui/core'
 
 export function useElementWidth<T extends HTMLElement>(fallback = 640) {
   const ref = useRef<T>(null)
@@ -26,7 +27,7 @@ const nice = (n: number) => Math.abs(n) >= 1000 ? n.toLocaleString('en-US', { ma
  * Full-width signal chart. The line draws left to right, the anomaly window fades in as a band, and a pin drops on `pin`.
  * `secondary` is drawn under the main line (for example all events under the errors).
  */
-export function PulseChart({ main, secondary, band, pin, height = 220, mainLabel, secondaryLabel, mainColor = palette.danger, delay = 0 }: {
+export function PulseChart({ main, secondary, band, pin, height = 220, mainLabel, secondaryLabel, mainColor = palette.proof, delay = 0 }: {
   main: Pt[]; secondary?: Pt[]; band?: { from: number; to: number } | null; pin?: { t: number; label: string } | null
   height?: number; mainLabel: string; secondaryLabel?: string; mainColor?: string; delay?: number
 }) {
@@ -35,7 +36,7 @@ export function PulseChart({ main, secondary, band, pin, height = 220, mainLabel
   const gid = useId().replace(/:/g, '')
   const padL = 36, padR = 16, padT = 28, padB = 28
   const all = [...main, ...(secondary ?? [])]
-  if (all.length < 2) return <div ref={ref} className="grid h-[120px] place-items-center rounded-xl border border-dashed border-hairline text-[13px] text-fg-3">Not enough timed signal to draw a chart.</div>
+  if (all.length < 2) return <div ref={ref} className="grid h-[120px] place-items-center rounded-md border border-dashed border-outline-variant text-body-m text-on-surface-variant">Not enough timed signal to draw a chart.</div>
   const t0 = Math.min(...all.map(p => p.t)), t1 = Math.max(...all.map(p => p.t)), tSpan = t1 - t0 || 1
   const vMax = Math.max(1, ...all.map(p => p.v))
   const x = (t: number) => padL + ((t - t0) / tSpan) * (width - padL - padR)
@@ -49,23 +50,23 @@ export function PulseChart({ main, secondary, band, pin, height = 220, mainLabel
   return <div ref={ref} className="w-full">
     <svg width={width} height={height} role="img" aria-label={`${mainLabel} over time`} className="overflow-visible">
       <defs><linearGradient id={gid} x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor={withAlpha(mainColor, 0.28)} /><stop offset="1" stopColor={withAlpha(mainColor, 0)} /></linearGradient></defs>
-      {[0, 0.5, 1].map(f => <g key={f}><line x1={padL} x2={width - padR} y1={padT + f * (height - padT - padB)} y2={padT + f * (height - padT - padB)} stroke={palette.hairline} strokeDasharray="2 5" />
-        <text x={padL - 8} y={padT + f * (height - padT - padB) + 4} textAnchor="end" fontSize="12" fill={palette.fg3}>{nice(vMax * (1 - f))}</text></g>)}
-      {ticks.map((t, ti) => <text key={t} x={x(t)} y={height - 6} textAnchor={ti === ticks.length - 1 ? 'end' : ti === 0 ? 'start' : 'middle'} fontSize="12" fill={palette.fg3}>{fmtClock(new Date(t).toISOString())}</text>)}
-      {bandX && bandX[1] > bandX[0] && <motion.rect x={bandX[0]} y={padT - 8} width={bandX[1] - bandX[0]} height={height - padT - padB + 8} rx={6} fill={withAlpha(palette.judge, 0.12)} stroke={withAlpha(palette.judge, 0.35)}
-        initial={reduce ? false : { opacity: 0, scaleX: 0.6 }} animate={{ opacity: 1, scaleX: 1 }} style={{ transformOrigin: `${(bandX[0] + bandX[1]) / 2}px 0px` }} transition={{ duration: 0.7, delay: delay + 1.1, ease: easeOut }} />}
-      {bandX && bandX[1] > bandX[0] && <motion.text x={bandX[0] + 6} y={base - 8} fontSize="12" fill={palette.judge} initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: delay + 1.6 }}>Anomaly window</motion.text>}
-      {secPts.length > 1 && <DrawLine d={pathOf(secPts)} stroke={palette.fg3} strokeWidth={1.4} delay={delay} duration={1.2} />}
+      {[0, 0.5, 1].map(f => <g key={f}><line x1={padL} x2={width - padR} y1={padT + f * (height - padT - padB)} y2={padT + f * (height - padT - padB)} stroke={palette.hairline} strokeDasharray="3 4" />
+        <text x={padL - 8} y={padT + f * (height - padT - padB) + 4} textAnchor="end" className="fill-on-surface-variant text-label-s">{nice(vMax * (1 - f))}</text></g>)}
+      {ticks.map((t, ti) => <text key={t} x={x(t)} y={height - 6} textAnchor={ti === ticks.length - 1 ? 'end' : ti === 0 ? 'start' : 'middle'} className="fill-on-surface-variant text-label-s">{fmtClock(new Date(t).toISOString())}</text>)}
+      {bandX && bandX[1] > bandX[0] && <motion.rect x={bandX[0]} y={padT - 8} width={bandX[1] - bandX[0]} height={height - padT - padB + 8} rx={4} fill={palette.dangerContainer} fillOpacity={0.4}
+        initial={reduce ? false : { opacity: 0, scaleX: 0.6 }} animate={{ opacity: 1, scaleX: 1 }} style={{ transformOrigin: `${(bandX[0] + bandX[1]) / 2}px 0px` }} transition={{ duration: dur.long2, delay: delay + 0.5, ease: ease.emphasized }} />}
+      {bandX && bandX[1] > bandX[0] && <motion.text x={bandX[0] + 6} y={base - 8} className="fill-error text-label-s" initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: delay + 0.9 }}>Anomaly window</motion.text>}
+      {secPts.length > 1 && <DrawLine d={pathOf(secPts)} stroke={palette.claim} strokeWidth={2} delay={delay} duration={dur.long4} />}
       {mainPts.length > 1 && <>
-        <motion.path d={`${pathOf(mainPts)} L${mainPts[mainPts.length - 1][0]},${base} L${mainPts[0][0]},${base} Z`} fill={`url(#${gid})`} initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: delay + 0.9, duration: 0.6 }} />
-        <DrawLine d={pathOf(mainPts)} stroke={mainColor} strokeWidth={2.2} delay={delay} duration={1.2} /></>}
-      {pin && <motion.g initial={reduce ? false : { y: -40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 14, delay: delay + 1.3 }}>
+        <motion.path d={`${pathOf(mainPts)} L${mainPts[mainPts.length - 1][0]},${base} L${mainPts[0][0]},${base} Z`} fill={`url(#${gid})`} initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: delay + 0.5, duration: dur.long4 }} />
+        <DrawLine d={pathOf(mainPts)} stroke={mainColor} strokeWidth={2} delay={delay} duration={dur.long4} /></>}
+      {pin && <motion.g initial={reduce ? false : { y: -40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: dur.medium3, ease: ease.emphasized, delay: delay + 0.7 }}>
         <line x1={pinX} x2={pinX} y1={padT - 6} y2={base} stroke={palette.proof} strokeDasharray="3 3" />
         <circle cx={pinX} cy={padT - 10} r={6} fill={palette.proof} /><circle cx={pinX} cy={padT - 10} r={2.2} fill={palette.bg} />
-        <text x={pinX + 10} y={padT - 6} fontSize="12" fill={palette.proof}>{pin.label}</text></motion.g>}
+        <text x={pinX + 10} y={padT - 6} className="fill-primary text-label-m">{pin.label}</text></motion.g>}
     </svg>
-    <div className="mt-1 flex gap-4 text-xs text-fg-3"><span className="inline-flex items-center gap-1.5"><i className="inline-block h-0.5 w-4" style={{ background: mainColor }} />{mainLabel}</span>
-      {secondaryLabel && <span className="inline-flex items-center gap-1.5"><i className="inline-block h-0.5 w-4 bg-fg-3" />{secondaryLabel}</span>}</div>
+    <div className="mt-2 flex flex-wrap gap-2"><Chip icon={<i className="inline-block h-0.5 w-3" style={{ background: mainColor }} />}>{mainLabel}</Chip>
+      {secondaryLabel && <Chip icon={<i className="inline-block h-0.5 w-3" style={{ background: palette.claim }} />}>{secondaryLabel}</Chip>}</div>
   </div>
 }
 
@@ -90,17 +91,17 @@ export function SmallMultiple({ title, subtitle, metric, points, band, baseline,
   const peak = points.reduce((a, p) => (dips ? p.v < a.v : p.v > a.v) ? p : a, points[0])
   const bx = band ? (() => { const a = Math.max(0, x(band.from)), b = Math.min(width - 24, x(band.to)); return b - a < 16 ? [Math.max(0, a - 8), Math.min(width - 24, a + 8)] : [a, b] })() : null
   const lo = baseline != null ? y(baseline * 1.25) : null, hi = baseline != null ? y(baseline * 0.8) : null
-  const titleEl = <span className="shrink-0 font-mono text-xs text-fg-3">{subtitle}</span>
-  return <motion.div ref={ref} initial={reduce ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, delay, ease: easeOut }} className="rounded-xl border border-hairline bg-surface-1 p-3 shadow-edge">
-    <div className="mb-1 flex items-baseline justify-between gap-2"><span className="truncate text-[13px] text-fg" title={title}>{title}</span>{unitTip ? <span title={unitTip} className="cursor-help">{titleEl}</span> : titleEl}</div>
+  const titleEl = <span className="shrink-0 whitespace-nowrap font-mono text-label-s text-on-surface-variant">{subtitle}</span>
+  return <motion.div ref={ref} initial={reduce ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: dur.medium2, delay, ease: ease.decelerate }} className="rounded-md border border-outline-variant bg-surface p-3">
+    <div className="mb-1 flex items-baseline justify-between gap-2"><span className="truncate text-title-s text-on-surface" title={title}>{title}</span>{unitTip ? <span title={unitTip} className="cursor-help">{titleEl}</span> : titleEl}</div>
     <svg width={Math.max(120, width - 24)} height={h} role="img" aria-label={`${title} ${subtitle}`} className="overflow-visible">
-      {lo != null && hi != null && <rect x={0} y={Math.min(lo, hi)} width={Math.max(120, width - 24)} height={Math.abs(hi - lo)} fill={withAlpha(palette.proof, 0.07)} />}
-      {bx && bx[1] > bx[0] && <motion.rect x={bx[0]} y={0} width={bx[1] - bx[0]} height={h} fill={withAlpha(palette.judge, 0.14)} initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: delay + 0.9, duration: 0.5 }} />}
-      <DrawLine d={pathOf(pts)} stroke={color} strokeWidth={1.8} delay={delay + 0.15} duration={0.9} />
+      {lo != null && hi != null && <rect x={0} y={Math.min(lo, hi)} width={Math.max(120, width - 24)} height={Math.abs(hi - lo)} fill={withAlpha(palette.proof, 0.08)} />}
+      {bx && bx[1] > bx[0] && <motion.rect x={bx[0]} y={0} width={bx[1] - bx[0]} height={h} fill={palette.dangerContainer} fillOpacity={0.4} initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: delay + 0.5, duration: dur.medium2 }} />}
+      <DrawLine d={pathOf(pts)} stroke={color} strokeWidth={1.8} delay={delay + 0.1} duration={dur.long4} />
       {pts.map(([px, py], i) => <circle key={i} cx={px} cy={py} r={2} fill={color} opacity={0.6} />)}
-      <motion.circle cx={x(peak.t)} cy={y(peak.v)} r={4} fill={color} initial={reduce ? false : { scale: 0 }} animate={{ scale: 1 }} transition={{ delay: delay + 1.1, type: 'spring', stiffness: 400, damping: 14 }} style={{ transformOrigin: `${x(peak.t)}px ${y(peak.v)}px` }} />
+      <motion.circle cx={x(peak.t)} cy={y(peak.v)} r={4} fill={color} initial={reduce ? false : { scale: 0 }} animate={{ scale: 1 }} transition={{ delay: delay + 0.6, duration: dur.medium1, ease: ease.emphasized }} style={{ transformOrigin: `${x(peak.t)}px ${y(peak.v)}px` }} />
     </svg>
-    <div className="mt-1 flex justify-between font-mono text-xs text-fg-3"><span>{fmtClock(new Date(t0).toISOString())}</span><span className="text-fg-2">{dips ? 'low' : 'peak'} {fmt(peak.v)}</span><span>{fmtClock(new Date(t1).toISOString())}</span></div>
-    {metric && baseline != null && <div className="mt-0.5 text-xs text-fg-3">usual {fmt(baseline)}</div>}
+    <div className="mt-1 flex justify-between font-mono text-label-s text-on-surface-variant"><span>{fmtClock(new Date(t0).toISOString())}</span><span className="text-on-surface-variant">{dips ? 'low' : 'peak'} {fmt(peak.v)}</span><span>{fmtClock(new Date(t1).toISOString())}</span></div>
+    {metric && baseline != null && <div className="mt-0 text-body-s text-on-surface-variant">usual {fmt(baseline)}</div>}
   </motion.div>
 }

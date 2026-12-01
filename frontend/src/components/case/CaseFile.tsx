@@ -1,11 +1,13 @@
 'use client'
 import Link from 'next/link'
-import { ArrowLeft, SearchX } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useApp } from '@/components/AppProvider'
-import { motion, Reveal, useScroll, useSpring, useReducedMotion } from '@/components/motion'
-import { Button, EmptyState, Skeleton } from '@/components/ui'
+import { motion, Reveal, useReducedMotion } from '@/components/motion'
+import { Button, EmptyState, Skeleton, Tabs, VerticalStepper, type StepState } from '@/components/ui'
+import { Icon, SearchX } from '@/components/ui/icons'
+import { Grid12 } from '@/components/shell'
 import { useCaseSummary } from '@/components/cases/useCaseSummaries'
+import { dur, ease } from '@/lib/theme'
 import { AlertChapter } from './AlertChapter'
 import { CaseProvider, CHAPTERS, scrollToChapter, useCase, type ChapterId } from './CaseContext'
 import { CrossExamination } from './CrossExamination'
@@ -13,12 +15,11 @@ import { InvestigationReplay } from './InvestigationReplay'
 import { VerdictChapter } from './VerdictChapter'
 import { VersionRace } from './VersionRace'
 
-/** Chapter wrapper: anchor, number, serif title, reveal on scroll. */
+/** Chapter wrapper: anchor, overline, title, reveal on scroll. */
 export function Chapter({ id, n, title, children }: { id: ChapterId; n: number; title: string; children: ReactNode }) {
-  return <section id={`chapter-${id}`} data-chapter={id} aria-labelledby={`h-${id}`} className="scroll-mt-28 py-12 max-[1020px]:py-8">
+  return <section id={`chapter-${id}`} data-chapter={id} aria-labelledby={`h-${id}`} className="scroll-mt-32 py-8 first:pt-0">
     <Reveal>
-      <div className="mb-6 flex items-baseline gap-3"><span className="font-mono text-xs uppercase tracking-[.2em] text-proof">Chapter {n}</span>
-        <h2 id={`h-${id}`} className="font-display text-[clamp(30px,4vw,44px)] font-normal leading-none">{title}</h2></div>
+      <div className="mb-6"><div className="text-label-m text-primary">Chapter {n}</div><h2 id={`h-${id}`} className="m-0 text-headline-s text-on-surface">{title}</h2></div>
     </Reveal>
     {children}
   </section>
@@ -26,7 +27,7 @@ export function Chapter({ id, n, title, children }: { id: ChapterId; n: number; 
 
 /**
  * Keeps the verdict out of sight until the replay has ended, was skipped, or the reader has lingered on the locked chapter
- * (so the page is never stuck). While locked, the real chapter is not rendered at all: no blurred text to read around.
+ * (so the page is never stuck). While locked, the real chapter is not rendered at all.
  */
 function Gate({ children }: { children: ReactNode }) {
   const { run, steps, replay, replayDone, unlock, skipReplay } = useCase()
@@ -42,52 +43,32 @@ function Gate({ children }: { children: ReactNode }) {
     window.addEventListener('iiq:tour', tour)
     return () => { window.clearTimeout(timer); io.disconnect(); window.removeEventListener('iiq:tour', tour) }
   }, [locked, unlock])
-  if (!locked) return <motion.div initial={reduce ? false : { opacity: 0, filter: 'blur(12px)' }} animate={{ opacity: 1, filter: 'blur(0px)' }} transition={{ duration: 0.9 }}>{children}</motion.div>
-  return <div ref={ref} className="relative min-h-[300px] overflow-hidden rounded-2xl border border-dashed border-hairline">
-    <div aria-hidden className="space-y-3 p-6 opacity-60 blur-[6px]">{[92, 78, 85, 60].map((w, i) => <div key={i} className="h-6 rounded-md bg-surface-3" style={{ width: `${w}%` }} />)}<div className="h-24 rounded-xl bg-surface-2" /></div>
-    <div className="absolute inset-0 grid place-items-center bg-bg/40 p-6 text-center">
-      <div className="max-w-sm"><p className="mb-3 mt-0 font-display text-[26px] leading-tight">Finish or skip the replay to see the verdict</p>
-        <Button onClick={() => { skipReplay(); unlock() }}>Skip to the verdict</Button></div>
-    </div>
+  if (!locked) return <motion.div initial={reduce ? false : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: dur.long1, ease: ease.decelerate }}>{children}</motion.div>
+  return <div ref={ref} className="grid min-h-[240px] place-items-center rounded-md bg-surface-container-highest p-6 text-center">
+    <div className="max-w-sm"><Icon name="lock" size={32} className="text-on-surface-variant" /><p className="m-0 mb-4 mt-2 text-title-m text-on-surface">Finish or skip the replay to see this</p>
+      <Button variant="text" onClick={() => { skipReplay(); unlock() }}>Skip to verdict</Button></div>
   </div>
 }
 
-/** Sticky chapter rail on desktop (a line fills as you scroll) and a horizontal scroller on small screens. */
-function ChapterRail({ containerRef }: { containerRef: React.RefObject<HTMLDivElement | null> }) {
+const SHORT: Record<ChapterId, string> = { alert: 'Alert', investigation: 'Replay', verdict: 'Verdict', 'cross-examination': 'Judge', 'getting-better': 'Versions' }
+
+/** Vertical stepper on expanded screens and up; primary tabs on compact and medium. The current step follows scrolling. */
+function ChapterNav({ layout }: { layout: 'stepper' | 'tabs' }) {
+  const { replayDone, steps, replay } = useCase()
   const [active, setActive] = useState<ChapterId>('alert')
-  const { scrollYProgress } = useScroll({ target: containerRef, offset: ['start 35%', 'end 65%'] })
-  const fill = useSpring(scrollYProgress, { stiffness: 120, damping: 28 })
   useEffect(() => {
     const els = CHAPTERS.map(c => document.getElementById(`chapter-${c.id}`)).filter((e): e is HTMLElement => !!e)
-    const io = new IntersectionObserver(entries => {
-      entries.filter(e => e.isIntersecting).forEach(e => setActive(e.target.getAttribute('data-chapter') as ChapterId))
-    }, { rootMargin: '-35% 0px -55% 0px' })
+    const io = new IntersectionObserver(entries => { entries.filter(e => e.isIntersecting).forEach(e => setActive(e.target.getAttribute('data-chapter') as ChapterId)) }, { rootMargin: '-35% 0px -55% 0px' })
     els.forEach(e => io.observe(e))
     return () => io.disconnect()
   }, [])
   const idx = CHAPTERS.findIndex(c => c.id === active)
-  return <>
-    <nav aria-label="Chapters" className="sticky top-24 hidden h-fit w-[190px] shrink-0 self-start min-[1021px]:block">
-      <div className="relative pl-6">
-        <div className="absolute bottom-2 left-[7px] top-2 w-px bg-hairline" />
-        <motion.div className="absolute left-[7px] top-2 w-px origin-top bg-proof shadow-[0_0_8px_var(--color-proof)]" style={{ scaleY: fill, bottom: 8 }} />
-        <ol className="m-0 flex list-none flex-col gap-5 p-0">
-          {CHAPTERS.map((c, i) => <li key={c.id}>
-            <button type="button" onClick={() => scrollToChapter(c.id)} aria-current={active === c.id ? 'step' : undefined}
-              className={'relative text-left text-[13px] transition-colors ' + (active === c.id ? 'text-fg' : i < idx ? 'text-fg-2' : 'text-fg-3 hover:text-fg-2')}>
-              <span className={'absolute -left-6 top-[3px] size-[15px] rounded-full border-2 transition-all ' + (i <= idx ? 'border-proof bg-proof/30' : 'border-hairline bg-bg') + (active === c.id ? ' shadow-glow-proof' : '')} />
-              <span className="mr-1.5 font-mono text-xs text-fg-3">{c.n}</span>{c.title}</button>
-          </li>)}
-        </ol>
-      </div>
-    </nav>
-    <nav aria-label="Chapters" className="sticky top-14 z-20 -mx-4 mb-2 overflow-x-auto border-b border-hairline bg-bg/85 px-4 backdrop-blur-xl min-[1021px]:hidden">
-      <ol className="m-0 flex min-w-max list-none gap-1 p-0 py-2">
-        {CHAPTERS.map(c => <li key={c.id}><button type="button" onClick={() => scrollToChapter(c.id)} aria-current={active === c.id ? 'step' : undefined}
-          className={'rounded-full px-3 py-1 text-[13px] whitespace-nowrap transition-colors ' + (active === c.id ? 'bg-proof-soft text-proof' : 'text-fg-3')}>{c.n} {c.title}</button></li>)}
-      </ol>
-    </nav>
-  </>
+  const hasReplay = steps.status === 'ready' && replay.steps.length > 0
+  const stateOf = (i: number): StepState => (i === idx ? 'current' : i < idx ? 'done' : i >= 2 && hasReplay && !replayDone ? 'locked' : 'upcoming')
+  if (layout === 'tabs') return <div className="sticky top-16 z-20 -mx-4 mb-4 bg-surface px-4 min-[600px]:-mx-6 min-[600px]:px-6"><Tabs ariaLabel="Chapters" variant="primary" value={active} onChange={id => scrollToChapter(id)}
+    items={CHAPTERS.map(c => ({ value: c.id, label: SHORT[c.id], icon: <Icon name={['campaign', 'play_circle', 'gavel', 'balance', 'trending_up'][c.n - 1]} size={22} fill={c.id === active} /> }))} /></div>
+  return <div className="sticky top-24 rounded-md bg-surface-container-low p-4"><VerticalStepper ariaLabel="Chapters" onSelect={id => scrollToChapter(id as ChapterId)}
+    steps={CHAPTERS.map((c, i) => ({ id: c.id, label: c.title, state: stateOf(i), supporting: stateOf(i) === 'locked' ? 'Opens after the replay' : undefined }))} /></div>
 }
 
 function CaseChapters() {
@@ -107,22 +88,22 @@ export function CaseFile({ incidentId }: { incidentId: string }) {
   const { incidents, loaded, connected } = useApp()
   const incident = incidents.find(i => i.id === incidentId)
   const { summary, error } = useCaseSummary(incident)
-  const container = useRef<HTMLDivElement>(null)
+  const [wide, setWide] = useState(true)
+  useEffect(() => { const q = window.matchMedia('(min-width: 840px)'); const f = () => setWide(q.matches); f(); q.addEventListener('change', f); return () => q.removeEventListener('change', f) }, [])
 
-  if (!loaded) return <div className="mx-auto max-w-[1100px] space-y-4 px-6 py-12"><Skeleton className="h-14 w-2/3" /><Skeleton className="h-6 w-1/3" /><Skeleton className="h-72 w-full" /></div>
-  if (!incident) return <div className="mx-auto max-w-[760px] px-6 py-16"><EmptyState tone="neutral" icon={<SearchX size={22} />} title={connected ? 'This case is not in the archive' : 'The case archive is not reachable'}
-    action={<Link href="/" className="ghost no-underline hover:no-underline"><ArrowLeft size={14} /> Back to all cases</Link>}>
+  const skeleton = <div className="space-y-4"><Skeleton className="h-10 w-2/3" /><Skeleton className="h-5 w-1/3" /><Skeleton className="h-72 w-full" /></div>
+  if (!loaded) return skeleton
+  if (!incident) return <div className="mx-auto max-w-[760px] py-12"><EmptyState icon={<SearchX size={28} />} title={connected ? 'This case is not in the archive' : 'The case archive is not reachable'}
+    action={<Link href="/" className="state-layer inline-flex h-10 items-center gap-2 rounded-full border border-outline px-6 text-label-l no-underline hover:no-underline">Back to all cases</Link>}>
     {connected ? 'It may have been merged into another case or removed.' : 'Try again in a moment.'}</EmptyState></div>
-  if (error) return <div className="mx-auto max-w-[760px] px-6 py-16"><EmptyState tone="danger" icon={<SearchX size={22} />} title="This case could not be opened" action={<Button onClick={() => location.reload()}>Try again</Button>}>{error}</EmptyState></div>
-  if (!summary) return <div className="mx-auto max-w-[1100px] space-y-4 px-6 py-12"><Skeleton className="h-14 w-2/3" /><Skeleton className="h-6 w-1/3" /><Skeleton className="h-72 w-full" /></div>
+  if (error) return <div className="mx-auto max-w-[760px] py-12"><EmptyState tone="danger" icon={<SearchX size={28} />} title="This case could not be opened" action={<Button variant="outlined" onClick={() => location.reload()}>Try again</Button>}>{error}</EmptyState></div>
+  if (!summary) return skeleton
 
   return <CaseProvider incident={incident} summary={summary}>
-    <div className="mx-auto flex max-w-[1500px] gap-10 px-6 pb-32 pt-6 max-[1020px]:block max-[1020px]:px-4">
-      <ChapterRail containerRef={container} />
-      <div ref={container} className="min-w-0 flex-1">
-        <Link href="/" className="mb-2 inline-flex items-center gap-1.5 text-[13px] text-fg-3 no-underline hover:text-fg hover:no-underline"><ArrowLeft size={14} /> All cases</Link>
-        <CaseChapters />
-      </div>
-    </div>
+    {!wide && <ChapterNav layout="tabs" />}
+    <Grid12>
+      {wide && <div className="col-span-3"><ChapterNav layout="stepper" /></div>}
+      <div className={wide ? 'col-span-9 min-w-0' : 'col-span-4 min-w-0 min-[600px]:col-span-8'}><CaseChapters /></div>
+    </Grid12>
   </CaseProvider>
 }

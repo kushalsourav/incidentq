@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { DrawLine, motion, useInView, useReducedMotion } from '@/components/motion'
 import { useElementWidth } from '@/components/ui/Chart'
 import { prettyComponent, cachedGet } from '@/lib/cases'
-import { easeOut, palette } from '@/lib/theme'
+import { Chip } from '@/components/ui/core'
+import { dur, ease, palette, withAlpha } from '@/lib/theme'
 
 export type G = { nodes: string[]; edges: [string, string][]; scenario: string }
 export function useComponentGraph(incidentId: string, enabled: boolean) {
@@ -60,18 +61,20 @@ export function ComponentGraph({ graph, focus, walk = [] }: { graph: G; focus: s
   const walked = useMemo(() => { const set = new Set<string>(); for (let i = 0; i + 1 < walk.length; i++) { set.add(walk[i] + '>' + walk[i + 1]); set.add(walk[i + 1] + '>' + walk[i]) } return set }, [walk])
   if (!shown.length) return null
   const fset = new Set(focus)
-  return <div ref={ref} className="w-full overflow-hidden rounded-2xl border border-hairline bg-surface-1 p-3 shadow-edge">
+  return <div ref={ref} className="w-full overflow-hidden rounded-md border border-outline-variant bg-surface p-3">
     <svg width={width - 24} height={height} role="img" aria-label="Component dependencies around the anomalous components" viewBox={`0 0 ${width - 24} ${height}`}>
       {inView && edges.map(([a, b], i) => { const p = pos.get(a), q = pos.get(b); if (!p || !q) return null
         const hot = walked.has(a + '>' + b)
         const d = narrow ? `M${p.x},${p.y + 14} C${p.x},${(p.y + q.y) / 2} ${q.x},${(p.y + q.y) / 2} ${q.x},${q.y - 14}` : `M${p.x + 60},${p.y} C${(p.x + q.x) / 2},${p.y} ${(p.x + q.x) / 2},${q.y} ${q.x - 60},${q.y}`
-        return <DrawLine key={a + b} d={d} stroke={hot ? palette.proof : palette.fg3} strokeWidth={hot ? 2.4 : 1.2} opacity={hot ? 1 : 0.55} delay={0.15 + i * 0.08} duration={0.7} /> })}
+        return <DrawLine key={a + b} d={d} stroke={hot ? palette.proof : palette.outline} strokeWidth={hot ? 2.4 : 1.2} opacity={hot ? 1 : 0.55} delay={0.15 + i * 0.08} duration={0.7} /> })}
       {shown.map((n, i) => { const p = pos.get(n)!; const hot = fset.has(n); const walkedNode = walk.includes(n)
-        return <motion.g key={n} initial={reduce ? false : { opacity: 0, scale: 0.8 }} animate={inView || reduce ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.8 }} transition={{ delay: i * 0.05, duration: 0.45, ease: easeOut }} style={{ transformOrigin: `${p.x}px ${p.y}px` }}>
-          <rect x={p.x - 60} y={p.y - 15} width={120} height={30} rx={15} fill={hot ? 'rgba(245,183,74,.16)' : palette.surface2} stroke={walkedNode ? palette.proof : hot ? palette.judge : palette.hairline} strokeWidth={walkedNode || hot ? 1.8 : 1} />
-          <text x={p.x} y={p.y + 4} textAnchor="middle" fontSize="12" fill={hot ? palette.fg : palette.fg2}>{(() => { const t = prettyComponent(n.replace(/_AWS::.*$/, '')); return t.length > 17 ? t.slice(0, 16) + '…' : t })()}</text>
+        return <motion.g key={n} initial={reduce ? false : { opacity: 0, scale: 0.8 }} animate={inView || reduce ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.8 }} transition={{ delay: i * 0.05, duration: dur.long1, ease: ease.decelerate }} style={{ transformOrigin: `${p.x}px ${p.y}px` }}>
+          <rect x={p.x - 60} y={p.y - 15} width={120} height={30} rx={15} fill={hot ? withAlpha(palette.danger, 0.14) : palette.surface2} stroke={walkedNode ? palette.proof : hot ? palette.danger : palette.hairline} strokeWidth={walkedNode || hot ? 1.8 : 1} />
+          <text x={p.x} y={p.y + 4} textAnchor="middle" className={hot ? "fill-on-surface text-label-m" : "fill-on-surface-variant text-label-m"}>{(() => { const t = prettyComponent(n.replace(/_AWS::.*$/, '')); return t.length > 17 ? t.slice(0, 16) + '…' : t })()}</text>
         </motion.g> })}
     </svg>
-    <p className="m-0 mt-1 text-xs text-fg-3">Amber: the symptom component and the components that changed most. Teal: the path the investigator walked, when a saved run did. Lines are recorded dependencies, not causes.</p>
+    <div className="mt-2 flex flex-wrap items-center gap-2"><Chip icon={<i className="inline-block size-3 rounded-full" style={{ background: palette.danger }} />}>Symptom and biggest changes</Chip>
+      <Chip icon={<i className="inline-block h-0.5 w-3" style={{ background: palette.proof }} />}>Path the investigator walked</Chip>
+      <span className="text-label-m text-on-surface-variant">Lines are recorded dependencies, not causes.</span></div>
   </div>
 }

@@ -1,27 +1,28 @@
 'use client'
-import { AlertTriangle, ChevronDown, Database, FolderSearch, Search } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useApp } from '@/components/AppProvider'
-import { AnimatePresence, motion, StaggerList, WordReveal } from '@/components/motion'
-import { Button, EmptyState, Input, Select, Skeleton } from '@/components/ui'
+import { AnimatePresence, motion, StaggerList } from '@/components/motion'
+import { Button, Card, Divider, EmptyState, IconButton, MenuChip, SearchBar, SegmentedButton, Skeleton } from '@/components/ui'
+import { AlertTriangle, Database, FolderSearch, Icon } from '@/components/ui/icons'
+import { Grid12, PageHeader, SectionHeader } from '@/components/shell'
 import { TourBanner } from '@/components/tour/TourBanner'
 import { caseKind, clearCaseCache, OUTCOME_WORDS, PETSHOP_CITATION, type CaseKind, type OutcomeKind } from '@/lib/cases'
 import { postJson, type Incident } from '@/lib/api'
 import { FEATURED_CASES } from '@/config/featured'
-import { easeOut } from '@/lib/theme'
+import { dur, ease } from '@/lib/theme'
 import { CaseCard } from './CaseCard'
 import { useCaseSummaries } from './useCaseSummaries'
 
 const OUTCOME_FILTERS: OutcomeKind[] = ['proven', 'declined', 'nocause', 'wrong', 'guessing', 'ranout', 'unscored', 'undetermined', 'pending']
-const TABS: { kind: CaseKind; label: string }[] = [{ kind: 'real', label: 'Real AWS data' }, { kind: 'training', label: 'Training cases' }]
-const PAGE = 12
+const PAGE = 8
 const SCENARIOS: { id: string; label: string }[] = [
   { id: 'low_traffic', label: 'Low traffic' }, { id: 'high_traffic', label: 'High traffic' },
   { id: 'temporal_traffic1', label: 'Temporal traffic 1' }, { id: 'temporal_traffic2', label: 'Temporal traffic 2' },
 ]
 const scenarioOf = (i: Incident) => /^dataset\/([a-z0-9_]+)\//.exec(i.provenance?.path ?? '')?.[1] ?? 'other'
+const CARD_GRID = 'grid grid-cols-1 gap-4 min-[600px]:grid-cols-2 min-[840px]:grid-cols-3 min-[1200px]:grid-cols-4'
 
-/** One scenario of the real data: a collapsible group with a one-line result summary and "show more" after 12 cards. */
+/** One scenario of the real data: an outlined card with a list header, a one-line summary and "show more" after 8 cases. */
 function Group({ title, cases, summaries, open, onToggle }: { title: string; cases: Incident[]; summaries: ReturnType<typeof useCaseSummaries>['summaries']; open: boolean; onToggle: () => void }) {
   const [shown, setShown] = useState(PAGE)
   const line = useMemo(() => {
@@ -33,20 +34,19 @@ function Group({ title, cases, summaries, open, onToggle }: { title: string; cas
     if (n('pending')) parts.push(`${n('pending')} not investigated`)
     return parts.join(' · ')
   }, [cases, summaries])
-  return <section className="rounded-2xl border border-hairline bg-surface-1/60">
-    <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 px-5 py-4 text-left">
-      <ChevronDown size={18} className={'shrink-0 text-fg-3 transition-transform ' + (open ? '' : '-rotate-90')} />
-      <span className="font-display text-[26px] leading-none">{title}</span><span className="min-w-0 truncate text-[13px] text-fg-3">{line}</span>
-    </button>
-    <AnimatePresence initial={false}>{open && <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.35, ease: easeOut }} className="overflow-hidden">
-      <div className="px-5 pb-5">
-        <StaggerList className="grid grid-cols-3 gap-5 max-[1020px]:grid-cols-2 max-[680px]:grid-cols-1" gap={0.05}>
-          {cases.slice(0, shown).map(i => <CaseCard key={i.id} incident={i} summary={summaries[i.id]} />)}
-        </StaggerList>
-        {cases.length > shown && <div className="mt-5 text-center"><Button onClick={() => setShown(s => s + PAGE)}>Show {Math.min(PAGE, cases.length - shown)} more of {cases.length - shown}</Button></div>}
+  return <Card variant="outlined" className="!p-0">
+    <div className="flex items-center gap-2 px-4 py-2">
+      <div className="min-w-0 flex-1"><div className="text-title-m text-on-surface">{title}</div><div className="truncate text-body-m text-on-surface-variant">{line}</div></div>
+      <IconButton icon={<Icon name="expand_more" className={'transition-transform duration-200 ' + (open ? 'rotate-180' : '')} />} label={open ? `Collapse ${title}` : `Expand ${title}`} onClick={onToggle} aria-expanded={open} />
+    </div>
+    <AnimatePresence initial={false}>{open && <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: dur.medium3, ease: ease.emphasized }} className="overflow-hidden">
+      <Divider />
+      <div className="p-4">
+        <StaggerList className={CARD_GRID} gap={0.03}>{cases.slice(0, shown).map(i => <CaseCard key={i.id} incident={i} summary={summaries[i.id]} />)}</StaggerList>
+        {cases.length > shown && <div className="mt-4 text-center"><Button variant="text" onClick={() => setShown(s => s + PAGE)}>Show {Math.min(PAGE, cases.length - shown)} more of {cases.length - shown}</Button></div>}
       </div>
     </motion.div>}</AnimatePresence>
-  </section>
+  </Card>
 }
 
 export function CasesHome() {
@@ -54,7 +54,7 @@ export function CasesHome() {
   const { summaries, failed } = useCaseSummaries(incidents)
   const [tabPick, setTab] = useState<CaseKind | null>(null)
   const [q, setQ] = useState('')
-  const [outcome, setOutcome] = useState<'' | OutcomeKind>('')
+  const [outcome, setOutcome] = useState('')
   const [service, setService] = useState('')
   const [importing, setImporting] = useState(false)
   const [importMsg, setImportMsg] = useState('')
@@ -66,19 +66,25 @@ export function CasesHome() {
     incidents.forEach(i => m[caseKind(i)].push(i))
     return m
   }, [incidents])
-  const tabs = byKind.other.length ? [...TABS, { kind: 'other' as CaseKind, label: 'Imported data' }] : TABS
+  const tabs = [{ value: 'real' as CaseKind, label: 'Real AWS data', count: byKind.real.length }, { value: 'training' as CaseKind, label: 'Training cases', count: byKind.training.length },
+    ...(byKind.other.length ? [{ value: 'other' as CaseKind, label: 'Imported data', count: byKind.other.length }] : [])]
   const tab: CaseKind = tabPick ?? (byKind.real.length || !byKind.training.length ? 'real' : 'training')
 
   // First group open on large screens, everything collapsed on phones. Searching or filtering opens the groups so matches are visible.
-  useEffect(() => { if (openGroups == null) setOpenGroups(window.matchMedia('(max-width: 680px)').matches ? {} : { [SCENARIOS[0].id]: true }) }, [openGroups])
+  useEffect(() => { if (openGroups == null) setOpenGroups(window.matchMedia('(max-width: 599px)').matches ? {} : { [SCENARIOS[0].id]: true }) }, [openGroups])
   const filtering = !!(q.trim() || outcome || service)
+  useEffect(() => {
+    const focus = () => document.querySelector<HTMLInputElement>('input[aria-label="Search cases"]')?.focus()
+    if (window.location.hash === '#search') window.setTimeout(focus, 300)
+    window.addEventListener('iiq:search', focus)
+    return () => window.removeEventListener('iiq:search', focus)
+  }, [])
 
   const services = useMemo(() => {
     const s = new Set<string>()
     byKind[tab].forEach(i => summaries[i.id]?.services.forEach(x => s.add(x)))
-    return [...s].sort()
+    return [...s].sort().map(v => ({ value: v, label: v }))
   }, [byKind, tab, summaries])
-
   const visible = useMemo(() => {
     const needle = q.trim().toLowerCase()
     return byKind[tab].filter(i => {
@@ -89,7 +95,6 @@ export function CasesHome() {
       return true
     })
   }, [byKind, tab, summaries, q, outcome, service])
-
   const featured = useMemo(() => (tab === 'real' ? FEATURED_CASES.map(id => visible.find(i => i.id === id)).filter((i): i is Incident => !!i) : []), [tab, visible])
   const rest = useMemo(() => visible.filter(i => !featured.includes(i)), [visible, featured])
   const groups = useMemo(() => {
@@ -105,50 +110,36 @@ export function CasesHome() {
     catch (e) { setImportMsg(e instanceof Error ? e.message : String(e)) } finally { setImporting(false) }
   }
 
-  return <div className="mx-auto w-full max-w-[1280px] px-6 pb-24 pt-10 max-[680px]:px-4 max-[680px]:pt-6">
-    <h1 className="max-w-[900px] font-display text-[clamp(40px,6vw,64px)] leading-[1.04]">
-      <WordReveal text="AI that investigates incidents and proves every claim." />
-    </h1>
+  return <div>
+    <PageHeader title="Cases" supporting="AI investigations of real and training incidents, each checked by an independent judge." />
     <TourBanner />
-    <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
-      <div role="tablist" aria-label="Case source" className="relative inline-flex rounded-xl border border-hairline bg-surface-1 p-1">
-        {tabs.map(t => <button key={t.kind} role="tab" aria-selected={tab === t.kind} type="button" onClick={() => { setTab(t.kind); setService('') }}
-          className={'relative z-10 rounded-lg px-4 py-1.5 text-[13px] transition-colors ' + (tab === t.kind ? 'text-fg' : 'text-fg-3 hover:text-fg-2')}>
-          {tab === t.kind && <motion.span layoutId="cases-tab" className="absolute inset-0 -z-10 rounded-lg border border-hairline bg-surface-3 shadow-edge" transition={{ type: 'spring', stiffness: 500, damping: 36 }} />}
-          {t.label}<span className="ml-2 text-fg-3">{byKind[t.kind].length || ''}</span>
-        </button>)}
-      </div>
+    <div className="mb-6 flex min-h-12 flex-wrap items-center gap-4">
+      <SegmentedButton ariaLabel="Case source" value={tab} onChange={v => { setTab(v); setService('') }} options={tabs.map(t => ({ value: t.value, label: t.label, count: t.count || '' }))} />
+      <SearchBar className="min-w-[240px] flex-1 max-w-[420px]" label="Search cases" placeholder="Search cases" value={q} onChange={setQ} />
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative"><Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-fg-3" />
-          <Input aria-label="Search cases" placeholder="Search cases" value={q} onChange={e => setQ(e.target.value)} className="!w-[220px] pl-8" /></div>
-        <Select aria-label="Filter by outcome" value={outcome} onChange={e => setOutcome(e.target.value as '' | OutcomeKind)} className="!w-[200px]">
-          <option value="">Any outcome</option>{OUTCOME_FILTERS.map(k => <option key={k} value={k}>{OUTCOME_WORDS[k]}</option>)}</Select>
-        <Select aria-label="Filter by service" value={service} onChange={e => setService(e.target.value)} className="!w-[190px]">
-          <option value="">Any service</option>{services.map(s => <option key={s} value={s}>{s}</option>)}</Select>
+        <MenuChip label="Outcome" value={outcome} onChange={setOutcome} options={OUTCOME_FILTERS.map(k => ({ value: k, label: OUTCOME_WORDS[k] }))} icon={<Icon name="filter_list" size={18} />} />
+        <MenuChip label="Service" value={service} onChange={setService} options={services} icon={<Icon name="dns" size={18} />} />
       </div>
     </div>
 
-    <div className="mt-8 space-y-8">
-      {!loaded ? <div className="grid grid-cols-3 gap-5 max-[1020px]:grid-cols-2 max-[680px]:grid-cols-1">{[0, 1, 2].map(i => <Skeleton key={i} className="h-[280px] rounded-2xl" />)}</div>
-        : !connected ? <EmptyState tone="danger" icon={<AlertTriangle size={22} />} title="The case archive is not reachable">The investigation service did not answer. Cases will appear as soon as it is back.</EmptyState>
+    <div className="space-y-8">
+      {!loaded ? <div className={CARD_GRID}>{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-[240px] rounded-md" />)}</div>
+        : !connected ? <EmptyState tone="danger" icon={<AlertTriangle size={28} />} title="The case archive is not reachable">The investigation service did not answer. Cases will appear as soon as it is back.</EmptyState>
         : byKind[tab].length === 0 ? (tab === 'real'
-          ? <EmptyState icon={<Database size={22} />} title="No real AWS cases loaded yet" action={!health?.read_only ? <Button variant="primary" onClick={importPetshop} disabled={importing}>{importing ? 'Loading cases…' : 'Load the public PetShop cases'}</Button> : undefined}>
-              Real cases come from the public PetShop dataset of AWS microservice metrics.{importMsg && <span className="mt-2 block text-danger">{importMsg}</span>}</EmptyState>
-          : <EmptyState icon={<FolderSearch size={22} />} title="No cases here yet">Cases show up here as soon as incidents are imported.</EmptyState>)
-        : visible.length === 0 ? <EmptyState icon={<FolderSearch size={22} />} title="No case matches those filters" action={<Button onClick={() => { setQ(''); setOutcome(''); setService('') }}>Clear filters</Button>} />
+          ? <EmptyState icon={<Database size={28} />} title="No real AWS cases loaded yet" action={!health?.read_only ? <Button variant="filled" onClick={importPetshop} disabled={importing}>{importing ? 'Loading cases…' : 'Load the public PetShop cases'}</Button> : undefined}>
+              Real cases come from the public PetShop dataset of AWS microservice metrics.{importMsg && <span className="mt-2 block text-error">{importMsg}</span>}</EmptyState>
+          : <EmptyState icon={<FolderSearch size={28} />} title="No cases here yet">Cases show up here as soon as incidents are imported.</EmptyState>)
+        : visible.length === 0 ? <EmptyState icon={<FolderSearch size={28} />} title="No case matches those filters" action={<Button variant="outlined" onClick={() => { setQ(''); setOutcome(''); setService('') }}>Clear filters</Button>} />
         : <>
-          {featured.length > 0 && <div>
-            <h2 className="mb-3 text-xs font-normal uppercase tracking-[.18em] text-fg-3">Featured</h2>
-            <StaggerList className="grid grid-cols-2 gap-5 max-[680px]:grid-cols-1" gap={0.08}>
-              {featured.map(i => <CaseCard key={i.id} incident={i} summary={summaries[i.id]} featured hero />)}</StaggerList></div>}
-          {tab === 'real' ? <div className="space-y-4">{groups.map(g => <Group key={g.id} title={g.label} cases={g.cases} summaries={summaries}
-              open={filtering || !!openGroups?.[g.id]} onToggle={() => setOpenGroups(o => ({ ...(o ?? {}), [g.id]: !(o ?? {})[g.id] }))} />)}</div>
-            : <div><StaggerList className="grid grid-cols-3 gap-5 max-[1020px]:grid-cols-2 max-[680px]:grid-cols-1" gap={0.06}>
-                {rest.slice(0, moreTraining).map(i => <CaseCard key={i.id} incident={i} summary={summaries[i.id]} />)}</StaggerList>
-              {rest.length > moreTraining && <div className="mt-5 text-center"><Button onClick={() => setMoreTraining(n => n + PAGE)}>Show more</Button></div>}</div>}
+          {featured.length > 0 && <section aria-label="Featured cases"><SectionHeader title="Featured" supporting="Cases with a clear signal, and the one the product solved." />
+            <Grid12 className="items-stretch">{featured.map(i => <div key={i.id} className="col-span-4 min-[840px]:col-span-6 min-[1200px]:col-span-3"><CaseCard incident={i} summary={summaries[i.id]} featured /></div>)}</Grid12></section>}
+          {tab === 'real' ? <section aria-label="All real cases"><SectionHeader title="All real cases" supporting="By test scenario" /><div className="space-y-4">{groups.map(g => <Group key={g.id} title={g.label} cases={g.cases} summaries={summaries}
+              open={filtering || !!openGroups?.[g.id]} onToggle={() => setOpenGroups(o => ({ ...(o ?? {}), [g.id]: !(o ?? {})[g.id] }))} />)}</div></section>
+            : <section><StaggerList className={CARD_GRID} gap={0.03}>{rest.slice(0, moreTraining).map(i => <CaseCard key={i.id} incident={i} summary={summaries[i.id]} />)}</StaggerList>
+              {rest.length > moreTraining && <div className="mt-4 text-center"><Button variant="text" onClick={() => setMoreTraining(n => n + PAGE)}>Show more</Button></div>}</section>}
         </>}
-      {Object.keys(failed).length > 0 && <p className="text-[13px] text-fg-3">{Object.keys(failed).length === 1 ? 'One case' : 'Some cases'} could not be summarised and show only their title.</p>}
-      {tab === 'real' && byKind.real.length > 0 && <p className="text-[13px] text-fg-3">Source: {PETSHOP_CITATION}</p>}
+      {Object.keys(failed).length > 0 && <p className="text-body-m text-on-surface-variant">{Object.keys(failed).length === 1 ? 'One case' : 'Some cases'} could not be summarised and show only their title.</p>}
+      {tab === 'real' && byKind.real.length > 0 && <p className="text-body-s text-on-surface-variant">Source: {PETSHOP_CITATION}</p>}
     </div>
   </div>
 }

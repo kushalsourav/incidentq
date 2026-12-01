@@ -1,5 +1,5 @@
 'use client'
-import { Check, ClipboardCopy, Download, FileText } from 'lucide-react'
+import { Check, ClipboardCopy, Download, FileText } from '@/components/ui/icons'
 import { Fragment, useCallback, useState } from 'react'
 import { motion } from '@/components/motion'
 import { Button, Drawer, Footnote } from '@/components/ui'
@@ -16,13 +16,13 @@ function WithNotes({ text }: { text: string }) {
 }
 function Section({ s, i }: { s: PmSection; i: number }) {
   return <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 + i * 0.28, duration: 0.5, ease: easeOut }} className="mb-6">
-    <h3 className="mb-2 font-display text-[26px] font-normal text-fg">{s.title}</h3>
-    <div className="space-y-1.5 text-[14px] leading-relaxed text-fg-2">
-      {s.blocks.map((b, k) => b.type === 'li' ? <div key={k} className="flex gap-2"><span className="text-proof">•</span><span><WithNotes text={b.text} /></span></div>
-        : b.type === 'todo' ? <div key={k} className="flex gap-2"><span className="mt-1 size-3.5 shrink-0 rounded border border-hairline" /><span>{b.text}</span></div>
-        : b.type === 'quote' ? <blockquote key={k} className="m-0 border-l-2 border-proof/50 pl-3 font-mono text-xs text-fg-2">{b.text}</blockquote>
-        : b.type === 'note' ? <p key={k} className="m-0 text-xs italic text-fg-3">{b.text}</p>
-        : <p key={k} className="m-0 text-fg"><WithNotes text={b.text} /></p>)}
+    <h3 className="mb-2 font-sans text-headline-s font-normal text-on-surface">{s.title}</h3>
+    <div className="space-y-1 text-body-m text-on-surface-variant">
+      {s.blocks.map((b, k) => b.type === 'li' ? <div key={k} className="flex gap-2"><span className="text-primary">•</span><span><WithNotes text={b.text} /></span></div>
+        : b.type === 'todo' ? <div key={k} className="flex gap-2"><span className="mt-1 size-3.5 shrink-0 rounded-xs border border-outline-variant" /><span>{b.text}</span></div>
+        : b.type === 'quote' ? <blockquote key={k} className="m-0 border-l-2 border-primary/50 pl-3 font-mono text-body-s text-on-surface-variant">{b.text}</blockquote>
+        : b.type === 'note' ? <p key={k} className="m-0 text-body-s italic text-on-surface-variant">{b.text}</p>
+        : <p key={k} className="m-0 text-on-surface"><WithNotes text={b.text} /></p>)}
     </div>
   </motion.section>
 }
@@ -67,15 +67,15 @@ export function PostmortemActions() {
   if (!run?.answer) return null
   const busy = state === 'working'
   return <div>
-    <h3 className="mb-3 text-xs uppercase tracking-[.18em] text-fg-3">Write it up</h3>
+    <h3 className="mb-3 text-body-s text-on-surface-variant">Write it up</h3>
     <div className="flex flex-wrap items-center gap-3">
       <Button variant="primary" disabled={busy} onClick={() => act('copy')} icon={state === 'copied' ? <Check size={15} /> : <ClipboardCopy size={15} />}>{state === 'copied' ? 'Copied' : 'Copy postmortem draft'}</Button>
       <Button disabled={busy} onClick={() => act('download')} icon={state === 'downloaded' ? <Check size={15} /> : <Download size={15} />}>{state === 'downloaded' ? 'Downloaded' : 'Download postmortem'}</Button>
       <Button disabled={busy} onClick={() => act('preview')} icon={<FileText size={15} />}>Preview</Button>
-      {state === 'error' && <span className="text-[13px] text-danger">The draft could not be written: {err}</span>}
+      {state === 'error' && <span className="text-body-m text-error">The draft could not be written: {err}</span>}
     </div>
     <Drawer open={open} onClose={() => setOpen(false)} title="Postmortem draft" width={620}>
-      <p className="mb-5 mt-0 text-[13px] text-fg-3">Written from the saved run and its evidence. No model was called.</p>
+      <p className="mb-4 mt-0 text-body-m text-on-surface-variant">Written from the saved run and its evidence. No model was called.</p>
       {doc?.sections.map((s, i) => <Section key={s.id} s={s} i={i} />)}
     </Drawer>
   </div>
