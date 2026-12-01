@@ -225,9 +225,10 @@ def insert_incident(title: str, source_kind: str, records: list[dict], incident_
     return {"id": incident_id, "title": title[:200], "status": "detected" if severe_count else "imported", "severity": severity, "event_count": len(records), "source_kind": source_kind, "created_at": created_at}
 
 
-def append_evidence(incident_id: str, records: list[dict]) -> tuple[int, int]:
+def append_evidence(incident_id: str, records: list[dict], *, keep_source_lines: bool = False) -> tuple[int, int]:
     """Append records to an existing incident (live sources). Records with an `external_id` already stored for this
-    incident are skipped. Source lines continue after the incident's last line per source file. Returns
+    incident are skipped. Source lines continue after the incident's last line per source file, unless
+    `keep_source_lines` is set (the records' own lines are kept, so ids match those of a fresh import). Returns
     (inserted, duplicates)."""
     inserted = duplicates = 0
     with connect() as conn:
@@ -240,8 +241,8 @@ def append_evidence(incident_id: str, records: list[dict]) -> tuple[int, int]:
                 duplicates += 1
                 continue
             alias = aliases.setdefault(item["source_file"], f"file-{len(aliases) + 1}")
-            line = last.get(item["source_file"], 0) + 1
-            last[item["source_file"]] = line
+            line = item["source_line"] if keep_source_lines else last.get(item["source_file"], 0) + 1
+            last[item["source_file"]] = max(line, last.get(item["source_file"], 0))
             conn.execute(_INSERT_EVIDENCE, _evidence_row(incident_id, {**item, "source_line": line}, alias))
             if ext is not None:
                 known.add(ext)

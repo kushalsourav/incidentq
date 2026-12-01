@@ -328,6 +328,7 @@ def _correlate(b: _Builder, by_id: dict[str, _Ev]) -> tuple[list[dict], list[str
 # ---------------- entry point ----------------
 
 def detect(rows: list[dict], cfg: DetectionConfig) -> dict:
+    rows = [r for r in rows if r.get("kind") != "structure"]  # recorded component-graph edges are structure, not observations
     events = sorted((_Ev(r) for r in rows), key=lambda e: e.key())
     by_id = {e.id: e for e in events}
     logs = [e for e in events if e.kind != "metric"]

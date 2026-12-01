@@ -1,10 +1,12 @@
 """Loads a saved run, its incident evidence and (if any) the private label; computes and stores an evaluation."""
 from __future__ import annotations
 import copy
+import hashlib
 import json
 import os
 import re
 import uuid
+from pathlib import Path
 from .. import runs_store as rs
 from ..store import connect
 from . import metrics as M
@@ -36,6 +38,29 @@ def _resolve_label(label: Label, line_map: dict) -> dict:
             "contradicting": ids(label.contradicting), "context": ids(label.context)}
 
 
+AGENT_CONFIG_DIR = Path(__file__).resolve().parents[2] / "agent_config"
+_VERSION_NAME = re.compile(r"[A-Za-z0-9_-]+")
+def resolve_permitted_tools(version: object, stored_hash: object, config_dir: Path | None = None) -> dict:
+    """The tool list of the agent version that produced a run, read from `investigator.<version>.json` ("tools").
+    The file must still be the one the run used: its SHA-256 has to equal the hash stored on the run. If the version name is unsafe, the file is unreadable or
+    changed, or "tools" is missing or malformed, `permitted_tools` is None with a reason, and the metric falls back to its default allowlist."""
+    def fallback(reason: str) -> dict:
+        return {"permitted_tools": None, "permitted_tools_reason": reason}
+    if not isinstance(version, str) or not _VERSION_NAME.fullmatch(version):
+        return fallback("the run has no usable agent config version")
+    if not isinstance(stored_hash, str) or not stored_hash:
+        return fallback("the run has no stored agent config hash to check the config file against")
+    try:
+        raw_bytes = ((config_dir or AGENT_CONFIG_DIR) / f"investigator.{version}.json").read_bytes()
+        raw = json.loads(raw_bytes)
+    except (OSError, ValueError):
+        return fallback(f"the config for agent version {version} could not be read")
+    if hashlib.sha256(raw_bytes).hexdigest() != stored_hash:
+        return fallback(f"the config file for agent version {version} no longer matches the hash stored on the run")
+    tools = raw.get("tools") if isinstance(raw, dict) else None
+    if not isinstance(tools, list) or not all(isinstance(t, str) and t for t in tools):
+        return fallback(f"the config for agent version {version} has no valid tools list")
+    return {"permitted_tools": sorted(set(tools)), "permitted_tools_reason": None}
 def build_run_view(run_id: str) -> dict:
     run = rs.get_run(run_id)
     if run is None:
@@ -46,7 +71,7 @@ def build_run_view(run_id: str) -> dict:
     answer_json = json.dumps(run["answer"], sort_keys=True, ensure_ascii=False) if run["answer"] is not None else None
     if run["content_hash"] != rs._content_hash(steps, answer_json, run["status"]):
         raise EvaluationError("run_integrity", "Stored run does not match its recorded content hash")
-    return {**run, "steps": steps}
+    return {**run, "steps": steps, **resolve_permitted_tools(run.get("agent_config_version"), run.get("agent_config_hash"))}
 
 
 def compute_evaluation(run: dict, incident_ids: set[str], label: dict | None, cfg: ScoringConfig) -> dict:

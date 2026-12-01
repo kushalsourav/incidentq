@@ -14,10 +14,11 @@ import csv
 import io
 import json
 import math
+import re
 from datetime import datetime, timezone
 from pathlib import Path
-from ..benchmark_dir import EXTERNAL_DIR
-from ..ingestion import InvalidEvidence, insert_incident, make_record
+from ..benchmark_dir import EXTERNAL_DIR, PUBLIC_DIR
+from ..ingestion import InvalidEvidence, append_evidence, insert_incident, make_record
 from ..store import get_incident
 
 DATASET = "petshop"
@@ -91,6 +92,50 @@ def symptom_record(target: dict) -> dict:
                        source_file="target.json", source_line=1)
 
 
+STRUCTURE_FILE = "graph.csv"
+STRUCTURE_LINE_BASE = 1_000_000  # structure rows sort after every metric row in line order
+_SCENARIO_NAME = re.compile(r"^[a-z0-9_]{1,40}$")
+def scenario_graph(scenario: str, root: Path | None = None) -> dict | None:
+    """The scenario's component graph ({"nodes", "edges"}) from the downloaded dataset, else the committed public copy; None if neither exists."""
+    if not _SCENARIO_NAME.match(scenario or ""):
+        return None
+    f = (root or EXTERNAL_DIR / DATASET) / "raw" / "dataset" / scenario / "graph.csv"
+    if not f.is_file():
+        f = PUBLIC_DIR / "petshop_graphs" / f"{scenario}.csv"
+    if not f.is_file():
+        return None
+    try:
+        return parse_graph_csv(f.read_bytes())
+    except InvalidEvidence:
+        return None
+def structure_records(graph: dict, scenario: str) -> list[dict]:
+    """One untimed evidence row per recorded edge (kind `structure`, service = source component). Structure, not cause; no labels."""
+    out = []
+    for i, (src, dst) in enumerate(graph["edges"], start=1):
+        out.append(make_record(message=f"Recorded dependency: {src} -> {dst} (dataset component graph; structure, not cause)", service=src, level="INFO",
+                               timestamp=None, kind="structure", attributes={"source": src, "target": dst, "scenario": scenario},
+                               source_file=STRUCTURE_FILE, source_line=STRUCTURE_LINE_BASE + i, external_id=f"structure:{src}->{dst}"))
+    return out
+def backfill_structure(incident_id: str, root: Path | None = None) -> int:
+    """Add the structure rows of one stored PetShop incident. Idempotent: an edge already stored (same external id) is skipped, nothing is
+    deleted or changed. Returns the number of rows inserted (0 for a non-PetShop incident, a missing graph, or a repeat call)."""
+    inc = get_incident(incident_id)
+    parts = (((inc or {}).get("provenance") or {}).get("path") or "").split("/")
+    if not inc or (inc.get("provenance") or {}).get("dataset") != DATASET or len(parts) < 3 or parts[0] != "dataset":
+        return 0
+    graph = scenario_graph(parts[1], root)
+    if not graph or not graph["edges"]:
+        return 0
+    inserted, _ = append_evidence(incident_id, structure_records(graph, parts[1]), keep_source_lines=True)
+    return inserted
+def backfill_all_structure(root: Path | None = None) -> dict:
+    """Backfill every stored PetShop incident: {"incidents": n, "rows_added": {incident_id: rows}, "total_rows_added": n}. Safe to repeat."""
+    from ..store import list_incidents
+    added = {}
+    for inc in list_incidents():
+        if inc.get("source_kind") == "public-dataset" and (inc.get("provenance") or {}).get("dataset") == DATASET:
+            added[inc["id"]] = backfill_structure(inc["id"], root)
+    return {"incidents": len(added), "rows_added": added, "total_rows_added": sum(added.values())}
 def incident_id_for(scenario: str, split: str, issue: str) -> str:
     return f"petshop_{scenario}_{split}_{issue}"
 
@@ -136,7 +181,7 @@ def import_petshop(root: Path | None = None, manifests_dir: Path | None = None, 
     if not raw.exists():
         raise FileNotFoundError(f"PetShop data not found at {raw}. Run scripts/datasets/fetch_petshop.py first.")
     manifests_dir.mkdir(parents=True, exist_ok=True)
-    created, skipped, errors = [], [], []
+    created, skipped, errors, backfilled = [], [], [], {}
     for scenario, split, issue, issue_dir in discover_issues(raw):
         if (scenarios and scenario not in scenarios) or (splits and SPLIT_MAP[split] not in splits and split not in splits):
             continue
@@ -152,8 +197,10 @@ def import_petshop(root: Path | None = None, manifests_dir: Path | None = None, 
             (manifests_dir / f"{iid}_manifest.json").write_text(json.dumps(manifest, indent=2))
             if get_incident(iid):
                 skipped.append(iid)
+                backfilled[iid] = backfill_structure(iid, root)
                 continue
-            records = parse_metrics_csv(metrics_path.read_bytes()) + [symptom_record(target)]
+            graph = scenario_graph(scenario, root)
+            records = parse_metrics_csv(metrics_path.read_bytes()) + [symptom_record(target)] + (structure_records(graph, scenario) if graph else [])
             t = target["target"]
             title = f"PetShop {scenario}/{split} {issue}: {t['node']} {t['metric']} anomaly"
             provenance = {k: manifest["provenance"][k] for k in ("dataset", "upstream", "commit", "path", "license", "citation")}
@@ -162,7 +209,8 @@ def import_petshop(root: Path | None = None, manifests_dir: Path | None = None, 
             created.append(iid)
         except (InvalidEvidence, OSError) as exc:
             errors.append({"issue": f"{scenario}/{split}/{issue}", "error": str(exc)[:300]})
-    return {"created": created, "skipped": skipped, "errors": errors, "manifests_dir": str(manifests_dir)}
+    return {"created": created, "skipped": skipped, "errors": errors, "manifests_dir": str(manifests_dir),
+            "structure_rows_backfilled": sum(backfilled.values())}
 
 
 def parse_graph_csv(content: bytes) -> dict:

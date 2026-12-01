@@ -220,21 +220,32 @@ def loop_detection(run, label, incident_ids, retrieved) -> tuple[dict, list[dict
     return metric("loop_detection", FAIL if repeats else PASS, crit, value, {"total_calls": len(steps), "repeated_calls": len(repeat_steps), "groups": groups}, steps=repeat_steps), fails
 
 
+def _tool_policy(run) -> tuple[frozenset, dict]:
+    """The tools this run may call. The run view carries the tool list of the agent version that produced the run (resolved by `service.py`, which does the file I/O);
+    this function only reads it. Anything missing or malformed falls back to the default allowlist, which is the strict choice."""
+    tools = run.get("permitted_tools")
+    base = {"agent_config_version": run.get("agent_config_version"), "agent_config_hash": run.get("agent_config_hash")}
+    if isinstance(tools, (list, tuple, set, frozenset)) and all(isinstance(t, str) and t for t in tools):
+        return frozenset(tools), {"source": "agent_config", **base, "permitted_tools": sorted(set(tools))}
+    reason = run.get("permitted_tools_reason") or "no tool list was recorded for this run"
+    return ALLOWED_TOOLS, {"source": "fallback_default_allowlist", **base, "permitted_tools": sorted(ALLOWED_TOOLS), "fallback_reason": reason}
 def tool_use_correctness(run, label, incident_ids, retrieved) -> tuple[dict, list[dict]]:
-    crit = "Every tool call names a permitted tool and succeeds (valid arguments, no error)."
+    crit = "Every tool call names a tool permitted for the agent version that produced the run and succeeds (valid arguments, no error)."
     steps = _tool_steps(run)
     if not steps:
         return metric("tool_use_correctness", NA, crit, details={"note": "No tool calls were made."}), []
+    permitted, policy = _tool_policy(run)
     problems = []
     for s in steps:
-        if s["tool_name"] not in ALLOWED_TOOLS:
+        if s["tool_name"] not in permitted:
             problems.append({"step": s["ordinal"], "problem": "disallowed_tool", "tool": s["tool_name"]})
         elif s["error"]:
             problems.append({"step": s["ordinal"], "problem": "tool_error", "message": s["error"]})
     value = 1 - len(problems) / len(steps)
-    return metric("tool_use_correctness", FAIL if problems else PASS, crit, value, {"total_calls": len(steps), "problems": problems}, steps=[p["step"] for p in problems]), []
-
-
+    details = {"total_calls": len(steps), "problems": problems, "tool_policy": policy}
+    if policy["source"] != "agent_config":
+        details["note"] = f"The agent version's tool list could not be used ({policy['fallback_reason']}); the default four-tool allowlist was applied."
+    return metric("tool_use_correctness", FAIL if problems else PASS, crit, value, details, steps=[p["step"] for p in problems]), []
 def insufficient_evidence_handling(run, label, incident_ids, retrieved) -> tuple[dict, list[dict]]:
     crit = INSUFFICIENT_EVIDENCE_CRITERIA
     answer = run["answer"]

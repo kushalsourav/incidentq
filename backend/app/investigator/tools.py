@@ -228,6 +228,13 @@ class ToolRegistry:
             raise ToolError(f"Component '{a.component}' is not in this incident's component graph")
         upstream = sorted({s for s, d in graph["edges"] if d == a.component})
         downstream = sorted({d for s, d in graph["edges"] if s == a.component})
-        data = {"component": a.component, "upstream": upstream[:MAX_NEIGHBORS], "downstream": downstream[:MAX_NEIGHBORS],
-                "note": STRUCTURE_NOTE}
-        return ToolResult(data, [], len(upstream) > MAX_NEIGHBORS or len(downstream) > MAX_NEIGHBORS)
+        shown_up, shown_down = upstream[:MAX_NEIGHBORS], downstream[:MAX_NEIGHBORS]
+        data = {"component": a.component, "upstream": shown_up, "downstream": shown_down, "note": STRUCTURE_NOTE}
+        # Citable structure: the stored rows for the recorded edges touching this component (empty for an incident whose edges were never stored).
+        stored = getattr(self.repo, "structure_edges", None)
+        by_edge = {(e["source"], e["target"]): e["id"] for e in (stored(self.incident_id, a.component) if stored else [])}
+        edges = [{"from": src, "to": dst, "evidence_id": by_edge[(src, dst)]}
+                 for src, dst in [(u, a.component) for u in shown_up] + [(a.component, d) for d in shown_down] if (src, dst) in by_edge]
+        data["edges"] = edges
+        data["evidence_ids"] = list(dict.fromkeys(e["evidence_id"] for e in edges))
+        return ToolResult(data, list(data["evidence_ids"]), len(upstream) > MAX_NEIGHBORS or len(downstream) > MAX_NEIGHBORS)

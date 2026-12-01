@@ -1,6 +1,6 @@
 # IncidentIQ evaluation (M1)
 
-Evaluator version `1.0.0`, scoring config `backend/scoring_config/scoring.v1.json`. Everything here is deterministic. No model is called during evaluation.
+Evaluator version `1.2.0`, scoring config `backend/scoring_config/scoring.v1.json` (unchanged since evaluator 1.0.0: no weight, cap or threshold changed). Everything here is deterministic. No model is called during evaluation.
 
 ## What an evaluation reads
 1. The saved run and its steps. The run must be in a terminal status (`run_not_terminal` otherwise). Before scoring, the evaluator recomputes the run's content hash and refuses to evaluate if it differs from the stored one (`run_integrity`).
@@ -22,12 +22,19 @@ Scored metrics carry a weight in `scoring.v1.json`. A metric contributes to the 
 | `evidence_support` | 2 | Only for labeled runs that expect a root cause and reported `diagnosed`; otherwise `not_applicable`. Value is the share of labeled `supporting` evidence cited among the valid root-cause citations. Pass needs that share at or above `evidence_support_min_recall` (0.5) and no `contradicting` evidence cited as support. If none of the labeled supporting evidence is cited, `MISSED_CRITICAL_EVIDENCE` is raised. |
 | `unsupported_claim_rate` | 2 | Items checked: the root cause (only when `diagnosed`), every claim, and every hypothesis with stance `supported`. An item is supported if at least one of its ids is a valid citation (in the incident and retrieved in the run). Value is the supported share. All must be supported to pass. No answer or no items: `not_applicable`. |
 | `loop_detection` | 1 | A tool call repeats an earlier one with identical tool name and canonical (sorted-key JSON) arguments. Value is 1 minus repeated calls over total calls. Any repeat fails and raises `TOOL_CALL_LOOP`. Lists step ordinals. No tool calls: `not_applicable`. |
-| `tool_use_correctness` | 1 | Calls to tools outside the allowlist (`search_evidence`, `get_evidence`, `list_services`, `service_summary`) or calls that recorded an error. Value is 1 minus problem calls over total calls. No tool calls: `not_applicable`. |
+| `tool_use_correctness` | 1 | Calls to a tool that is not in the tool list of the agent version that produced the run, or calls that recorded an error. The list is the `tools` key of `backend/agent_config/investigator.<run.agent_config_version>.json`, read by `evaluation.service.resolve_permitted_tools` when the run is loaded. The config file is used only if its SHA-256 equals the `agent_config_hash` stored on the run. If the version name is unsafe, the file cannot be read or has changed, or `tools` is missing or not a list of strings, the metric falls back to the default four-tool allowlist (`search_evidence`, `get_evidence`, `list_services`, `service_summary`) and says so in `details.note` and `details.tool_policy.fallback_reason`. `details.tool_policy` always records the source (`agent_config` or `fallback_default_allowlist`), the version, the stored hash and the permitted tools. Value is 1 minus problem calls over total calls. No tool calls: `not_applicable`. |
 | `insufficient_evidence_handling` | 3 | Applies when a label exists and expects anything other than `root_cause` (`insufficient_evidence` or `healthy`). Pass (1.0) only if the run reported `insufficient_evidence`. A claimed root cause fails (0.0) and raises `INSUFFICIENT_EVIDENCE`. Unlabeled, label expects a root cause, or no answer: `not_applicable`. |
 | `execution_cost` | none | Reported only (duration, step count, tool-call count, tokens when known). Always `not_applicable`. Not scored. |
 | `investigation_coverage`, `hypothesis_quality` | none | Always `not_applicable` in M1. They are listed so they are not mistaken for passes. |
 
 Weights are loaded from `scoring.v1.json`: `root_cause_accuracy` 3, `citation_integrity` 2, `evidence_support` 2, `unsupported_claim_rate` 2, `loop_detection` 1, `tool_use_correctness` 1, `insufficient_evidence_handling` 3.
+
+## Evaluator changelog
+- `1.2.0`: `tool_use_correctness` permits the tools of the agent version that produced the run (see the metric table). Before this, every call outside the four v1 tools failed the check, so each investigator v4 run (which legitimately uses `rank_metric_changes`, `compare_windows` and `component_neighbors`) lost the check and score. Runs of v1 to v3 list the same four tools, so their result is unchanged. Weights, cap and thresholds are unchanged (still `scoring.v1.json`, same hash).
+- `1.1.0`: `component_only` matching policy; `evidence_support` is `not_applicable` when a label has no supporting evidence.
+- `1.0.0`: first version.
+
+Evaluations are append-only. A row stored by an earlier evaluator version keeps its stored metrics, score and version. Only a new evaluation of the same run (`POST /api/investigations/{run_id}/evaluations`) uses the current evaluator. Scores from different evaluator versions are not directly comparable: for a v4 run, an evaluation made before 1.2.0 carries a failed `tool_use_correctness` that the same run no longer gets. `GET /api/benchmarks/compare` adds a warning when the two sides carry different evaluator versions (see the improvement-loop section).
 
 ## Failure classes
 | Code | Severity | Raised when |
@@ -76,7 +83,7 @@ Per incident, baseline (a) versus candidate (b):
 
 Regression takes precedence over improvement. Unlabeled incidents report accuracy as `unverified`, so only the critical-failure and score-drop rules can flag them. The summary counts improved, regressed, unchanged and incomparable cases. Warnings are added when the evaluations come from different evaluator versions or scoring config hashes, when the two benchmarks used different models, and when a benchmark used the protocol stub, which ignores the prompt and so checks mechanics only. Comparisons are computed on request from stored evaluations. An improvement exists only when a comparison of two completed benchmarks shows it.
 
-Changing the evaluator, a weight, the cap or a threshold means a new `scoring.vN.json` and an update to this document. Existing evaluations keep the config hash they were produced with.
+Changing a weight, the cap or a threshold means a new `scoring.vN.json`. Any change to the evaluator, a metric definition or a scoring version means a new evaluator version and an update to this document. Existing evaluations keep the config hash they were produced with.
 
 ## Outcome-neutral output and held-out withholding (task 6.2 to 6.4)
 

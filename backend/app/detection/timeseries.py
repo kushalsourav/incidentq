@@ -25,6 +25,7 @@ def _iso(epoch: float) -> str:
 
 
 def bucketize(rows: list[dict], bucket_seconds: int, max_buckets: int = MAX_BUCKETS) -> dict:
+    rows = [r for r in rows if r.get("kind") != "structure"]  # recorded component-graph edges are not events
     logs = [(r, _epoch(r.get("ts_utc"))) for r in rows if (r.get("kind") or "log") != "metric"]
     metrics = [(r, _epoch(r.get("ts_utc"))) for r in rows if r.get("kind") == "metric"]
     timed_logs = [(r, t) for r, t in logs if t is not None]

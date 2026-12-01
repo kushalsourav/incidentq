@@ -8,6 +8,7 @@ import shutil
 from pathlib import Path
 import pytest
 from app.api_investigations import provider_source
+from app.evaluation.scoring import EVALUATOR_VERSION
 from app.improvement import compare as cmp
 from app.improvement import proposals
 from app.improvement.versions import check_promotion
@@ -440,7 +441,7 @@ def test_phase1_build_report_for_completed_pair(client, agent_dir, double, no_ve
     assert _db_state() == before
     assert rep["baseline"]["id"] == b1["id"] and rep["candidate"]["agent_version"] == "v2"
     assert len(rep["run_ids"]) == 8 and len(rep["evaluation_ids"]) == 8
-    assert rep["evaluator_versions"] == ["1.1.0"] and len(rep["scoring_config_hashes"]) == 1
+    assert rep["evaluator_versions"] == [EVALUATOR_VERSION] and len(rep["scoring_config_hashes"]) == 1
     assert rep["model_ids"] == ["prompt-aware-double"] and rep["model_snapshot_names"]["equal"] is True
     assert {r["incident_id"]: r["outcome"] for r in rep["per_case_outcomes"]} == {
         "ctrl_healthy": "improved", "ctrl_insufficient": "improved", "ctrl_misleading": "unchanged", "sample_checkout": "unchanged"}

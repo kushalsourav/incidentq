@@ -121,7 +121,7 @@ def build_graph(inputs: dict, filters: dict | None = None, max_evidence_nodes: i
     for e in required:
         if e in by_id and e not in chosen:
             chosen.append(e)
-    rest = sorted((r for r in evidence if r["id"] in allowed and r["id"] not in chosen),
+    rest = sorted((r for r in evidence if r["id"] in allowed and r["id"] not in chosen and r.get("kind") != "structure"),
                   key=lambda r: (-LEVEL_RANK.get(r["level"], 1), _ts(r) or "~", r.get("source_line", 0), r["id"]))
     per_service: dict[str, list[dict]] = {}
     for r in rest:

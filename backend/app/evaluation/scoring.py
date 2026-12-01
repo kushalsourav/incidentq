@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "scoring_config"
-EVALUATOR_VERSION = "1.1.0"  # 1.1.0: component_only matching policy; evidence_support n/a without labeled supporting evidence
+EVALUATOR_VERSION = "1.2.0"  # 1.2.0: tool_use_correctness permits the tools of the agent version that produced the run (fallback: default four-tool allowlist)
+# 1.1.0: component_only matching policy; evidence_support n/a without labeled supporting evidence
 
 
 @dataclass(frozen=True)

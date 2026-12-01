@@ -20,6 +20,7 @@ class EvidenceRepository(Protocol):
     def list_services(self, incident_id: str) -> list[dict]: ...
     def service_summary(self, incident_id: str, service: str) -> dict | None: ...
     def metric_points(self, incident_id: str) -> list[dict]: ...
+    def structure_edges(self, incident_id: str, component: str) -> list[dict]: ...
 
 
 def _view(row) -> dict:
@@ -50,7 +51,8 @@ class SqliteEvidenceRepository:
         if until:
             sql += " AND ts_utc <= ?"
             params.append(until)
-        sql += " ORDER BY COALESCE(ts_utc, ''), source_line LIMIT ?"
+        # Structure rows (recorded component-graph edges, untimed) come last so they never crowd out observations.
+        sql += " ORDER BY CASE WHEN kind = 'structure' THEN 1 ELSE 0 END, COALESCE(ts_utc, ''), source_line LIMIT ?"
         params.append(max(1, min(limit, MAX_ROWS)))
         with connect() as conn:
             return [_view(r) for r in conn.execute(sql, params).fetchall()]
@@ -64,12 +66,12 @@ class SqliteEvidenceRepository:
         with connect() as conn:
             rows = conn.execute(
                 "SELECT service, COUNT(*) AS events, SUM(CASE WHEN level IN ('ERROR','CRITICAL','FATAL') THEN 1 ELSE 0 END) AS errors "
-                "FROM evidence WHERE incident_id = ? GROUP BY service ORDER BY service", (incident_id,)).fetchall()
+                "FROM evidence WHERE incident_id = ? AND kind != 'structure' GROUP BY service ORDER BY service", (incident_id,)).fetchall()
         return [{"service": r["service"], "events": r["events"], "errors": r["errors"]} for r in rows]
 
     def service_summary(self, incident_id, service):
         with connect() as conn:
-            rows = conn.execute(f"SELECT {_COLUMNS} FROM evidence WHERE incident_id = ? AND service = ? ORDER BY COALESCE(ts_utc, ''), source_line", (incident_id, service)).fetchall()
+            rows = conn.execute(f"SELECT {_COLUMNS} FROM evidence WHERE incident_id = ? AND service = ? AND kind != 'structure' ORDER BY COALESCE(ts_utc, ''), source_line", (incident_id, service)).fetchall()
         if not rows:
             return None
         by_level: dict[str, int] = {}
@@ -103,4 +105,18 @@ class SqliteEvidenceRepository:
                     value = None
             if name and value is not None:
                 out.append({"id": r["id"], "ts": r["ts_utc"], "service": r["service"], "metric": str(name), "value": value})
+        return out
+    def structure_edges(self, incident_id, component):
+        """Structure rows (recorded component-graph edges) of this incident that touch `component`, as {id, source, target}, in a stable order."""
+        import json
+        with connect() as conn:
+            rows = conn.execute("SELECT id, attributes FROM evidence WHERE incident_id = ? AND kind = 'structure' ORDER BY source_line, id", (incident_id,)).fetchall()
+        out = []
+        for r in rows:
+            try:
+                a = json.loads(r["attributes"] or "{}")
+            except ValueError:
+                continue
+            if isinstance(a.get("source"), str) and isinstance(a.get("target"), str) and component in (a["source"], a["target"]):
+                out.append({"id": r["id"], "source": a["source"], "target": a["target"]})
         return out
