@@ -94,7 +94,7 @@ def execute_run(run_id: str, provider: ModelProvider, config: AgentConfig, repo:
             rs.append_step(run_id, "error", error=blocked[:300])
             finish("failed", "data_policy_blocked")
             return
-        registry = ToolRegistry(run["incident_id"], repo, list(config.tools))
+        registry = ToolRegistry(run["incident_id"], repo, list(config.tools), specs=config.tool_specs)
         messages: list[dict] = [{"role": "system", "content": config.system_prompt}, {"role": "user", "content": _task_message(incident)}]
         retrieved: set[str] = set()
         turns = tool_calls = 0

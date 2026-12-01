@@ -12,6 +12,7 @@ from .api_graph import router as graph_router
 from .api_improvement import router as improvement_router
 from .api_monitoring import router as monitoring_router
 from .api_model import router as model_router
+from .api_orchestrator import router as orchestrator_router
 from .api_incidents import router as incidents_router
 from .api_investigations import health_payload, provider_source, router as investigations_router
 from .cases import auto_detect, seed_controlled_cases
@@ -30,6 +31,10 @@ async def lifespan(app: FastAPI):
     initialize()
     recover_interrupted()
     recover_benchmarks()
+    from .orchestrator import service as orchestrator_service
+    from .live import replay as live_replay
+    orchestrator_service.recover()
+    live_replay.recover_interrupted()
     seed_controlled_cases()
     task = None
     from .monitoring import scheduler
@@ -53,6 +58,7 @@ app.include_router(graph_router)
 app.include_router(improvement_router)
 app.include_router(monitoring_router)
 app.include_router(model_router)
+app.include_router(orchestrator_router)
 
 
 @app.get("/health")

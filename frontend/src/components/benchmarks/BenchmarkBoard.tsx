@@ -210,7 +210,7 @@ export function BenchmarkBoard() {
     {state.status === 'error' && <EmptyState tone="error" icon={<Icon name="error" size={24} />} title="The benchmarks could not be loaded" action={<Button variant="tonal" onClick={() => setTick(t => t + 1)}>Try again</Button>}>{state.error}</EmptyState>}
     {state.status === 'loading' && <div className="space-y-4"><Skeleton className="h-40 w-full" /><Skeleton className="h-64 w-full" /></div>}
     {state.status === 'ready' && <>
-      {state.versions && <Reveal><Card as="section" large><SectionHeader id="evolution" title="How the investigator evolved" supporting="Each step is a new version written with Kiro and measured on held-out cases." />
+      {state.versions && <Reveal><Card as="section" large><SectionHeader id="evolution" title="How the investigator evolved" supporting="Each step is a new version file, written by a developer or drafted by the improver agent, and measured on held-out cases." />
         <EvolutionTree versions={state.versions} sections={state.data.map(d => ({ id: d.section.id, versions: d.versions, bench: d.bench }))} onPick={v => { setFocus(v); document.getElementById('b-' + (state.data.find(d => d.versions.includes(v))?.section.id ?? 'heldout'))?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }} /></Card></Reveal>}
       {state.data.map((d, i) => <Reveal key={d.section.id}><Card as="section" large>
         <SectionHeader id={`b-${d.section.id}`} title={d.section.title} supporting={d.section.note} />
@@ -245,9 +245,9 @@ export function BenchmarkBoard() {
       {prop && <div className="space-y-4 text-body-m text-on-surface-variant">
         {prop.p.body.observed_weakness.length > 0 && <div><div className="mb-1 text-label-l text-on-surface-variant">What went wrong</div>{prop.p.body.observed_weakness.map((t, i) => <p key={i} className="m-0 text-on-surface">{t}</p>)}</div>}
         {prop.p.body.proposed_change.length > 0 && <div><div className="mb-1 text-label-l text-on-surface-variant">What to change</div>{prop.p.body.proposed_change.map((t, i) => <p key={i} className="m-0 text-on-surface">{t}</p>)}</div>}
-        <div><div className="mb-1 text-label-l text-on-surface-variant">Task for Kiro</div>
+        <div><div className="mb-1 text-label-l text-on-surface-variant">Task for a developer</div>
           {prop.task == null ? <Skeleton className="h-40 w-full" /> : <pre className="m-0 max-h-[50vh] overflow-auto whitespace-pre-wrap rounded-md bg-surface-container p-3 font-mono text-body-s text-on-surface-variant">{prop.task}</pre>}</div>
-        <p className="m-0 text-label-m text-on-surface-variant">Proposals are reviewed by a person before any new investigator version exists.</p>
+        <p className="m-0 text-label-m text-on-surface-variant">A person reviews a proposal before it becomes a version. The improver agent can draft one from it in Live.</p>
       </div>}
     </SideSheet>
   </div>

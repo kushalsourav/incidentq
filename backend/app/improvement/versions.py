@@ -33,23 +33,83 @@ def config_dir() -> Path:
     return Path(os.environ.get("INCIDENTIQ_AGENT_CONFIG_DIR", str(CONFIG_DIR)))
 
 
-def discover() -> list[dict]:
-    out = []
-    for path in sorted(config_dir().glob("investigator.*.json")):
-        m = VERSION_RE.match(path.name)
-        if not m:
+GENERATED_RE = re.compile(r"^v[0-9]+[a-z0-9_-]*$")
+AUTHOR_DEVELOPER = "developer"
+AUTHOR_AGENT = "improver agent"
+CHANGE_SPEC_SECTIONS = ("Problem", "Change", "Expected effect", "Risks", "Parent version", "Orchestrator run id")
+def generated_root() -> Path:
+    return config_dir() / "generated"
+def parse_change_spec(text: str) -> dict:
+    """CHANGE_SPEC.md sections by heading ('## Problem' and so on). Missing sections are empty strings."""
+    out = {k: "" for k in CHANGE_SPEC_SECTIONS}
+    current = None
+    for line in text.splitlines():
+        m = re.match(r"^#{1,3}\s+(.+?)\s*$", line)
+        if m and m.group(1).strip() in out:
+            current = m.group(1).strip()
             continue
-        version = m.group(1)
-        try:
-            cfg = load_config(version, config_dir())
-            out.append({"version": version, "valid": True, "config_hash": cfg.config_hash, "prompt_hash": cfg.prompt_hash, "limits": cfg.limits.as_dict(),
-                        "tools": list(cfg.tools), "temperature": cfg.temperature, "files": [path.name, json.loads(path.read_text())["system_prompt_file"]], "error": None})
-        except Exception as exc:  # noqa: BLE001 - a broken file is reported, not fatal
-            out.append({"version": version, "valid": False, "config_hash": None, "prompt_hash": None, "limits": None, "tools": None, "temperature": None,
-                        "files": [path.name], "error": f"{type(exc).__name__}: {str(exc)[:200]}"})
-    return sorted(out, key=lambda v: _sort_key(v["version"]))
-
-
+        if current:
+            out[current] += line + "\n"
+    return {k: v.strip() for k, v in out.items()}
+def next_version_name() -> str:
+    """The next name in the sequence (v6, v7, ...) across hand-written and generated versions."""
+    names = [p.name for p in config_dir().glob("investigator.*.json")] + [p.name for p in generated_root().glob("*") if p.is_dir()]
+    numbers = [int(m.group(1)) for n in names if (m := re.search(r"v(\d+)", n))]
+    return f"v{(max(numbers) if numbers else 0) + 1}"
+def _version_names() -> list[tuple[str, str]]:
+    found: list[tuple[str, str]] = []
+    for path in config_dir().glob("investigator.*.json"):
+        m = VERSION_RE.match(path.name)
+        if m:
+            found.append((m.group(1), AUTHOR_DEVELOPER))
+    root = generated_root()
+    if root.is_dir():
+        for d in root.iterdir():
+            if d.is_dir() and GENERATED_RE.match(d.name) and (d / "investigator.json").is_file():
+                found.append((d.name, AUTHOR_AGENT))
+    return found
+def _unified(a: str, b: str, names: tuple[str, str]) -> str:
+    import difflib
+    return "".join(difflib.unified_diff(a.splitlines(True), b.splitlines(True), fromfile=names[0], tofile=names[1], n=2))[:20000]
+def _describe(version: str, author: str) -> dict:
+    from ..investigator.config import version_dir
+    base_dir, name = version_dir(version, config_dir())
+    item: dict = {"version": version, "author": author, "parent": None, "change_spec": None, "change_spec_text": None, "tool_specs": [], "prompt_diff": None, "config_diff": None}
+    spec_path = base_dir / "CHANGE_SPEC.md"
+    if author == AUTHOR_AGENT and spec_path.is_file():
+        text = spec_path.read_text(encoding="utf-8")
+        item["change_spec_text"] = text[:8000]
+        item["change_spec"] = parse_change_spec(text)
+        parent = item["change_spec"]["Parent version"].split()[0] if item["change_spec"]["Parent version"] else None
+        item["parent"] = parent
+    try:
+        cfg = load_config(version, config_dir())
+        item.update(valid=True, config_hash=cfg.config_hash, prompt_hash=cfg.prompt_hash, limits=cfg.limits.as_dict(), tools=list(cfg.tools), temperature=cfg.temperature,
+                    files=[name, json.loads((base_dir / name).read_text())["system_prompt_file"]], error=None,
+                    tool_specs=[{"name": s.name, "description": s.description, "steps": [st.primitive for st in s.steps], "parameters": s.parameters, "output": s.output.model_dump()} for s in cfg.tool_specs])
+        if item["parent"]:
+            try:
+                p = load_config(item["parent"], config_dir())
+                item["prompt_diff"] = _unified(p.system_prompt, cfg.system_prompt, (f"{p.version} system prompt", f"{cfg.version} system prompt"))
+                diff: dict = {}
+                if set(cfg.tools) != set(p.tools):
+                    diff["tools"] = {"added": sorted(set(cfg.tools) - set(p.tools)), "removed": sorted(set(p.tools) - set(cfg.tools))}
+                lim = {k: [getattr(p.limits, k), getattr(cfg.limits, k)] for k in cfg.limits.as_dict() if getattr(p.limits, k) != getattr(cfg.limits, k)}
+                if lim:
+                    diff["limits"] = lim
+                for key in ("temperature", "final_answer_reserve_steps", "repair_turns", "parallel_tool_call_policy"):
+                    if getattr(p, key) != getattr(cfg, key):
+                        diff[key] = [getattr(p, key), getattr(cfg, key)]
+                old = {s.name for s in p.tool_specs}
+                diff["tool_specs"] = {"added": sorted(s.name for s in cfg.tool_specs if s.name not in old), "removed": sorted(old - {s.name for s in cfg.tool_specs})}
+                item["config_diff"] = diff
+            except Exception:  # noqa: BLE001 - a missing parent only leaves the diff empty
+                pass
+    except Exception as exc:  # noqa: BLE001 - a broken file is reported, not fatal
+        item.update(valid=False, config_hash=None, prompt_hash=None, limits=None, tools=None, temperature=None, files=[name], error=f"{type(exc).__name__}: {str(exc)[:300]}")
+    return item
+def discover() -> list[dict]:
+    return sorted((_describe(v, a) for v, a in _version_names()), key=lambda v: _sort_key(v["version"]))
 def get_version(version: str) -> dict | None:
     return next((v for v in discover() if v["version"] == version), None)
 

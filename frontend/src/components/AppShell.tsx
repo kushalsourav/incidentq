@@ -25,7 +25,7 @@ function useTheme(): [ThemeMode, () => void] {
   return [mode, cycle]
 }
 
-type Dest = { id: 'cases' | 'benchmarks' | 'lab'; label: string; icon: string; href: string }
+type Dest = { id: 'cases' | 'live' | 'benchmarks' | 'lab'; label: string; icon: string; href: string }
 
 function NavItem({ d, active, variant, onClick, badge }: { d: Dest; active: boolean; variant: 'rail' | 'drawer' | 'bar'; onClick?: () => void; badge?: number | null }) {
   const common = 'state-layer relative no-underline hover:no-underline'
@@ -51,13 +51,15 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const inCases = route.screen === 'cases' || route.screen === 'case' || route.screen === 'about'
   const inBench = route.screen === 'benchmarks'
-  const inLab = !inCases && !inBench
+  const inLive = route.screen === 'live'
+  const inLab = !inCases && !inBench && !inLive
   const dests: Dest[] = [
     { id: 'cases', label: 'Cases', icon: 'folder_open', href: '/' },
+    { id: 'live', label: 'Live', icon: 'sensors', href: '/live' },
     { id: 'benchmarks', label: 'Benchmarks', icon: 'leaderboard', href: '/benchmarks' },
     { id: 'lab', label: 'Lab', icon: 'science', href: '/lab' },
   ]
-  const activeDest = inCases ? 'cases' : inBench ? 'benchmarks' : 'lab'
+  const activeDest = inCases ? 'cases' : inLive ? 'live' : inBench ? 'benchmarks' : 'lab'
   const lab = [
     { screen: 'incidents', label: 'Incident Explorer', icon: <Activity size={20} />, href: hrefFor({ screen: 'incidents', incidentId: activeId || undefined }) },
     { screen: 'detection', label: 'Detection & Incident', icon: <Radar size={20} />, href: activeId ? hrefFor({ screen: 'detection', incidentId: activeId }) : '/incidents' },
@@ -71,7 +73,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   ]
   const labHere = lab.find(l => l.screen === route.screen)
   const onMachine = route.screen === 'lab'
-  const pageTitle = inCases ? (route.screen === 'case' ? 'Case file' : route.screen === 'about' ? 'How it is put together' : 'Cases') : inBench ? 'Benchmarks' : onMachine ? 'The machine' : labHere?.label ?? 'Lab'
+  const pageTitle = inLive ? 'Live' : inCases ? (route.screen === 'case' ? 'Case file' : route.screen === 'about' ? 'How it is put together' : 'Cases') : inBench ? 'Benchmarks' : onMachine ? 'The machine' : labHere?.label ?? 'Lab'
   const compact = route.screen === 'xray'
 
   // navigation by window size: bar (compact), rail (medium, expanded), drawer (large, extra-large; collapsible to a rail)

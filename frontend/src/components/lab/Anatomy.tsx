@@ -9,19 +9,21 @@ import { dur, ease, palette } from '@/lib/theme'
 
 type Part = { id: string; title: string; tech: string; icon: string; family: Family; x: number; y: number }
 type Seam = { from: string; to: string; label: string; curve?: number }
-const VW = 1200, VH = 440, CW = 172, CH = 100
+const VW = 1200, VH = 430, CW = 172, CH = 100
 /** The parts of the product, each a different kind of technology. Positions are on a 1200 by 470 canvas. */
 export const PARTS: Part[] = [
-  { id: 'petshop', title: 'PetShop dataset', tech: 'Public research data, real AWS metrics', icon: 'dataset', family: 'data', x: 100, y: 50 },
-  { id: 'training', title: 'Training cases', tech: 'Synthetic, with known causes', icon: 'school', family: 'data', x: 100, y: 195 },
+  { id: 'petshop', title: 'PetShop dataset', tech: 'Public research data, real AWS metrics', icon: 'dataset', family: 'data', x: 100, y: 60 },
+  { id: 'training', title: 'Training cases', tech: 'Synthetic, with known causes', icon: 'school', family: 'data', x: 100, y: 200 },
   { id: 'imports', title: 'Your own logs', tech: 'Imported files, no known cause', icon: 'upload_file', family: 'data', x: 100, y: 340 },
-  { id: 'store', title: 'Evidence store', tech: 'SQLite, redacted at import', icon: 'database', family: 'data', x: 400, y: 100 },
-  { id: 'detector', title: 'Detector', tech: 'Fixed rules, no AI', icon: 'radar', family: 'rules', x: 400, y: 255 },
-  { id: 'graph', title: 'Component graph', tech: 'Recorded dependencies', icon: 'account_tree', family: 'data', x: 400, y: 385 },
-  { id: 'llm', title: 'Investigator', tech: 'Hosted language model with read-only tools', icon: 'psychology', family: 'ai', x: 700, y: 100 },
-  { id: 'judge', title: 'Judge', tech: 'Plain code, no AI', icon: 'gavel', family: 'rules', x: 700, y: 300 },
-  { id: 'gate', title: 'Promotion gate', tech: 'Rules over benchmark results', icon: 'shield_lock', family: 'rules', x: 1000, y: 100 },
-  { id: 'kiro', title: 'Kiro', tech: 'Specs, steering, hooks and agents', icon: 'auto_awesome', family: 'kiro', x: 1000, y: 300 },
+  { id: 'store', title: 'Evidence store', tech: 'SQLite, redacted at import', icon: 'database', family: 'data', x: 400, y: 80 },
+  { id: 'detector', title: 'Detector', tech: 'Fixed rules, no AI', icon: 'radar', family: 'rules', x: 400, y: 230 },
+  { id: 'graph', title: 'Component graph', tech: 'Recorded dependencies', icon: 'account_tree', family: 'data', x: 400, y: 380 },
+  { id: 'llm', title: 'Investigator agent', tech: 'Language model with read-only tools', icon: 'psychology', family: 'ai', x: 700, y: 60 },
+  { id: 'judge', title: 'Referee', tech: 'Plain code, no AI', icon: 'gavel', family: 'rules', x: 700, y: 200 },
+  { id: 'improver', title: 'Improver agent', tech: 'Language model; writes only JSON and text drafts', icon: 'build_circle', family: 'ai', x: 700, y: 340 },
+  { id: 'validator', title: 'Validator', tech: 'Plain code: shape, safe tools, no labels', icon: 'rule', family: 'rules', x: 1000, y: 340 },
+  { id: 'gate', title: 'Gate', tech: 'Rules over benchmark results', icon: 'shield_lock', family: 'rules', x: 1000, y: 200 },
+  { id: 'approval', title: 'Human approval', tech: 'A person approves or rejects', icon: 'how_to_reg', family: 'human', x: 1000, y: 60 },
 ]
 export const SEAMS: Seam[] = [
   { from: 'petshop', to: 'store', label: 'Evidence rows' },
@@ -31,10 +33,12 @@ export const SEAMS: Seam[] = [
   { from: 'store', to: 'llm', label: 'Tool results, read-only' },
   { from: 'graph', to: 'llm', label: 'Recorded dependencies' },
   { from: 'llm', to: 'judge', label: 'Run record: steps, citations, answer' },
-  { from: 'judge', to: 'kiro', label: 'Failures become proposals' },
-  { from: 'kiro', to: 'gate', label: 'New version files' },
+  { from: 'judge', to: 'improver', label: 'Failures, development cases only' },
+  { from: 'improver', to: 'validator', label: 'Draft files' },
+  { from: 'validator', to: 'gate', label: 'Valid version, benchmarked' },
   { from: 'judge', to: 'gate', label: 'Benchmark results' },
-  { from: 'gate', to: 'llm', label: 'Promoted version' },
+  { from: 'gate', to: 'approval', label: 'Asks for approval' },
+  { from: 'approval', to: 'llm', label: 'Active version', curve: 0 },
 ]
 const byId = Object.fromEntries(PARTS.map(p => [p.id, p])) as Record<string, Part>
 

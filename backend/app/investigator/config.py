@@ -12,6 +12,8 @@ Optional top-level fields (all absent in v1 and v2; the defaults reproduce the r
 - parallel_tool_call_policy: "first_only" (default: run the first call, leave the rest out of the transcript) or
   "first_only_ack_ignored" (same, but the assistant message lists every call and each ignored call id is answered with a
   not-executed tool result) (Task 17.1).
+- tool_specs: list of relative paths to declarative tool spec files (JSON, see tool_specs.py), default none. When present, the
+  config hash also covers the bytes of those files, so a version with specs is identified by its tools too. v1 to v5 have none.
 - reasoning: object with one of `effort` or `max_tokens`, plus optional `exclude`/`enabled` booleans, default None.
   The endpoint lists `reasoning` in supported_parameters (Task 17.5). It is validated here only; the provider does
   not send it yet.
@@ -27,7 +29,7 @@ CONFIG_DIR = Path(__file__).resolve().parents[2] / "agent_config"
 DEFAULT_VERSION = "v1"
 
 REQUIRED_FIELDS = frozenset({"version", "system_prompt_file", "temperature", "limits", "tools"})
-OPTIONAL_FIELDS = frozenset({"final_answer_reserve_steps", "repair_turns", "parallel_tool_call_policy", "reasoning"})
+OPTIONAL_FIELDS = frozenset({"final_answer_reserve_steps", "repair_turns", "parallel_tool_call_policy", "reasoning", "tool_specs"})
 PARALLEL_POLICIES = ("first_only", "first_only_ack_ignored")
 MAX_REPAIR_TURNS = 2
 REASONING_EFFORTS = ("max", "xhigh", "high", "medium", "low", "minimal", "none")
@@ -63,6 +65,7 @@ class AgentConfig:
     repair_turns: int = 1
     parallel_tool_call_policy: str = "first_only"
     reasoning: dict | None = None
+    tool_specs: tuple = ()  # validated ToolSpec objects (see tool_specs.py); empty for v1 to v5
 
 
 def _is_int(value) -> bool:
@@ -108,10 +111,24 @@ def _optional_fields(raw: dict, limits: Limits) -> dict:
     return out
 
 
+def version_dir(version: str, base: Path) -> tuple[Path, str]:
+    """Where a version's files are. Hand-written versions are `investigator.<v>.json` beside the others. Generated versions live in
+    `generated/<v>/investigator.json`. Returns (directory that relative paths resolve against, config file name)."""
+    flat = base / f"investigator.{version}.json"
+    if flat.is_file():
+        return base, flat.name
+    gen = base / "generated" / version
+    if (gen / "investigator.json").is_file():
+        return gen, "investigator.json"
+    raise FileNotFoundError(f"no config for version {version}")
 def load_config(version: str | None = None, config_dir: Path | None = None) -> AgentConfig:
     version = version or os.environ.get("INCIDENTIQ_AGENT_CONFIG_VERSION", DEFAULT_VERSION)
-    base = config_dir or CONFIG_DIR
-    config_bytes = (base / f"investigator.{version}.json").read_bytes()
+    root = config_dir or CONFIG_DIR
+    base, name = version_dir(version, root)
+    return load_config_at(base, name)
+def load_config_at(base: Path, name: str = "investigator.json") -> AgentConfig:
+    """Load and validate one version from a folder. Used for generated drafts before they get their final place."""
+    config_bytes = (base / name).read_bytes()
     raw = json.loads(config_bytes)
     if not isinstance(raw, dict):
         raise ConfigError("config must be a JSON object")
@@ -121,9 +138,29 @@ def load_config(version: str | None = None, config_dir: Path | None = None) -> A
     limits = Limits(**raw["limits"])
     optional = _optional_fields(raw, limits)
     prompt = (base / raw["system_prompt_file"]).read_text(encoding="utf-8")
+    digest = hashlib.sha256(config_bytes)
+    spec_files = raw.get("tool_specs")
+    if spec_files is not None:
+        from .tool_specs import SpecError, load_specs
+        if not isinstance(spec_files, list) or not all(isinstance(f, str) for f in spec_files):
+            raise ConfigError("tool_specs must be a list of file names")
+        texts = []
+        for rel in spec_files:
+            path = (base / rel).resolve()
+            if base.resolve() not in path.parents or path.suffix != ".json":
+                raise ConfigError(f"tool spec path '{rel}' must be a .json file inside the version folder")
+            if not path.is_file():
+                raise ConfigError(f"tool spec file '{rel}' is missing")
+            texts.append((rel, path.read_text(encoding="utf-8")))
+        try:
+            optional["tool_specs"] = tuple(load_specs(texts))
+        except SpecError as exc:
+            raise ConfigError(f"tool spec invalid: {exc}") from exc
+        for _, text in texts:
+            digest.update(text.encode("utf-8"))
     return AgentConfig(
         version=raw["version"],
-        config_hash=hashlib.sha256(config_bytes).hexdigest(),
+        config_hash=digest.hexdigest(),
         prompt_hash=hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
         system_prompt=prompt,
         temperature=float(raw["temperature"]),

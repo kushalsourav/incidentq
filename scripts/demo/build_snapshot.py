@@ -104,13 +104,14 @@ EXIT_OK, EXIT_USAGE, EXIT_SANITISATION, EXIT_VERIFICATION = 0, 2, 3, 4
 SQLITE_HEADER = b"SQLite format 3\x00"
 FIXED_USER_VERSION = 0
 FIXED_APPLICATION_ID = 0
-MIN_SCHEMA_VERSION = 8  # backend/app/store.py MIGRATIONS ends at 8 (benchmark_runs.model_verification_id)
+MIN_SCHEMA_VERSION = 8  # backend/app/store.py MIGRATIONS ends at 9; 8 is the oldest schema this builder understands
 
 KEPT_TABLES = ("incidents", "evidence", "incident_events", "detection_runs", "investigation_runs", "investigation_steps",
                "investigation_citations", "evaluations", "improvement_proposals", "proposal_events", "benchmark_runs",
                "benchmark_cases", "model_verifications", "agent_version_events", "schema_migrations", "app_settings",
                "sqlite_sequence")
-EMPTIED_TABLES = ("sources", "source_syncs", "notifications")
+# orchestrator runs, events and live replays are emptied until a recorded run is chosen for the public demo (fail closed)
+EMPTIED_TABLES = ("sources", "source_syncs", "notifications", "orchestrator_runs", "orchestrator_events", "live_replays")
 KNOWN_TABLES = frozenset(KEPT_TABLES) | frozenset(EMPTIED_TABLES)
 INCLUDED_SOURCE_KINDS = ("controlled-synthetic", "public-dataset")
 APP_SETTINGS_ALLOWED = {"active_agent_version": re.compile(r"^v\d+$")}

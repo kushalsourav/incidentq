@@ -19,6 +19,8 @@ export function resolveApiOrigin(env: Record<string, string | undefined> = proce
 }
 
 export const PROXY_TIMEOUT_MS = 60_000
+/** Event streams of orchestrator runs stay open for the length of a run. */
+export const STREAM_TIMEOUT_MS = 30 * 60_000
 const OFF = new Set(['', 'off', '0', 'false', 'no'])
 const ON = new Set(['on', '1', 'true', 'yes'])
 
@@ -61,7 +63,7 @@ export async function forward(request: Request, backendPath: string, fetchImpl: 
   }
   const headers = new Headers()
   for (const name of FORWARDED_REQUEST_HEADERS) { const v = request.headers.get(name); if (v) headers.set(name, v) }
-  const init: RequestInit & { duplex?: 'half' } = { method, headers, redirect: 'manual', signal: AbortSignal.timeout(PROXY_TIMEOUT_MS), cache: 'no-store' }
+  const init: RequestInit & { duplex?: 'half' } = { method, headers, redirect: 'manual', signal: AbortSignal.timeout(backendPath.endsWith('/events') ? STREAM_TIMEOUT_MS : PROXY_TIMEOUT_MS), cache: 'no-store' }
   if (method === 'POST') { init.body = request.body; init.duplex = 'half' }
   const search = new URL(request.url).search
   try {

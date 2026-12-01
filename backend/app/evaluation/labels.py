@@ -124,4 +124,17 @@ def load_label(incident_id: str) -> Label | None:
         label = _cached(manifest)
         if label.incident_id == incident_id:
             return label
+    # A live replay of a dataset issue is a new incident with the same rows. The referee uses the label of the issue it replays; the investigator never sees it.
+    source = _replay_source(incident_id)
+    if source:
+        import dataclasses
+        for manifest in manifest_paths():
+            label = _cached(manifest)
+            if label.incident_id == source:
+                return dataclasses.replace(label, incident_id=incident_id)
     return None
+def _replay_source(incident_id: str) -> str | None:
+    from ..store import get_incident
+    inc = get_incident(incident_id)
+    src = ((inc or {}).get("provenance") or {}).get("replay_of")
+    return src if isinstance(src, str) and src != incident_id else None

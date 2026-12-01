@@ -1,0 +1,170 @@
+"""Live replay: a saved dataset issue streamed into a NEW incident, point by point, in time order.
+
+The stream is the real data, only delivered in order and at a chosen speed (1x means one dataset minute per second). Labels are never read here:
+the new incident carries `replay_of` in its provenance, and only the referee uses that to find the label of the issue being replayed.
+Stored rows keep their original file and line, so a label that points to "file line N" resolves on the replayed incident too.
+"""
+from __future__ import annotations
+import json
+import threading
+import time
+import uuid
+from datetime import datetime, timezone
+from ..ingestion import _INSERT_EVIDENCE, _evidence_row
+from ..store import connect, get_incident
+
+MIN_SPEED, MAX_SPEED = 1.0, 120.0
+LOG_ROWS_PER_SECOND = 40.0
+_threads: dict[str, threading.Thread] = {}
+
+
+class ReplayError(Exception):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def get(rid: str) -> dict | None:
+    with connect() as conn:
+        r = conn.execute("SELECT * FROM live_replays WHERE id=?", (rid,)).fetchone()
+    return dict(r) if r else None
+
+
+def list_replays(limit: int = 30) -> list[dict]:
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM live_replays ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def _update(rid: str, **fields) -> None:
+    sets = ", ".join(f"{k}=?" for k in fields)
+    with connect() as conn:
+        conn.execute(f"UPDATE live_replays SET {sets} WHERE id=?", (*fields.values(), rid))
+
+
+def request_stop(rid: str) -> None:
+    _update(rid, stop_requested=1)
+
+
+def _stop_requested(rid: str) -> bool:
+    row = get(rid)
+    return bool(row and row["stop_requested"])
+
+
+def source_candidates(dataset: str) -> list[dict]:
+    """Incidents of a dataset that can be replayed. PetShop: held-out issues only, so the replay is an unseen case."""
+    from ..evaluation import service as evaluation_service
+    out = []
+    with connect() as conn:
+        rows = conn.execute("SELECT id, title, provenance_json, event_count FROM incidents WHERE source_kind='public-dataset' ORDER BY id").fetchall()
+    for r in rows:
+        prov = json.loads(r["provenance_json"] or "{}")
+        if prov.get("replay_of") or prov.get("dataset") != dataset:
+            continue
+        if dataset == "petshop" and not evaluation_service.is_heldout_incident(r["id"]):
+            continue
+        out.append({"id": r["id"], "title": r["title"], "event_count": r["event_count"], "provenance": prov})
+    return out
+
+
+def _next_unreplayed(dataset: str) -> dict | None:
+    used = {r["source_incident_id"] for r in list_replays(500)}
+    cands = source_candidates(dataset)
+    fresh = [c for c in cands if c["id"] not in used]
+    return (fresh or cands or [None])[0]
+
+
+def start(dataset: str, issue: str | None, speed: float) -> dict:
+    """Creates the new incident (structure rows only) and starts the streaming thread. Returns the replay row."""
+    if dataset not in ("petshop", "loghub"):
+        raise ReplayError("invalid", "dataset must be petshop or loghub")
+    speed = max(MIN_SPEED, min(MAX_SPEED, float(speed or 1)))
+    source = None
+    if issue:
+        source = next((c for c in source_candidates(dataset) if c["id"] == issue), None)
+        if source is None:
+            raise ReplayError("not_found", "That issue cannot be replayed")
+    else:
+        source = _next_unreplayed(dataset)
+    if source is None:
+        raise ReplayError("not_found", f"No {dataset} issue is imported, so there is nothing to replay. Import the dataset first.")
+    with connect() as conn:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM evidence WHERE incident_id=? ORDER BY source_file, source_line", (source["id"],))]
+    static = [r for r in rows if r["kind"] == "structure"]
+    points = sorted((r for r in rows if r["kind"] != "structure"), key=lambda r: ((r["ts_utc"] or "9999"), r["source_file"], r["source_line"]))
+    if not points:
+        raise ReplayError("invalid", "The source incident has no rows to stream")
+    aliases: dict[str, str] = {}
+    for r in rows:
+        aliases.setdefault(r["source_file"], r["source_alias"])
+    rid = f"replay_{uuid.uuid4().hex[:12]}"
+    new_id = f"live_{uuid.uuid4().hex[:12]}"
+    prov = {**source["provenance"], "replay_of": source["id"], "live_replay": rid}
+    title = "Live replay of " + source["title"]
+    with connect() as conn:
+        conn.execute("INSERT INTO incidents (id, title, source_kind, status, severity, created_at, event_count, provenance_json) VALUES (?,?,?,?,?,?,?,?)",
+                     (new_id, title[:200], "public-dataset", "imported", "unknown", _now(), 0, json.dumps(prov, sort_keys=True)))
+        for r in static:
+            conn.execute(_INSERT_EVIDENCE, _evidence_row(new_id, r, aliases[r["source_file"]]))
+        conn.execute("UPDATE incidents SET event_count=(SELECT COUNT(*) FROM evidence WHERE incident_id=?) WHERE id=?", (new_id, new_id))
+        conn.execute("INSERT INTO live_replays (id, created_at, dataset, source_incident_id, incident_id, speed, status, points_total, points_ingested) VALUES (?,?,?,?,?,?,?,?,?)",
+                     (rid, _now(), dataset, source["id"], new_id, speed, "running", len(points), 0))
+    t = threading.Thread(target=_stream, args=(rid, new_id, points, aliases, speed, dataset), daemon=True)
+    _threads[rid] = t
+    t.start()
+    return get(rid)  # type: ignore[return-value]
+
+
+def _seconds(ts: str | None) -> float | None:
+    if not ts:
+        return None
+    try:
+        return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def _stream(rid: str, incident_id: str, points: list[dict], aliases: dict[str, str], speed: float, dataset: str) -> None:
+    try:
+        t0 = next((s for s in (_seconds(p["ts_utc"]) for p in points) if s is not None), None)
+        started = time.monotonic()
+        i = 0
+        total = len(points)
+        while i < total:
+            if _stop_requested(rid):
+                _update(rid, status="stopped")
+                return
+            cur = points[i]
+            cur_s = _seconds(cur["ts_utc"])
+            # all points with the same timestamp arrive together; undated rows (logs) arrive at a steady pace
+            if cur_s is not None and t0 is not None:
+                due = (cur_s - t0) / 60.0 / speed
+                j = i
+                while j < total and _seconds(points[j]["ts_utc"]) == cur_s:
+                    j += 1
+            else:
+                due = i / (LOG_ROWS_PER_SECOND * speed)
+                j = min(total, i + 10)
+            wait = due - (time.monotonic() - started)
+            if wait > 0:
+                time.sleep(min(wait, 0.25))
+                continue
+            with connect() as conn:
+                for r in points[i:j]:
+                    conn.execute(_INSERT_EVIDENCE, _evidence_row(incident_id, r, aliases[r["source_file"]]))
+                conn.execute("UPDATE incidents SET event_count=(SELECT COUNT(*) FROM evidence WHERE incident_id=?) WHERE id=?", (incident_id, incident_id))
+                conn.execute("UPDATE live_replays SET points_ingested=? WHERE id=?", (j, rid))
+            i = j
+        _update(rid, status="finished")
+    except Exception as exc:  # noqa: BLE001 - recorded on the replay
+        _update(rid, status="failed", error=f"{type(exc).__name__}: {str(exc)[:300]}")
+
+
+def recover_interrupted() -> int:
+    with connect() as conn:
+        cur = conn.execute("UPDATE live_replays SET status='failed', error='interrupted_by_restart' WHERE status='running'")
+        return cur.rowcount

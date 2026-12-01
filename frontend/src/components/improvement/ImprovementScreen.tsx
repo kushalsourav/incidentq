@@ -1,6 +1,8 @@
 'use client'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { startImprove } from '@/lib/live'
 import { PageHeader, SectionHeader } from '@/components/shell'
 import { Banner, Button, Card, Chip, DataTable, Dialog, EmptyState, IdChip, ListItem, Select, SideSheet, Skeleton, TextField, type Column } from '@/components/ui'
 import { Icon } from '@/components/ui/icons'
@@ -56,6 +58,7 @@ export type ImprovementFocus = 'versions' | 'benchmarks' | 'compare' | 'proposal
 /** `focus` shows one section only (used inside the Lab's side sheet). */
 export function ImprovementScreen({ focus }: { focus?: ImprovementFocus } = {}) {
   const { health, incidents } = useApp()
+  const router = useRouter()
   const titles = useMemo(() => new Map(incidents.map(i => [i.id, listTitle(i)])), [incidents])
   const readOnly = isReadOnly(health)
   const [versions, setVersions] = useState<AgentVersions | null>(null)
@@ -136,7 +139,7 @@ export function ImprovementScreen({ focus }: { focus?: ImprovementFocus } = {}) 
  {!focus && <PageHeader title="Improvement Lab" supporting="Measure each investigator version on the same cases, compare two benchmarks, and decide which version new runs use." />}
     {error && <Banner icon={<Icon name="error" />}><span role="alert">{error}</span></Banner>}
     {notice && <Banner icon={<Icon name="check_circle" />}><span role="status">{notice}</span></Banner>}
-    {(!focus || focus === 'versions') && <Reveal><section aria-labelledby="iv"><SectionHeader id="iv" title="Investigator versions" supporting="New versions are added with Kiro, then measured here." />
+    {(!focus || focus === 'versions') && <Reveal><section aria-labelledby="iv"><SectionHeader id="iv" title="Investigator versions" supporting="New versions are files, written by a developer or by the improver agent, then measured here." />
       {!versions ? <Skeleton className="h-48 w-full" /> : <div className="space-y-4">
         <DataTable ariaLabel="Investigator versions" columns={versionCols} rows={versions.items} getKey={v => v.version} pageSize={8} />
         <Card className="flex flex-wrap items-center gap-4">
@@ -169,7 +172,7 @@ export function ImprovementScreen({ focus }: { focus?: ImprovementFocus } = {}) 
         </div>
         {comparison && <ComparisonTable comparison={comparison} titles={titles} />}
       </Card></section></Reveal>}
-    {(!focus || focus === 'proposals') && <Reveal><section aria-labelledby="ip"><SectionHeader id="ip" title="Improvement proposals" supporting="Created from evaluation failures, reviewed and implemented with Kiro." />
+    {(!focus || focus === 'proposals') && <Reveal><section aria-labelledby="ip"><SectionHeader id="ip" title="Improvement proposals" supporting="Created from evaluation failures. A developer can implement one by hand, or the improver agent can draft a version from it." />
       {proposals.length === 0 ? <EmptyState icon={<Icon name="lightbulb" size={24} />} title="No proposals yet">Open an evaluation with failures and choose “Create improvement proposal”.</EmptyState>
         : <Card className="overflow-hidden !p-0"><ul aria-label="Proposals" className="m-0 list-none p-0">{proposals.map((p, i) => <li key={p.id}>{i > 0 && <hr className="m-0 h-px border-0 bg-outline-variant" />}
           <ListItem lines={2} onClick={() => void openProposal(p.id)} leading={<Icon name="lightbulb" size={24} />} headline={p.body.title} supporting={[p.failure_codes.join(', '), p.applied_version ? `Applied in ${p.applied_version}` : ''].filter(Boolean).join(' · ')}
@@ -201,8 +204,10 @@ export function ImprovementScreen({ focus }: { focus?: ImprovementFocus } = {}) 
           <p className="m-0">Target files: {selected.body.target_files.map(f => <code key={f} className="mr-2 font-mono">{f}</code>)}</p>
           <p className="m-0">Regression cases: {selected.body.regression_cases.join(', ')}</p>
           <p className="m-0">Generator {selected.generator_version}</p></div></details>
-        <details><summary className="cursor-pointer">Task for Kiro</summary><pre className="mb-2 mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-md bg-surface-container p-3 font-mono text-body-s" aria-label="Kiro task">{task}</pre>
+        <details><summary className="cursor-pointer">Task for a developer</summary><pre className="mb-2 mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-md bg-surface-container p-3 font-mono text-body-s" aria-label="Developer task">{task}</pre>
           <Button variant="text" icon={<Icon name="content_copy" size={18} />} onClick={() => void navigator.clipboard?.writeText(task)}>Copy</Button></details>
+        <WriteOnly><div className="flex flex-wrap items-center gap-3"><Button variant="filled" icon={<Icon name="build_circle" size={18} />} disabled={busy} onClick={() => void startImprove(selected.id).then(r => router.push(`/live?run=${encodeURIComponent(r.id)}`)).catch(e => setError(msg(e)))}>Improve with agent</Button>
+          <span className="text-label-m text-on-surface-variant">The improver agent drafts a version. You approve or reject it in Live.</span></div></WriteOnly>
         {selected.status === 'pending' && <WriteOnly fallback={<p className="m-0 text-label-m" role="note">Marking a proposal applied or rejected is disabled in this read-only demo.</p>}><div className="flex flex-wrap items-center gap-3">
           <Select label="Version that implements it" aria-label="Applied version" value={applyVersion} onChange={e => setApplyVersion(e.target.value)} className="w-64"><option value="">Version that implements it</option>{versions?.items.filter(v => v.valid && v.version !== selected.source_agent_version).map(v => <option key={v.version} value={v.version}>{v.version}</option>)}</Select>
           <Button variant="tonal" disabled={busy || !applyVersion} onClick={() => void run(async () => { await postJson(`/api/proposals/${selected.id}/status`, { status: 'applied', applied_version: applyVersion }); await openProposal(selected.id) }, 'Proposal marked applied.')}>Mark applied</Button>

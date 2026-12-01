@@ -14,6 +14,7 @@ import { CrossExamination } from './CrossExamination'
 import { InvestigationReplay } from './InvestigationReplay'
 import { VerdictChapter } from './VerdictChapter'
 import { VersionRace } from './VersionRace'
+import { ImproveLinks } from './ImproveLinks'
 
 /** Chapter wrapper: anchor, overline, title, reveal on scroll. */
 export function Chapter({ id, n, title, children }: { id: ChapterId; n: number; title: string; children: ReactNode }) {
@@ -80,7 +81,7 @@ function CaseChapters() {
     <Chapter id="investigation" n={2} title="The investigation"><InvestigationReplay /></Chapter>
     <Chapter id="verdict" n={3} title={noCause ? 'No cause named' : 'The verdict'}><Gate><VerdictChapter /></Gate></Chapter>
     <Chapter id="cross-examination" n={4} title="The cross-examination"><Gate><CrossExamination /></Gate></Chapter>
-    <Chapter id="getting-better" n={5} title="Getting better"><Gate><VersionRace /></Gate></Chapter>
+    <Chapter id="getting-better" n={5} title="Getting better"><Gate><VersionRace /><ImproveLinks /></Gate></Chapter>
   </>
 }
 

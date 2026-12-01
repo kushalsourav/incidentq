@@ -84,15 +84,13 @@ export function Machine({ incidents, caseId, onCase, idle, flow, onOpen }: {
           {tokenNode && <motion.g initial={false} animate={{ x: cx_(tokenNode), y: cy_(tokenNode) - CARD_H / 2 - 14 }} transition={{ duration: reduce ? 0 : STAGE_MS / 1000 * 0.85, ease: ease.emphasized }}>
             <circle r={13} fill={palette.claim} opacity={0.25} /><circle r={7} fill={palette.claim} /><circle r={2.5} fill={palette.bg} /></motion.g>}
         </svg>
-        <div className="pointer-events-none absolute text-label-m text-on-surface-variant" style={{ left: (300 / VW) * width, top: ((225 - 10) / VH) * (VH * scale), transform: 'translateX(-100%)' }}>The better version goes back to work</div>
+        <div className="pointer-events-none absolute text-label-m text-on-surface-variant" style={{ left: (260 / VW) * width, top: ((215 - 10) / VH) * (VH * scale), transform: 'translateX(-100%)' }}>The approved version goes back to work</div>
         {NODES.map((n, i) => <motion.div key={n.id} className="absolute" style={{ left: `${(cx_(n) / VW) * 100}%`, top: `${(cy_(n) / VH) * 100}%`, width: `${(CARD_W / VW) * 100}%`, x: '-50%', y: '-50%' }}
           initial={reduce ? false : { opacity: 0, scale: 0.9 }} animate={inView || reduce ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.9 }} transition={{ delay: i * 0.05, duration: dur.medium3, ease: ease.decelerate }}>
           <Tooltip content={`${n.what} (${FAMILY_WORDS[n.family].label})`} className="block w-full">
             <button type="button" aria-label={`${n.title}: ${statOf(n.id)}. Open details`} onClick={() => onOpen(n.id)} className={nodeTone(n.family, litAt(n.id), tokenNode?.id === n.id)}>
               <NodeBody node={n} stat={statOf(n.id)} lit={litAt(n.id)} wide /></button></Tooltip>
         </motion.div>)}
-        <div className="absolute flex items-center gap-2 rounded-md bg-surface-container-low px-3 py-2 text-label-m text-on-surface-variant" style={{ left: `${(100 / VW) * 100}%`, top: `${(365 / VH) * 100}%`, transform: 'translate(-50%,-50%)', width: `${(CARD_W / VW) * 100}%` }}>
-          <Icon name="touch_app" size={18} />Select any part to open it</div>
       </div> : <ol className="m-0 list-none p-0" aria-label="The machine, step by step">
         {NODES.map((n, i) => <li key={n.id}>
           {i > 0 && <div className="ml-6 h-6 w-0.5 overflow-hidden bg-outline-variant" aria-hidden>{!reduce && <motion.div className="h-3 w-full bg-primary" animate={{ y: [-12, 24] }} transition={{ duration: 1.6, repeat: Infinity, ease: 'linear', delay: i * 0.12 }} />}</div>}
@@ -100,7 +98,7 @@ export function Machine({ incidents, caseId, onCase, idle, flow, onOpen }: {
             <button type="button" onClick={() => onOpen(n.id)} className={nodeTone(n.family, litAt(n.id), tokenNode?.id === n.id)} aria-label={`${n.title}: ${statOf(n.id)}. Open details`}>
               <NodeBody node={n} stat={statOf(n.id)} lit={litAt(n.id)} wide={false} /></button></motion.div>
         </li>)}
-        <li className="mt-3"><Chip icon={<Icon name="replay" size={18} />}>The better version goes back to the Investigator</Chip></li>
+        <li className="mt-3"><Chip icon={<Icon name="replay" size={18} />}>The approved version goes back to the investigator</Chip></li>
       </ol>}
     </div>
   </div>

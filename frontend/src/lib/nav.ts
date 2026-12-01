@@ -5,6 +5,7 @@ export type Route =
   | { screen: 'case'; incidentId: string }
   | { screen: 'benchmarks' }
   | { screen: 'about' }
+  | { screen: 'live' }
   | { screen: 'lab'; open?: string; incidentId?: string }
   | { screen: 'incidents'; incidentId?: string }
   | { screen: 'investigate'; incidentId: string; runId?: string }
@@ -26,6 +27,7 @@ export function parsePath(pathname: string): Route {
   if (parts[0] === 'case' && parts[1]) return { screen: 'case', incidentId: parts[1] }
   if (parts[0] === 'benchmarks') return { screen: 'benchmarks' }
   if (parts[0] === 'about') return { screen: 'about' }
+  if (parts[0] === 'live') return { screen: 'live' }
   if (parts[0] === 'lab') return { screen: 'lab', open: new URLSearchParams(query).get('open') || undefined, incidentId: new URLSearchParams(query).get('case') || undefined }
   if (parts[0] === 'investigate' && parts[1]) return { screen: 'investigate', incidentId: parts[1], runId: parts[2] }
   if (parts[0] === 'evaluation' && parts[1]) return { screen: 'evaluation', incidentId: parts[1], runId: parts[2] }
@@ -47,6 +49,7 @@ export function hrefFor(route: Route): string {
     case 'case': return `/case/${enc(route.incidentId)}`
     case 'benchmarks': return '/benchmarks'
     case 'about': return '/about'
+    case 'live': return '/live'
     case 'lab': { const q = new URLSearchParams(); if (route.open) q.set('open', route.open); if (route.incidentId) q.set('case', route.incidentId); const qs = q.toString(); return qs ? `/lab?${qs}` : '/lab' }
     case 'incidents': return route.incidentId ? `/incidents/${enc(route.incidentId)}` : '/incidents'
     case 'investigate': return `/investigate/${enc(route.incidentId)}${route.runId ? '/' + enc(route.runId) : ''}`

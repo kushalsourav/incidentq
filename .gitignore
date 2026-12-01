@@ -27,3 +27,6 @@ playwright-report/
 datasets/external/
 # Demo snapshot and its manifest (scripts/demo/build_snapshot.py): never commit
 build/
+backend/agent_config/generated/.drafts/
+*.sqlite-wal
+*.sqlite-shm

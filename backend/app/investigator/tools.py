@@ -101,7 +101,7 @@ def _ts(value: str | None, name: str) -> str | None:
 
 class ToolRegistry:
     def __init__(self, incident_id: str, repo: EvidenceRepository | None = None, allowlist: list[str] | None = None,
-                 graph_loader: Callable[[str], dict | None] | None = None):
+                 graph_loader: Callable[[str], dict | None] | None = None, specs: tuple | list = ()):
         self.incident_id = incident_id
         self.repo = repo or SqliteEvidenceRepository()
         self._graph_loader = graph_loader
@@ -124,7 +124,22 @@ class ToolRegistry:
         }
         if allowlist is not None:
             self._tools = {k: v for k, v in self._tools.items() if k in allowlist}
+        self._spec_names: dict[str, Any] = {}
+        for spec in specs:  # declarative tools from the version's tool_specs; they run only vetted primitives (tool_specs.py)
+            from .tool_specs import spec_args_model
+            self._spec_names[spec.name] = spec
+            self._tools[spec.name] = (spec.description + " (A tool defined by this version's spec; it reads this incident's evidence only.)",
+                                      spec_args_model(spec), self._spec_runner(spec))
 
+    def _spec_runner(self, spec):
+        def run(args) -> ToolResult:
+            from .tool_specs import run_spec
+            data, ids, truncated = run_spec(spec, self, args.model_dump(exclude_none=True))
+            return ToolResult(data, ids, truncated)
+        return run
+    def sources(self) -> dict[str, str]:
+        """Tool name -> where it comes from ('built-in' or 'spec')."""
+        return {n: ("spec" if n in self._spec_names else "built-in") for n in self._tools}
     def names(self) -> list[str]:
         return list(self._tools)
 

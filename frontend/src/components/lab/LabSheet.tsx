@@ -17,7 +17,7 @@ import { FAMILY_WORDS, NODE_BY_ID, TOOL_WORDS, toolName, type NodeId } from '@/l
 import { hrefFor } from '@/lib/nav'
 import type { CaseFlow, Shared } from './useMachine'
 
-const FOCUS: Partial<Record<NodeId, ImprovementFocus>> = { kiro: 'proposals', version: 'versions', benchmark: 'benchmarks', gate: 'compare' }
+const FOCUS: Partial<Record<NodeId, ImprovementFocus>> = { improver: 'proposals', validator: 'versions', benchmark: 'benchmarks', gate: 'compare' }
 
 function Tools({ shared, flow }: { shared: Shared; flow: CaseFlow }) {
   const v = shared.versions
@@ -88,6 +88,7 @@ export function LabSheet({ nodeId, onClose, caseId, setCase, incidents, flow, sh
       {nodeId === 'judge' && incident && (flow.run ? <EvaluationLab key={flow.run.id} incidentId={incident.id} runId={flow.run.id} onChanged={refreshStats} /> : flow.status === 'loading' ? <Skeleton className="h-48 w-full" /> : <EmptyState icon={<Icon name="gavel" size={24} />} title="Nothing to judge">This case has no saved run yet.</EmptyState>)}
       {nodeId === 'verdict' && incident && <VerdictPart incident={incident} flow={flow} />}
       {nodeId && FOCUS[nodeId] && <ImprovementScreen focus={FOCUS[nodeId]} />}
+      {(nodeId === 'improver' || nodeId === 'approval') && <div className="flex flex-wrap gap-2"><LinkButton variant="filled" href="/live" icon={<Icon name="sensors" size={18} />}>{nodeId === 'approval' ? 'Open the runs waiting for you' : 'Watch the improver in Live'}</LinkButton></div>}
     </div>}
   </SideSheet>
 }

@@ -2,6 +2,7 @@
 import { motion, useInView, useReducedMotion } from '@/components/motion'
 import { Card, Chip, Tooltip, cx } from '@/components/ui'
 import { Icon } from '@/components/ui/icons'
+import Link from 'next/link'
 import { useRef } from 'react'
 import type { AgentVersions, Benchmark } from '@/lib/api'
 import { changesBetween, deltaOf, gateDecision, rateOf, VERSION_NOTES, type Rate } from '@/lib/evolution'
@@ -26,6 +27,7 @@ function Delta({ n, label }: { n: number | null; label: string }) {
   return <span className={cx('inline-flex h-8 items-center gap-1 rounded-sm px-3 text-label-l', tone)}><Icon name={n > 0 ? 'arrow_upward' : n < 0 ? 'arrow_downward' : 'remove'} size={16} />{label} {n > 0 ? `+${n}` : n}</span>
 }
 
+const runOf = (v: { change_spec?: Record<string, string> | null }) => { const r = v.change_spec?.['Orchestrator run id']; return r && /^orch_/.test(r) ? r : null }
 /** The investigator lineage: a node per version, an edge per step between versions. Everything shown is read from saved version files, benchmarks and the promotion history. */
 export function EvolutionTree({ versions, sections, onPick }: { versions: AgentVersions; sections: SectionBench[]; onPick: (version: string) => void }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -57,7 +59,12 @@ export function EvolutionTree({ versions, sections, onPick }: { versions: AgentV
             <Card variant={active ? 'filled' : 'outlined'} className={cx('flex h-full flex-col gap-3 !p-4', active && '!bg-primary-container text-on-primary-container')}>
               <button type="button" onClick={() => onPick(v.version)} className="state-layer -m-1 flex flex-col gap-1 rounded-sm p-1 text-left" aria-label={`${v.version}: show its column in the case tables`}>
                 <span className="flex items-center gap-2 text-title-l">{v.version}{active && <Chip selected>In use</Chip>}</span>
-                <span className={cx('text-body-s', active ? 'text-on-primary-container' : 'text-on-surface-variant')}>{VERSION_NOTES[v.version] ?? 'No note written for this version.'}</span></button>
+                <span className={cx('text-body-s', active ? 'text-on-primary-container' : 'text-on-surface-variant')}>{VERSION_NOTES[v.version] ?? v.change_spec?.Change?.slice(0, 150) ?? 'No note written for this version.'}</span></button>
+              <div className="flex flex-wrap items-center gap-1 text-label-s">
+                <span className="inline-flex items-center gap-1 rounded-sm border border-outline-variant px-2 py-0.5"><Icon name={v.author === 'improver agent' ? 'build_circle' : 'person'} size={14} />{v.author === 'improver agent' ? 'Written by the improver agent' : 'Written by a developer'}</span>
+                {v.parent && <span className="rounded-sm border border-outline-variant px-2 py-0.5">Parent {v.parent}</span>}
+                {runOf(v) && <Link href={`/live?run=${encodeURIComponent(runOf(v) as string)}`} className="inline-flex items-center gap-1 rounded-sm bg-secondary-container px-2 py-0.5 text-on-secondary-container no-underline hover:no-underline"><Icon name="sensors" size={14} />The run that made it</Link>}
+              </div>
               {ROWS.map((r, k) => <RateBar key={r.id} label={r.label} rate={rate(v.version, r.id)} delay={i * step + 0.3 + k * 0.1} />)}
             </Card></motion.div>
         </li>

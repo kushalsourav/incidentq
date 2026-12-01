@@ -6,19 +6,21 @@ import { cachedGet, caseKind, clearCaseCache, kindLabel, loadCaseSummary, pickLa
 import { plural } from '@/lib/fmt'
 import { NODE_BY_ID, toolName, type NodeId } from '@/lib/machine'
 import { buildReplay } from '@/lib/replay'
+import { listRuns, type OrchRun } from '@/lib/live'
 import { tileOutcome } from '@/lib/benchmarks'
 
-export type Shared = { versions: AgentVersions | null; benchmarks: Benchmark[]; proposals: Proposal[]; error: string }
+export type Shared = { versions: AgentVersions | null; benchmarks: Benchmark[]; proposals: Proposal[]; runs: OrchRun[]; error: string }
 /** Versions, benchmarks and proposals, loaded once for the whole Lab page. */
 export function useShared(): Shared & { reload: () => void } {
-  const [s, setS] = useState<Shared>({ versions: null, benchmarks: [], proposals: [], error: '' })
+  const [s, setS] = useState<Shared>({ versions: null, benchmarks: [], proposals: [], runs: [], error: '' })
   const [tick, setTick] = useState(0)
   useEffect(() => {
     let cancelled = false
     Promise.all([
       cachedGet<AgentVersions>('/api/agent-versions'), cachedGet<{ items: Benchmark[] }>('/api/benchmarks').then(r => r.items),
       cachedGet<{ items: Proposal[] }>('/api/proposals').then(r => r.items).catch(() => [] as Proposal[]),
-    ]).then(([versions, benchmarks, proposals]) => { if (!cancelled) setS({ versions, benchmarks, proposals, error: '' }) })
+      listRuns().catch(() => [] as OrchRun[]),
+    ]).then(([versions, benchmarks, proposals, runs]) => { if (!cancelled) setS({ versions, benchmarks, proposals, runs, error: '' }) })
       .catch(e => { if (!cancelled) setS(p => ({ ...p, error: e instanceof Error ? e.message : String(e) })) })
     return () => { cancelled = true }
   }, [tick])
@@ -43,10 +45,11 @@ export function useIdleLabels(shared: Shared): Record<NodeId, string> {
       evidence: 'Log lines and metrics',
       judge: reliability?.evaluated ? `${plural(reliability.evaluated, 'run')} judged` : 'Plain code, no AI',
       verdict: reliability?.verified ? `${reliability.verified} checked against a known cause` : 'Proven, wrong, declined',
-      kiro: shared.proposals.length ? plural(shared.proposals.length, 'proposal') : 'No proposals yet',
-      version: v ? plural(v.items.filter(i => i.valid).length, 'version') : 'Versions',
+      improver: shared.runs.length ? plural(shared.runs.length, 'run') + ' so far' : 'No run yet',
+      validator: v ? (v.items.some(i => i.author === 'improver agent') ? plural(v.items.filter(i => i.author === 'improver agent').length, 'draft') + ' kept' : 'Checks every draft') : 'Checks every draft',
       benchmark: shared.benchmarks.length ? `${plural(done, 'finished benchmark')}` : 'No benchmarks yet',
-      gate: 'Held-out proof required',
+      gate: 'No regression anywhere',
+      approval: v && v.history.some(h => h.kind === 'activated' || h.kind === 'activated_without_improvement') ? plural(v.history.filter(h => h.kind.startsWith('activated')).length, 'activation') : 'No activation yet',
     } satisfies Record<NodeId, string>
   }, [incidents, reliability, shared])
 }
@@ -87,10 +90,11 @@ export function useCaseFlow(incident: Incident | undefined, shared: Shared): Cas
         evidence: run ? `${plural(read.size, 'row')} opened, ${replay?.cited.length ?? 0} cited` : 'Nothing opened',
         judge: summary.outcome.score != null ? `Score ${Math.round(summary.outcome.score)}` : run ? 'Not judged yet' : 'Nothing to judge',
         verdict: summary.outcome.label,
-        kiro: mine.length ? plural(mine.length, 'proposal') + ' from this case' : 'No proposal from this case',
-        version: versionsRan.length ? `${versionsRan.join(', ')} investigated it` : 'No version has run it',
+        improver: mine.length ? plural(mine.length, 'proposal') + ' from this case' : 'No proposal from this case',
+        validator: versionsRan.length ? `${versionsRan.join(', ')} investigated it` : 'No version has run it',
         benchmark: inBench.length ? `In ${plural(inBench.length, 'benchmark')}` : 'In no benchmark',
         gate: inBench.length ? (solvedBy.length ? `${solvedBy.sort().join(', ')} solved it` : 'No version solved it') : 'Not tested yet',
+        approval: 'A person decides',
       }
       if (!cancelled) setSt({ status: 'ready', values, summary, run, steps, toolsUsed: tools })
     })().catch(e => { if (!cancelled) setSt({ ...EMPTY, status: 'error', error: e instanceof Error ? e.message : String(e) }) })

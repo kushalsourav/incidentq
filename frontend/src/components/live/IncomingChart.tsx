@@ -1,0 +1,34 @@
+'use client'
+import { useEffect, useState } from 'react'
+import { PulseChart, type Pt } from '@/components/ui/Chart'
+import { Chip } from '@/components/ui'
+import { Icon } from '@/components/ui/icons'
+import { api, type TimeSeries } from '@/lib/api'
+import { prettyComponent } from '@/lib/cases'
+
+const isLatency = (m: string) => /^latency/i.test(m)
+/** The incoming metric, filling in as points arrive. The anomaly band appears when a detector rule fires. */
+export function IncomingChart({ incidentId, streaming, band }: { incidentId: string | null; streaming: boolean; band: { from: number; to: number } | null }) {
+  const [series, setSeries] = useState<{ label: string; points: Pt[] } | null>(null)
+  useEffect(() => {
+    setSeries(null)
+    if (!incidentId) return
+    let cancelled = false
+    const pull = () => api<TimeSeries>(`/api/incidents/${encodeURIComponent(incidentId)}/timeseries`).then(ts => {
+      if (cancelled) return
+      const pick = ts.metrics.find(m => /^petsite/i.test(m.service) && /^latency/i.test(m.metric)) ?? ts.metrics[0]
+      if (!pick) return
+      setSeries({ label: `${prettyComponent(pick.service.replace(/_AWS::.*$/, ''))} ${pick.metric.replace('.', ' ')}${isLatency(pick.metric) ? ' (ms)' : ''}`, points: pick.points.map(p => ({ t: Date.parse(p.at), v: isLatency(pick.metric) ? p.value * 1000 : p.value })).filter(p => Number.isFinite(p.t)).sort((a, b) => a.t - b.t) })
+    }).catch(() => undefined)
+    pull()
+    if (!streaming) return () => { cancelled = true }
+    const t = window.setInterval(pull, 1000)
+    return () => { cancelled = true; window.clearInterval(t) }
+  }, [incidentId, streaming])
+  if (!incidentId) return <div className="grid h-[220px] place-items-center rounded-md border border-dashed border-outline-variant text-body-m text-on-surface-variant">Start a replay and the metric fills in here.</div>
+  if (!series || series.points.length < 2) return <div className="grid h-[220px] place-items-center rounded-md border border-dashed border-outline-variant text-body-m text-on-surface-variant"><span className="inline-flex items-center gap-2"><Icon name="progress_activity" className="animate-spin motion-reduce:animate-none" />Waiting for the first points</span></div>
+  return <div className="space-y-2">
+    <div className="flex flex-wrap items-center gap-2"><Chip icon={<Icon name="sensors" size={16} />}>Real AWS data (public PetShop dataset)</Chip><span className="text-label-m text-on-surface-variant">Streamed from a saved file, not a live system.</span></div>
+    <PulseChart main={series.points} band={band} height={220} mainLabel={series.label} />
+  </div>
+}

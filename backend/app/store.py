@@ -214,8 +214,19 @@ ALTER TABLE benchmark_runs ADD COLUMN model_verification_id TEXT;
 ALTER TABLE benchmark_runs ADD COLUMN model_endpoints_json TEXT NOT NULL DEFAULT '[]';
 """
 
+MIGRATION_009 = """
+CREATE TABLE orchestrator_runs (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, mode TEXT NOT NULL, status TEXT NOT NULL,
+  incident_id TEXT, active_version TEXT, candidate_version TEXT, proposal_id TEXT, replay_id TEXT, thread_id TEXT NOT NULL,
+  options_json TEXT NOT NULL DEFAULT '{}', state_json TEXT NOT NULL DEFAULT '{}', error TEXT);
+CREATE INDEX idx_orchestrator_runs ON orchestrator_runs(created_at DESC);
+CREATE TABLE orchestrator_events (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, at TEXT NOT NULL, kind TEXT NOT NULL, node TEXT, data_json TEXT NOT NULL);
+CREATE INDEX idx_orchestrator_events ON orchestrator_events(run_id, id);
+CREATE TABLE live_replays (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, dataset TEXT NOT NULL, source_incident_id TEXT NOT NULL, incident_id TEXT NOT NULL,
+  speed REAL NOT NULL, status TEXT NOT NULL, points_total INTEGER NOT NULL DEFAULT 0, points_ingested INTEGER NOT NULL DEFAULT 0,
+  orchestrator_run_id TEXT, stop_requested INTEGER NOT NULL DEFAULT 0, error TEXT);
+"""
 MIGRATIONS: list[tuple[int, str]] = [(1, MIGRATION_001), (2, MIGRATION_002), (3, MIGRATION_003), (4, MIGRATION_004), (5, MIGRATION_005), (6, MIGRATION_006),
-                                     (7, MIGRATION_007), (8, MIGRATION_008)]
+                                     (7, MIGRATION_007), (8, MIGRATION_008), (9, MIGRATION_009)]
 
 
 def initialize() -> None:

@@ -53,6 +53,48 @@ def list_versions():
     return {"active_version": versions.active_version(), "items": versions.discover(), "history": versions.history()}
 
 
+class DryRunIn(_In):
+    spec: dict
+    incident_id: str = Field(max_length=200)
+    arguments: dict = Field(default_factory=dict)
+@router.get("/api/tool-primitives")
+def tool_primitives():
+    from .investigator import tool_specs
+    return {"items": tool_specs.primitives_catalogue(), "limits": {"max_steps": tool_specs.MAX_STEPS, "max_output_rows": tool_specs.MAX_OUTPUT_ROWS, "max_specs_per_version": tool_specs.MAX_SPECS_PER_VERSION}}
+@router.get("/api/agent-versions/{version}/tools")
+def version_tools(version: str):
+    """Built-in tools and spec tools of one version, with where each comes from."""
+    from .investigator.tools import ToolRegistry
+    v = versions.get_version(version)
+    if v is None:
+        raise HTTPException(404, "Unknown version")
+    if not v["valid"]:
+        return {"version": version, "valid": False, "error": v["error"], "items": []}
+    cfg = versions.config_for(version)
+    reg = ToolRegistry("none", None, list(cfg.tools), specs=cfg.tool_specs)
+    src = reg.sources()
+    return {"version": version, "valid": True, "items": [{"name": s["name"], "description": s["description"], "source": src[s["name"]], "parameters": s["parameters"]} for s in reg.schemas()]}
+@router.post("/api/tool-specs/dry-run")
+def dry_run_spec(body: DryRunIn):
+    """Run a draft tool spec on one development incident and return its output. Held-out incidents are refused."""
+    from .evaluation import service as evaluation_service
+    from .investigator import tool_specs
+    from .investigator.tools import ToolError, ToolRegistry
+    from .store import get_incident
+    if get_incident(body.incident_id) is None:
+        raise HTTPException(404, "Unknown incident")
+    if evaluation_service.is_heldout_incident(body.incident_id):
+        raise HTTPException(403, "Dry runs are limited to development cases")
+    try:
+        spec = tool_specs.validate_spec(body.spec)
+    except tool_specs.SpecError as exc:
+        return {"ok": False, "stage": "validate", "error": str(exc)}
+    reg = ToolRegistry(body.incident_id, specs=[spec])
+    try:
+        res = reg.execute(spec.name, body.arguments)
+    except ToolError as exc:
+        return {"ok": False, "stage": "run", "error": str(exc)}
+    return {"ok": True, "name": spec.name, "output": res.data, "evidence_ids": res.evidence_ids, "truncated": res.truncated}
 @router.post("/api/agent-versions/{version}/activate")
 def activate(version: str, body: ActivateIn):
     try:

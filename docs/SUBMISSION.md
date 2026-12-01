@@ -16,23 +16,58 @@ Open placeholders:
 
 Underneath, the product finds infrastructure failures, diagnoses them with citable evidence, tests the diagnosis, and feeds failures back into Kiro as reviewed improvements and regression tests.
 
+## 1a. Runtime architecture
+LangGraph is the orchestrator: one graph, checkpointed in SQLite (`backend/app/orchestrator/`). Reasoning steps are tool-using **agents**. Everything that decides is plain **code**. A **person** has the last word.
+
+```
+ingest [code] -> detect [code] -> investigate [AGENT] -> judge [code] -> passed? end
+                                                                 \-> improve [AGENT] -> validate [code] -> write version [code]
+   -> benchmark dev [code] -> benchmark held-out [code] -> gate [code] -> await approval [PERSON] -> activate [code]
+```
+
+| Part | Kind | What it does |
+|---|---|---|
+| Live data | code | Streams a saved real dataset issue (PetShop, real AWS metrics) into a new incident, in time order, at 1x to 120x. Labels are never read. |
+| Detector | code | Fixed rules over the growing stream. |
+| Investigator agent | agent | The existing tool-calling runner (`app/investigator/runner.py`), wrapped as a node unchanged, so v1 to v5 results stay comparable. Built-in read-only tools plus the version's declarative tool specs. |
+| Referee | code | The deterministic evaluator (1.2.0). |
+| Improver agent | agent | A LangGraph `create_react_agent` with ten tools: list failures and read traces and evaluations of **development** cases, read the parent version, list primitives, dry-run a tool spec, write a draft into its own sandbox folder, run the validator, finish. At most 25 steps and 20 model calls. It cannot benchmark, gate or activate. |
+| Validator | code | Schema, only built-in tools or valid specs, limits inside fixed bounds, no label text, case id or incident title, a filled-in change spec, and a real difference from the parent. |
+| Benchmark | code | Parent and candidate on the same cases: development first, then held out. A finished parent benchmark with the same model, files and case set is reused. |
+| Gate | code | No regression on dev or held-out, at least one improvement, held-out must have run. It can only ask for approval. |
+| Human approval | person | A LangGraph interrupt. Approve or Reject in the Live screen. |
+| Activate | code | Through the existing promotion guard. Versions are read from disk on every call, so no restart. |
+
+**Dynamic loading.** Generated versions live in `backend/agent_config/generated/<version>/` (`investigator.json`, `system.md`, `tools/*.json`, `CHANGE_SPEC.md`). Tools are JSON specs of up to four steps over six vetted read-only primitives. Nothing the improver writes is executed as code. A new primitive is new product code, written by a developer.
+
+**Label isolation.** The improver's tools refuse held-out cases; it sees held-out results only as pass counts. The validator rejects drafts that carry label text.
+
+**What is real and what is not (as of 1 Dec, 15:00 UTC).**
+- Built and exercised with a **scripted model** (a test double, no real model): the whole graph from improve to activation, in a copy of the database. Its output is not a result and is not shown as one.
+- **No orchestrator run with the real model has been recorded yet.** The free-model quota was 47 of 1000 requests at 10:38 UTC; one loop needs about 140 requests in the worst case. Verification with the real model is planned for 2 Dec. Until then, no claim is made that the improver agent can produce a version that scores better.
+- The optional Challenger agent was not built.
+- Held-out real AWS cases are not part of the default loop (each costs up to 10 requests per version). The gate says so when they did not run.
+
 ## 1b. Frankenstein: the stitched parts
 ![The parts of IncidentIQ and the saved records that pass between them](media/anatomy.png)
 *The /about page (and the Cases page) draw this live. Each dashed seam is a saved record.*
 
 | Part | What it is made of | Why it does not mix with the others on its own |
 |---|---|---|
-| Investigator | A hosted language model (free tier) with read-only tools | Probabilistic. Writes plausible text whether or not it is right. |
-| Detector | Fixed rules (error bursts, baseline shifts, metric jumps) | Deterministic. Cannot explain anything. |
-| Judge | Plain code, no model calls (evaluator 1.2.0) | Deterministic. Rejects any claim without a real, opened evidence row. |
-| Promotion gate | Rules over benchmark results | Deterministic. Needs held-out improvement or a written reason. |
+| Investigator agent | A hosted language model with read-only tools | Probabilistic. Writes plausible text whether or not it is right. |
+| Improver agent | A second language-model agent that drafts JSON and text | Probabilistic. Cannot be trusted with its own report card. |
+| Detector | Fixed rules | Deterministic. Cannot explain anything. |
+| Referee | Plain code, no model calls | Deterministic. Rejects any claim without a real, opened evidence row. |
+| Validator and gate | Plain code | Deterministic. Refuse drafts and promotions that break the rules. |
+| Human approval | A person, through a LangGraph interrupt | Slow on purpose. The only way to activate a version. |
 | Evidence store and component graph | SQLite, redacted at import, with the dataset's recorded dependencies | Neutral ground that every other part reads. |
-| Data | The public PetShop dataset (real AWS metrics), synthetic training cases with known causes, user imports with no known cause | Known causes are visible only to the judge, never to the investigator. |
-| Kiro | Specs, steering, hooks and custom agents that write the next investigator version as files | Builds, but never decides: a person reviews each proposal and the gate decides promotion. |
+| Data | The public PetShop dataset (real AWS metrics), synthetic training cases with known causes, user imports with no known cause | Known causes are visible only to the referee, never to the agents. |
 
-The unexpected part: the unreliable part (a language model) becomes trustworthy only because a different kind of part (a referee made of plain code) refuses what it cannot verify, and a third kind (Kiro with a human review) improves it between measurements.
+The unexpected part: two unreliable agents become trustworthy only because different kinds of parts (a referee, a validator and a gate made of plain code, and a person) refuse what they cannot verify.
 
-The Lab is the same story as a running diagram: `docs/media/machine.png`, at `/lab`. One case can be sent through all eleven stages, and each stage opens its detail.
+**How Kiro was used.** Kiro is the tool this product was built with: its specs, steering, hooks and custom agents wrote the code. It is not a runtime part, and no screen calls anything "Kiro" except one provenance note on the About page.
+
+The Lab is the same story as a running diagram: `docs/media/machine.png`, at `/lab`. The Live screen at `/live` runs the loop.
 
 ## 1c. Best Startup: the buyer, the gap, the evidence
 **Intended buyer (a hypothesis, not a customer).** Platform and SRE teams that are evaluating AI SRE agents and need to know whether an agent's root-cause claims can be trusted.
@@ -50,7 +85,7 @@ The Lab is the same story as a running diagram: `docs/media/machine.png`, at `/l
 | Time | Screen | What is said and shown |
 |---|---|---|
 | 0:00 | Cases page, anatomy diagram | Name the parts in the first 20 seconds: a language model, fixed-rule detector, plain-code judge, promotion gate, SQLite evidence, a public AWS dataset, and Kiro. "Each part checks or feeds another." |
-| 0:20 | Lab, "The machine" | Pick the featured real AWS case and press "Send it through". The token travels stage by stage; each part shows this case's own value. |
+| 0:20 | Live | Start a replay of a real AWS issue. The detector fires, the investigator agent works (tool calls scroll by), the referee scores it. If it fails, the improver agent drafts a version: change spec, instruction diff, new tool spec. Show the validator, the benchmarks and the gate, then Approve. Use a run recorded with the real model; label any other as a replay of a saved run. |
 | 1:00 | Case File: replay, then the proof chain | Replay of a saved run (labelled as saved). Then the proof chain: raw data, rows the investigator opened, claims, verdict. Point at the claim hanging with no evidence. |
 | 1:50 | Verdict chapter | The judge's verdict line by line, including "Proven, with unsupported claims". |
 | 2:20 | Benchmarks: evolution tree, heatmap | v1 to v5 with what changed, solved counts and the promotion gate. v5 is shown as not run yet. |

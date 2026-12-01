@@ -1,0 +1,186 @@
+"""Orchestrator runs, their event stream, human approval, and live replays of dataset issues. Local development; public read-only mode blocks every POST."""
+from __future__ import annotations
+import asyncio
+import json
+from datetime import datetime
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
+from sse_starlette.sse import EventSourceResponse
+from .improvement import proposals, versions
+from .live import replay
+from .orchestrator import service, store
+
+router = APIRouter()
+CODES = {"not_found": 404, "invalid": 422, "conflict": 409}
+
+
+class _In(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ReplayIn(_In):
+    dataset: str = Field(default="petshop", max_length=20)
+    issue: str | None = Field(default=None, max_length=200)
+    speed: float = Field(default=1.0, ge=1.0, le=120.0)
+
+
+class RunIn(_In):
+    mode: str = Field(max_length=20)
+    incident_id: str | None = Field(default=None, max_length=200)
+    replay: ReplayIn | None = None
+    proposal_id: str | None = Field(default=None, max_length=64)
+    heldout_petshop_cases: int = Field(default=0, ge=0, le=16)
+
+
+class DecisionIn(_In):
+    reason: str = Field(default="", max_length=500)
+
+
+def _fail(exc: Exception):
+    raise HTTPException(CODES.get(getattr(exc, "code", "invalid"), 422), str(exc)) from exc
+
+
+def _latest_by_kind(run_id: str) -> dict:
+    """The last event of each kind, so a client can draw the current picture without reading every event."""
+    out: dict = {}
+    after = 0
+    while True:
+        batch = store.events_after(run_id, after, 500)
+        if not batch:
+            return out
+        for e in batch:
+            out[e["kind"]] = {"id": e["id"], "node": e["node"], "at": e["at"], **e["data"]}
+            after = e["id"]
+
+
+def _view(run: dict) -> dict:
+    cand = run.get("candidate_version") or (run.get("state") or {}).get("candidate_version")
+    info = versions.get_version(cand) if cand else None
+    rep = replay.get(run["replay_id"]) if run.get("replay_id") else None
+    return {**run, "latest": _latest_by_kind(run["id"]), "candidate": info, "replay": rep}
+
+
+@router.post("/api/orchestrator/runs", status_code=202)
+def start_run(body: RunIn):
+    try:
+        rep = None
+        incident_id, replay_id = body.incident_id, None
+        if body.replay is not None:
+            rep = replay.start(body.replay.dataset, body.replay.issue, body.replay.speed)
+            incident_id, replay_id = rep["incident_id"], rep["id"]
+        try:
+            run = service.start(body.mode, incident_id=incident_id, replay_id=replay_id, proposal_id=body.proposal_id, options={"heldout_petshop_cases": body.heldout_petshop_cases})
+        except Exception:
+            if rep:
+                replay.request_stop(rep["id"])
+            raise
+        if rep:
+            replay._update(rep["id"], orchestrator_run_id=run["id"])
+        return _view(run)
+    except (service.OrchestratorError, replay.ReplayError) as exc:
+        _fail(exc)
+
+
+@router.get("/api/orchestrator/runs")
+def list_runs():
+    runs = store.list_runs(50)
+    return {"items": [{k: r[k] for k in ("id", "created_at", "updated_at", "mode", "status", "incident_id", "active_version", "candidate_version", "proposal_id", "replay_id", "error")}
+                      | {"outcome": (r.get("state") or {}).get("outcome")} for r in runs]}
+
+
+@router.get("/api/orchestrator/runs/{run_id}")
+def get_run(run_id: str):
+    run = store.get_run(run_id)
+    if run is None:
+        raise HTTPException(404, "Unknown run")
+    return _view(run)
+
+
+@router.get("/api/orchestrator/runs/{run_id}/events")
+async def run_events(run_id: str, after: int = Query(default=0, ge=0), replay_speed: float | None = Query(default=None, ge=0.5, le=60)):
+    """Server-Sent Events. A finished run streams its stored events and then an `end` event. With replay_speed the stored events are paced by their original timing."""
+    if store.get_run(run_id) is None:
+        raise HTTPException(404, "Unknown run")
+
+    async def gen():
+        last, prev_at = after, None
+        while True:
+            batch = store.events_after(run_id, last)
+            for e in batch:
+                if replay_speed and prev_at is not None:
+                    gap = (datetime.fromisoformat(e["at"]) - prev_at).total_seconds()
+                    await asyncio.sleep(max(0.0, min(gap / replay_speed, 1.5)))
+                prev_at = datetime.fromisoformat(e["at"])
+                last = e["id"]
+                yield {"id": str(e["id"]), "event": e["kind"], "data": json.dumps(e)}
+            run = store.get_run(run_id)
+            if not batch and run and run["status"] in ("completed", "failed"):
+                yield {"event": "end", "data": json.dumps({"status": run["status"]})}
+                return
+            if not batch:
+                await asyncio.sleep(0.4)
+
+    return EventSourceResponse(gen(), ping=15)
+
+
+@router.post("/api/orchestrator/runs/{run_id}/approve")
+def approve(run_id: str, body: DecisionIn | None = None):
+    try:
+        return _view(service.decide(run_id, True, (body.reason if body else "")))
+    except service.OrchestratorError as exc:
+        _fail(exc)
+
+
+@router.post("/api/orchestrator/runs/{run_id}/reject")
+def reject(run_id: str, body: DecisionIn | None = None):
+    try:
+        return _view(service.decide(run_id, False, (body.reason if body else "")))
+    except service.OrchestratorError as exc:
+        _fail(exc)
+
+
+@router.post("/api/proposals/{pid}/improve-with-agent", status_code=202)
+def improve_from_proposal(pid: str):
+    """'Improve with agent': an improve-only run that starts from a saved proposal's failures."""
+    p = proposals.get(pid)
+    if p is None:
+        raise HTTPException(404, "Unknown proposal")
+    try:
+        return _view(service.start("improve_only", proposal_id=pid))
+    except service.OrchestratorError as exc:
+        _fail(exc)
+
+
+# ---------------------------------------------------------------- live replays
+@router.get("/api/live/candidates")
+def live_candidates(dataset: str = Query(default="petshop", max_length=20)):
+    items = [{"id": c["id"], "title": c["title"], "events": c["event_count"]} for c in replay.source_candidates(dataset)]
+    used = {r["source_incident_id"] for r in replay.list_replays(500)}
+    return {"dataset": dataset, "items": [{**i, "replayed": i["id"] in used} for i in items]}
+
+
+@router.get("/api/live/replays")
+def live_replays():
+    return {"items": replay.list_replays(30)}
+
+
+@router.get("/api/live/replays/{rid}")
+def live_replay(rid: str):
+    r = replay.get(rid)
+    if r is None:
+        raise HTTPException(404, "Unknown replay")
+    return r
+
+
+@router.post("/api/live/replays", status_code=202)
+def start_live(body: ReplayIn):
+    """Starts a replay and an orchestrator run in live mode on it."""
+    return start_run(RunIn(mode="live", replay=body))
+
+
+@router.post("/api/live/replays/{rid}/stop")
+def stop_live(rid: str):
+    if replay.get(rid) is None:
+        raise HTTPException(404, "Unknown replay")
+    replay.request_stop(rid)
+    return replay.get(rid)
