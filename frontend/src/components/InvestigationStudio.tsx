@@ -6,6 +6,7 @@ import { Play, Square } from 'lucide-react'
 import { api, isActive, type Health, type Run, type Step } from '@/lib/api'
 import { hrefFor, useNavigate } from '@/lib/nav'
 import { RunReport, StatusBadge } from './RunReport'
+import { IdChip } from '@/components/ui'
 import { TraceView } from './TraceView'
 import { isReadOnly, writeGuard } from './readOnly'
 
@@ -75,7 +76,7 @@ export function InvestigationStudio({ incidentId, runId, health, onChanged, poll
 
   return <section className="studio">
     <div className="panel">
-      <div className="panel-title"><div><h2>AI Investigation Studio</h2><small>Incident {incidentId}. Read-only tools, bounded steps, every step saved.</small></div>
+      <div className="panel-title"><div><h2>AI Investigation Studio</h2><small>Read-only tools, bounded steps, every step saved.</small></div>
         <div className="actions">
           {run && isActive(run.status) && <button type="button" className="ghost" {...writeGuard(readOnly)} onClick={() => void cancel()}><Square size={14} /> Cancel</button>}
           <button type="button" className="primary" {...writeGuard(readOnly, busy || !!disabledReason)} onClick={() => void start()}><Play size={14} />{busy ? 'Starting…' : 'Run investigation'}</button>
@@ -91,7 +92,7 @@ export function InvestigationStudio({ incidentId, runId, health, onChanged, poll
       </div>
     </div>
     {run && <div className="panel">
-      <div className="panel-title"><div><h2>Report</h2><small>Run {run.id}</small></div>
+      <div className="panel-title"><div><h2>Report</h2><small><IdChip label="inspect run" id={run.id} /></small></div>
         {!isActive(run.status) && <Link className="primary linkbtn" href={hrefFor({ screen: 'evaluation', incidentId, runId: run.id })}>Evaluate this run →</Link>}</div>
       <RunReport run={run} />
       <div className="panel-title sub"><h2>Tool trace</h2><small>{steps.length} step(s) saved</small></div>

@@ -65,7 +65,7 @@ type Props = {
   onFlaggedChange: (ids: ReadonlySet<string> | null) => void
 }
 
-const TONE = { ok: 'border-[#2f7a5a] bg-[#1f4235] text-[#8fe0bb]', neutral: 'border-[#5b5580] bg-[#2d2a3a] text-[#c5bff0]', bad: 'border-[#874e54] bg-[#38252b] text-[#f4b6b7]', warn: 'border-[#6b5a33] bg-[#332d1e] text-[#f0d9a3]' }
+const TONE = { ok: 'border-proof bg-proof-soft text-proof', neutral: 'border-claim bg-surface-3 text-claim', bad: 'border-danger bg-danger-soft text-danger', warn: 'border-judge bg-judge-soft text-judge' }
 
 /**
  * Colour of the verification pill. Success green is only for a verified evaluation that has a score and was not capped: "Verified" beside "Not scored"
@@ -113,55 +113,55 @@ export function TrustLens({ incidentId, run, loadedIds, capped, selectedId, onSe
   const placeholders = latest?.metrics.filter(m => (m.id === 'investigation_coverage' || m.id === 'hypothesis_quality') && m.status === 'not_applicable').map(m => m.id.replace(/_/g, ' ')) ?? []
 
   return <section className="panel flex min-w-0 flex-col p-4 text-xs" aria-label="Trust Lens">
-    <h3 className="font-display text-sm text-[#d3e1ec]">Trust Lens</h3>
-    <p className="mt-1 text-[11px] text-[#8399ad]">The latest saved evaluation of the selected run, read from the stored record. Deterministic checks of evidence and process; no model is called here.</p>
-    {confidence && <p className="mt-2 rounded-md border border-[#6b5a33] bg-[#332d1e] px-3 py-2 text-[11.5px] text-[#f0d9a3]" data-testid="trust-confidence">
+    <h3 className="font-sans font-semibold text-sm text-fg">Trust Lens</h3>
+    <p className="mt-1 text-xs text-fg-2">The latest saved evaluation of the selected run, read from the stored record. Deterministic checks of evidence and process; no model is called here.</p>
+    {confidence && <p className="mt-2 rounded-md border border-judge bg-judge-soft px-3 py-2 text-xs text-judge" data-testid="trust-confidence">
       Model confidence {confidence} is self-reported by the model, not independently verified. It is not a verification result.</p>}
 
     {!run && <p className="empty" role="status">No saved run is selected, so there is no evaluation to show.</p>}
     {run && !finished && <p className="warn-box mt-3" role="status">This run has not finished ({run.status}). Evaluation is a separate step that happens after a run finishes.</p>}
     {state.phase === 'loading' && <p className="empty motion-safe:animate-pulse" role="status">Loading saved evaluations…</p>}
     {state.phase === 'error' && <div className="mt-3"><div className="error" role="alert">Could not load evaluations: {state.message}</div><button type="button" className="ghost" onClick={() => setAttempt(n => n + 1)}>Try again</button></div>}
-    {state.phase === 'ready' && !latest && <div className="mt-3 rounded-lg border border-[#27384b] bg-[#101a27] p-3" role="status">
+    {state.phase === 'ready' && !latest && <div className="mt-3 rounded-lg border border-hairline bg-surface-2 p-3" role="status">
       <b>No evaluation yet.</b>
-      <p className="mt-1 text-[#9daebe]">This saved run has not been evaluated. Evaluation is a separate step, and this screen cannot start it. Nothing here is scored or verified until it is done.</p></div>}
+      <p className="mt-1 text-fg-2">This saved run has not been evaluated. Evaluation is a separate step, and this screen cannot start it. Nothing here is scored or verified until it is done.</p></div>}
 
     {latest && view && <>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-        <span className={'rounded-full border px-3 py-1 text-[11.5px] ' + TONE[tone]} data-testid="trust-status" data-status={latest.verificationStatus} data-tone={tone}>Verification: {view.label}</span>
+        <span className={'rounded-full border px-3 py-1 text-xs ' + TONE[tone]} data-testid="trust-status" data-status={latest.verificationStatus} data-tone={tone}>Verification: {view.label}</span>
         <div data-testid="trust-score">{latest.overallScore !== null
-          ? <><strong className="font-display text-2xl">{latest.overallScore.toFixed(1)}</strong>{' '}<span className="text-[#8ea5b8]">/ 100</span>{latest.capApplied && <span className="ml-1.5 text-[11.5px] text-[#f0d9a3]">(capped)</span>}</>
-          : <><strong className="font-display text-base text-[#9daebe]">Not scored</strong><span className="text-[11.5px] text-[#9daebe]"> — {noDiagnosis ? 'no answer to score' : 'no overall score was stored'}</span></>}</div>
+          ? <><strong className="font-display text-2xl">{latest.overallScore.toFixed(1)}</strong>{' '}<span className="text-fg-2">/ 100</span>{latest.capApplied && <span className="ml-1.5 text-xs text-judge">(capped)</span>}</>
+          : <><strong className="font-sans font-semibold text-base text-fg-2">Not scored</strong><span className="text-xs text-fg-2"> — {noDiagnosis ? 'no answer to score' : 'no overall score was stored'}</span></>}</div>
       </div>
-      <p className="mt-2 text-[11.5px] text-[#c9d6e4]">{view.detail}</p>
+      <p className="mt-2 text-xs text-fg">{view.detail}</p>
       {!view.known && <p className="warn-box mt-2" role="note">Unknown status “{latest.verificationStatus}”. Shown as served; it is not treated as verified.</p>}
-      {latest.capApplied && <p className="mt-2 rounded-lg border-2 border-[#d4a05c] bg-[#332d1e] px-3 py-2 text-[12px] font-semibold text-[#f6dfaa]" role="note" data-testid="trust-cap">Score cap applied: a critical failure limited this score.</p>}
-      {latest.scoreNote && <p className="mt-2 text-[11.5px] text-[#9daebe]" data-testid="trust-score-note">{latest.scoreNote}</p>}
-      {state.phase === 'ready' && state.items.length > 1 && <p className="mt-1 text-[11px] text-[#7d92a6]">{state.items.length} evaluations are saved for this run; the latest is shown.</p>}
+      {latest.capApplied && <p className="mt-2 rounded-lg border-2 border-judge bg-judge-soft px-3 py-2 text-[12px] font-semibold text-judge" role="note" data-testid="trust-cap">Score cap applied: a critical failure limited this score.</p>}
+      {latest.scoreNote && <p className="mt-2 text-xs text-fg-2" data-testid="trust-score-note">{latest.scoreNote}</p>}
+      {state.phase === 'ready' && state.items.length > 1 && <p className="mt-1 text-xs text-fg-2">{state.items.length} evaluations are saved for this run; the latest is shown.</p>}
       {withheld > 0 && <p className="warn-box mt-2" role="note">{withheld} metric{withheld === 1 ? ' is' : 's are'} withheld for this case. No value is available for {withheld === 1 ? 'it' : 'them'}, and nothing is inferred about {withheld === 1 ? 'it' : 'them'}.</p>}
 
-      <section className="mt-3" aria-label="Evaluation failures"><h4 className="mb-1 text-[10px] uppercase tracking-[.12em] text-[#7d92a6]">Failures ({latest.failures.length})</h4>
-        {latest.failures.length === 0 ? <p className="text-[#9daebe]">{latest.overallScore !== null ? 'No failures were recorded by the deterministic metrics.' : 'No failures were recorded. This run was not scored.'}</p>
-          : <ul style={{ listStyle: 'none', paddingLeft: 0 }} className="m-0">{latest.failures.map((f, i) => <li key={i} className="border-b border-[#1f2d3d] py-2">
-            <div className="flex flex-wrap items-center gap-2"><code className="text-[#f4b6b7]">{f.code}</code>{f.severity && <small className="text-[#7d92a6]">{f.severity}</small>}</div>
-            {f.message && <p className="mt-0.5 text-[#dce9f2]">{f.message}</p>}
-            {f.steps.length > 0 && <small className="text-[#7d92a6]">Trace steps: {f.steps.map(s => '#' + s).join(', ')}</small>}
-            {f.evidenceIds.length > 0 && <div className="mt-1 flex flex-wrap items-center gap-2"><span className="text-[#f0b45a]">Flagged by evaluator:</span>{chips(f.evidenceIds)}</div>}</li>)}</ul>}
+      <section className="mt-3" aria-label="Evaluation failures"><h4 className="mb-1 text-xs uppercase tracking-[.12em] text-fg-2">Failures ({latest.failures.length})</h4>
+        {latest.failures.length === 0 ? <p className="text-fg-2">{latest.overallScore !== null ? 'No failures were recorded by the deterministic metrics.' : 'No failures were recorded. This run was not scored.'}</p>
+          : <ul style={{ listStyle: 'none', paddingLeft: 0 }} className="m-0">{latest.failures.map((f, i) => <li key={i} className="border-b border-hairline py-2">
+            <div className="flex flex-wrap items-center gap-2"><code className="text-danger">{f.code}</code>{f.severity && <small className="text-fg-2">{f.severity}</small>}</div>
+            {f.message && <p className="mt-0.5 text-fg">{f.message}</p>}
+            {f.steps.length > 0 && <small className="text-fg-2">Trace steps: {f.steps.map(s => '#' + s).join(', ')}</small>}
+            {f.evidenceIds.length > 0 && <div className="mt-1 flex flex-wrap items-center gap-2"><span className="text-judge">Flagged by evaluator:</span>{chips(f.evidenceIds)}</div>}</li>)}</ul>}
       </section>
 
-      <section className="mt-3" aria-label="Evaluation metrics"><h4 className="mb-1 text-[10px] uppercase tracking-[.12em] text-[#7d92a6]">Metrics ({latest.metrics.length})</h4>
-        {latest.metrics.length === 0 ? <p className="text-[#9daebe]">No metrics were stored.</p>
-          : <ul style={{ listStyle: 'none', paddingLeft: 0 }} className="m-0">{latest.metrics.map(m => <li key={m.id} className="border-b border-[#1f2d3d] py-1.5" data-metric={m.id}>
-            <div className="flex flex-wrap items-center gap-2"><span className={'mstatus ' + m.status}>{METRIC_STATUS[m.status] ?? `${m.status} (unrecognised)`}</span><b className="text-[#dce9f2]">{m.id.replace(/_/g, ' ')}</b>
-              {m.value !== null && m.status !== 'withheld' && <span className="ml-auto text-[#9bb0c0]">{Math.round(m.value * 100)}%</span>}</div>
-            {m.evidenceIds.length > 0 && <div className="mt-1 flex flex-wrap items-center gap-2"><span className="text-[#7d92a6]">{m.status === 'fail' ? 'Flagged by evaluator:' : 'Evidence referenced:'}</span>{chips(m.evidenceIds)}</div>}</li>)}</ul>}
-        {placeholders.length > 0 && <p className="mt-1 text-[11px] text-[#7d92a6]">The {placeholders.join(' and ')} metric{placeholders.length === 1 ? ' is' : 's are'} not computed by this evaluator version. No value is shown.</p>}
+      <section className="mt-3" aria-label="Evaluation metrics"><h4 className="mb-1 text-xs uppercase tracking-[.12em] text-fg-2">Metrics ({latest.metrics.length})</h4>
+        {latest.metrics.length === 0 ? <p className="text-fg-2">No metrics were stored.</p>
+          : <ul style={{ listStyle: 'none', paddingLeft: 0 }} className="m-0">{latest.metrics.map(m => <li key={m.id} className="border-b border-hairline py-1.5" data-metric={m.id}>
+            <div className="flex flex-wrap items-center gap-2"><span className={'mstatus ' + m.status}>{METRIC_STATUS[m.status] ?? `${m.status} (unrecognised)`}</span><b className="text-fg">{m.id.replace(/_/g, ' ')}</b>
+              {m.value !== null && m.status !== 'withheld' && <span className="ml-auto text-fg-2">{Math.round(m.value * 100)}%</span>}</div>
+            {m.evidenceIds.length > 0 && <div className="mt-1 flex flex-wrap items-center gap-2"><span className="text-fg-2">{m.status === 'fail' ? 'Flagged by evaluator:' : 'Evidence referenced:'}</span>{chips(m.evidenceIds)}</div>}</li>)}</ul>}
+        {placeholders.length > 0 && <p className="mt-1 text-xs text-fg-2">The {placeholders.join(' and ')} metric{placeholders.length === 1 ? ' is' : 's are'} not computed by this evaluator version. No value is shown.</p>}
       </section>
 
-      <p className="mt-3 text-[11px] text-[#7d92a6]">Evaluator {latest.evaluatorVersion ?? 'unknown'} · scoring {latest.scoringVersion ?? 'unknown'}{latest.scoringHash ? ` (${latest.scoringHash.slice(0, 8)})` : ''} · agent config {latest.agentVersion ?? 'unknown'}
+      <p className="mt-3 text-xs text-fg-2">Evaluator {latest.evaluatorVersion ?? 'unknown'} · scoring {latest.scoringVersion ?? 'unknown'}{latest.scoringHash ? ` (${latest.scoringHash.slice(0, 8)})` : ''} · agent config {latest.agentVersion ?? 'unknown'}
         {latest.createdAt && (() => { const ms = parseTimeMs(latest.createdAt); return ` · evaluated ${ms === null ? latest.createdAt : formatUtc(ms)} UTC` })()}</p>
     </>}
 
-    {run && <Link className="mt-3 w-fit text-[11.5px]" href={hrefFor({ screen: 'evaluation', incidentId, runId: run.id })}>Open the Evaluation Lab for the full scorecard</Link>}
+    {run && <Link className="mt-3 w-fit text-xs" href={hrefFor({ screen: 'evaluation', incidentId, runId: run.id })}>Open the Evaluation Lab for the full scorecard</Link>}
   </section>
 }

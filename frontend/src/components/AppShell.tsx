@@ -1,86 +1,119 @@
 'use client'
-
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import type { ReactNode } from 'react'
-import { Activity, AlertTriangle, Bell, ClipboardCheck, Database, GitCompareArrows, Network, Radar, RefreshCw, ScanSearch, ShieldAlert } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Activity, AlertTriangle, Bell, ChevronDown, ClipboardCheck, Database, FolderOpen, GitCompareArrows, Network, Radar, RefreshCw, ScanSearch, ShieldAlert } from 'lucide-react'
+import { AnimatePresence, LayoutGroup, motion } from '@/components/motion'
 import { hrefFor, parsePath } from '@/lib/nav'
 import { useApp } from './AppProvider'
+import { emitTour, GuidedTour } from './tour/GuidedTour'
+import { easeOut } from '@/lib/theme'
+
+/** Click-outside + Escape for popovers. */
+function useDismiss(open: boolean, close: () => void) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const down = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) close() }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
+    document.addEventListener('mousedown', down); document.addEventListener('keydown', key)
+    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key) }
+  }, [open, close])
+  return ref
+}
+
+function Popover({ children }: { children: ReactNode }) {
+  return <motion.div initial={{ opacity: 0, y: -6, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18, ease: easeOut }}
+    className="absolute right-0 top-full z-50 mt-2 min-w-[260px] rounded-xl border border-hairline bg-surface-2 p-2 shadow-edge shadow-black/50">{children}</motion.div>
+}
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { incidents, health, connected, error, reliability, reload, refreshStats, unread, refreshNotifications } = useApp()
-  const route = parsePath(usePathname() ?? '/')
+  const { incidents, health, connected, error, reload, refreshStats, unread, refreshNotifications } = useApp()
+  const pathname = usePathname() ?? '/'
+  const route = parsePath(pathname)
   const routeIncident = 'incidentId' in route ? route.incidentId : undefined
   const activeId = (routeIncident && incidents.some(i => i.id === routeIncident) ? routeIncident : incidents[0]?.id) ?? ''
-  const nav = [
-    { screen: 'incidents', label: 'Incident Explorer', icon: <Activity size={17} />, href: hrefFor({ screen: 'incidents', incidentId: activeId || undefined }) },
-    { screen: 'detection', label: 'Detection & Incident', icon: <Radar size={17} />, href: activeId ? hrefFor({ screen: 'detection', incidentId: activeId }) : '/incidents' },
-    { screen: 'xray', label: 'Incident X-Ray', icon: <ScanSearch size={17} />, href: activeId ? hrefFor({ screen: 'xray', incidentId: activeId }) : '/incidents' },
-    { screen: 'graph', label: 'Evidence Graph', icon: <Network size={17} />, href: activeId ? hrefFor({ screen: 'graph', incidentId: activeId }) : '/incidents' },
-    { screen: 'investigate', label: 'AI Investigation', icon: <ShieldAlert size={17} />, href: activeId ? hrefFor({ screen: 'investigate', incidentId: activeId }) : '/incidents' },
-    { screen: 'evaluation', label: 'Evaluation Lab', icon: <ClipboardCheck size={17} />, href: activeId ? hrefFor({ screen: 'evaluation', incidentId: activeId }) : '/incidents' },
-    { screen: 'improvements', label: 'Improvement Loop', icon: <GitCompareArrows size={17} />, href: '/improvements' },
-    { screen: 'sources', label: 'Data Sources', icon: <Database size={17} />, href: '/sources' },
-  ]
-  const compact = route.screen === 'xray'
-  const stat = 'flex flex-col gap-1 rounded-xl border border-[#27384b] bg-[#141d2a] px-5 py-4'
+  const [labOpen, setLabOpen] = useState(false)
+  const [statusOpen, setStatusOpen] = useState(false)
+  const labRef = useDismiss(labOpen, () => setLabOpen(false))
+  const statusRef = useDismiss(statusOpen, () => setStatusOpen(false))
+  useEffect(() => { setLabOpen(false); setStatusOpen(false) }, [pathname])
 
-  return <div className="flex min-h-screen max-[680px]:block">
-    <aside className="flex w-[245px] shrink-0 flex-col border-r border-line bg-sidebar px-3.5 py-6 max-[1020px]:w-[195px] max-[680px]:w-auto max-[680px]:p-3">
-      <div className="flex items-center gap-3 px-2.5 pb-10 max-[680px]:pb-3">
-        <div className="grid size-[38px] place-items-center rounded-xl bg-[#204b58] text-[#93efcd]"><Activity size={19} /></div>
-        <div><b className="font-display text-lg tracking-tight">IncidentIQ</b><small className="mt-1 block text-[9px] tracking-[.14em] text-[#94a8bc]">LOCAL M5 • NEXT.JS</small></div>
-      </div>
-      <div className="px-3 pb-3 text-[10px] tracking-[.16em] text-[#718ca5] max-[680px]:hidden">WORKSPACE</div>
-      <nav aria-label="Primary" className="flex flex-col max-[680px]:hidden">
-        {nav.map(n => <Link key={n.screen} href={n.href} aria-current={route.screen === n.screen ? 'page' : undefined}
-          className={'flex items-center gap-3 rounded-lg p-3 text-[13px] no-underline hover:no-underline ' + (route.screen === n.screen ? 'bg-[#203c44] text-[#a6f3dc]' : 'text-[#b2c1d5] hover:bg-white/5')}>{n.icon} {n.label}</Link>)}
-      </nav>
-      <div className="mt-auto border-t border-[#29374a] px-2.5 pt-5 text-xs text-[#b8c8d5] max-[680px]:hidden">
-        <span className={'mr-2 inline-block size-[7px] rounded-full ' + (connected ? 'bg-[#68dbab]' : 'bg-[#e89b68]')} />{connected ? 'Local API connected' : 'API disconnected'}
-        <small className="mt-2.5 block leading-relaxed text-[#75889a]">{health ? (health.ai_investigator_available ? 'Model configured on the backend.' : health.ai_investigator_reason) : 'Unknown'}</small>
-        {health && <small className="mt-1 block text-[#75889a]">Evaluator {health.evaluator_version}</small>}
-      </div>
-    </aside>
-    <main className={'min-w-0 max-w-[1600px] flex-1 ' + (compact ? 'px-6 py-3 max-[680px]:px-3.5 max-[680px]:py-3' : 'px-12 py-10 max-[1020px]:px-6 max-[680px]:px-3.5 max-[680px]:py-6')}>
-      {compact ? <>
-        <header className="mb-2 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="font-display text-base font-semibold leading-tight tracking-tight">Observe the evidence. <span className="text-mint">Test the diagnosis.</span></h1>
-            {!health?.read_only && <p className="mt-0.5 text-[11px] text-[#8399ad]">Local development only; the API is unauthenticated.</p>}
+  const isStory = route.screen === 'cases' || route.screen === 'case' || route.screen === 'benchmarks'
+  const lab = [
+    { screen: 'incidents', label: 'Incident Explorer', icon: <Activity size={16} />, href: hrefFor({ screen: 'incidents', incidentId: activeId || undefined }) },
+    { screen: 'detection', label: 'Detection & Incident', icon: <Radar size={16} />, href: activeId ? hrefFor({ screen: 'detection', incidentId: activeId }) : '/incidents' },
+    { screen: 'xray', label: 'Incident X-Ray', icon: <ScanSearch size={16} />, href: activeId ? hrefFor({ screen: 'xray', incidentId: activeId }) : '/incidents' },
+    { screen: 'graph', label: 'Evidence Graph', icon: <Network size={16} />, href: activeId ? hrefFor({ screen: 'graph', incidentId: activeId }) : '/incidents' },
+    { screen: 'investigate', label: 'AI Investigation', icon: <ShieldAlert size={16} />, href: activeId ? hrefFor({ screen: 'investigate', incidentId: activeId }) : '/incidents' },
+    { screen: 'evaluation', label: 'Evaluation Lab', icon: <ClipboardCheck size={16} />, href: activeId ? hrefFor({ screen: 'evaluation', incidentId: activeId }) : '/incidents' },
+    { screen: 'improvements', label: 'Improvement Loop', icon: <GitCompareArrows size={16} />, href: '/improvements' },
+    { screen: 'sources', label: 'Data Sources', icon: <Database size={16} />, href: '/sources' },
+    { screen: 'notifications', label: 'Notifications', icon: <Bell size={16} />, href: '/notifications', badge: unread },
+  ]
+  const inLab = !isStory
+  const compact = route.screen === 'xray'
+  const navLink = (active: boolean) => 'relative rounded-lg px-3 py-1.5 text-[13px] no-underline transition-colors hover:no-underline ' + (active ? 'text-fg' : 'text-fg-2 hover:text-fg')
+  const readOnly = !!health?.read_only
+  const model = (health as (typeof health & { model?: { policy: string; model_id: string; verified: boolean } }) | null)?.model
+
+  return <LayoutGroup>
+    <header className="sticky top-0 z-30 border-b border-hairline bg-bg/75 backdrop-blur-xl">
+      <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-2 px-5 max-[680px]:px-3">
+        <Link href="/" className="mr-3 flex items-center gap-2.5 text-fg no-underline hover:no-underline" aria-label="IncidentIQ, all cases">
+          <span className="grid size-8 place-items-center rounded-lg border border-proof/40 bg-proof-soft text-proof"><Activity size={17} /></span>
+          <b className="font-display text-[22px] font-normal tracking-tight max-[420px]:hidden">IncidentIQ</b>
+        </Link>
+        <nav aria-label="Primary" className="flex items-center">
+          <Link href="/" className={navLink(route.screen === 'cases' || route.screen === 'case')} aria-current={route.screen === 'cases' || route.screen === 'case' ? 'page' : undefined}>
+            Cases{(route.screen === 'cases' || route.screen === 'case') && <motion.span layoutId="nav-underline" className="absolute inset-x-3 -bottom-[13px] h-px bg-proof" />}</Link>
+          <Link href="/benchmarks" className={navLink(route.screen === 'benchmarks')} aria-current={route.screen === 'benchmarks' ? 'page' : undefined}>
+            Benchmarks{route.screen === 'benchmarks' && <motion.span layoutId="nav-underline" className="absolute inset-x-3 -bottom-[13px] h-px bg-proof" />}</Link>
+          <div ref={labRef} className="relative">
+            <button type="button" aria-haspopup="menu" aria-expanded={labOpen} onClick={() => setLabOpen(o => !o)}
+              className={navLink(inLab) + ' inline-flex items-center gap-1'}>Lab<ChevronDown size={14} className={'transition-transform ' + (labOpen ? 'rotate-180' : '')} />
+              {inLab && <motion.span layoutId="nav-underline" className="absolute inset-x-3 -bottom-[13px] h-px bg-proof" />}</button>
+            <AnimatePresence>{labOpen && <Popover>
+              <div className="px-2.5 pb-1.5 pt-1 text-xs uppercase tracking-[.16em] text-fg-3">For engineers</div>
+              <ul role="menu" className="m-0 list-none p-0">{lab.map(n => <li key={n.screen} role="none"><Link role="menuitem" href={n.href}
+                className={'flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] no-underline hover:bg-surface-3 hover:no-underline ' + (route.screen === n.screen ? 'text-proof' : 'text-fg')}>
+                <span className="text-fg-3">{n.icon}</span>{n.label}{'badge' in n && n.badge ? <span className="ml-auto rounded-full bg-proof-soft px-1.5 text-xs text-proof">{n.badge}</span> : null}</Link></li>)}</ul>
+            </Popover>}</AnimatePresence>
           </div>
-          <div className="flex shrink-0 gap-2">
-            <Link href="/notifications" className="ghost no-underline hover:no-underline !px-2.5 !py-1.5 text-xs" aria-label={unread == null ? 'Notifications (count unavailable)' : `Notifications, ${unread} unread`}>
-              <Bell size={14} />{unread == null ? '—' : unread}</Link>
-            <button type="button" className="ghost !px-2.5 !py-1.5 text-xs" onClick={() => { void reload(); refreshStats(); refreshNotifications() }}><RefreshCw size={14} /> Refresh</button>
+        </nav>
+        <div className="ml-auto flex items-center gap-3">
+          {readOnly && <span className="rounded-full border border-judge/40 bg-judge-soft px-3 py-1 text-xs text-judge max-[900px]:hidden">Read-only demo · replays of saved runs</span>}
+          <div ref={statusRef} className="relative">
+            <button type="button" onClick={() => setStatusOpen(o => !o)} aria-haspopup="dialog" aria-expanded={statusOpen} aria-label={connected ? 'System status: connected' : 'System status: disconnected'}
+              className="grid size-9 place-items-center rounded-lg border border-hairline bg-surface-1 hover:border-proof/50">
+              <span className={'size-2.5 rounded-full ' + (connected ? 'bg-success shadow-[0_0_10px_var(--color-success)]' : 'bg-judge')} /></button>
+            <AnimatePresence>{statusOpen && <Popover>
+              <div className="w-[300px] space-y-3 p-2.5 text-[13px]">
+                <div className="flex items-center gap-2 font-medium"><span className={'size-2 rounded-full ' + (connected ? 'bg-success' : 'bg-judge')} />{connected ? 'Investigation service connected' : 'Investigation service not reachable'}</div>
+                {health && <div className="space-y-1 text-fg-2">
+                  <div>{health.ai_investigator_available ? <>Investigator model: <span className="font-mono text-xs text-fg">{model?.model_id ?? 'configured'}</span></> : (health.ai_investigator_reason ?? 'No investigator model configured.')}</div>
+                  {model && <div>Model policy: {model.policy === 'free_only' ? 'free models only' : model.policy}{model.verified ? ', verified' : ', not verified'}</div>}
+                  <div>Judge version {health.evaluator_version}</div></div>}
+                <p className="m-0 text-xs leading-relaxed text-fg-3">{readOnly ? 'This is a read-only demo. Saved runs are replayed; nothing here calls a model or changes data.' : 'Local build. The service has no sign-in, so keep it on your own machine.'}</p>
+                <div className="flex gap-2"><button type="button" className="ghost !px-2.5 !py-1.5 text-xs" onClick={() => { void reload(); refreshStats(); refreshNotifications() }}><RefreshCw size={13} /> Check again</button>
+                  <button type="button" className="ghost !px-2.5 !py-1.5 text-xs" onClick={() => { setStatusOpen(false); emitTour({ action: 'start' }) }}>Take the tour</button></div>
+              </div></Popover>}</AnimatePresence>
           </div>
-        </header>
-        {health?.read_only && <div className="warn-box mb-2 !px-3 !py-1 text-[11px]" role="note">Read-only demo: you can browse saved incidents, evidence, investigations, evaluations and benchmarks. Uploads, new runs and other changes are disabled.</div>}
-        {error && <div className="error" role="alert"><AlertTriangle size={16} />{error}</div>}
-      </> : <>
-      <header className="mb-7 flex items-start justify-between gap-4">
-        <div>
-          <span className="eyebrow">INCIDENT COMMAND CENTER</span>
-          <h1 className="my-4 font-display text-[clamp(30px,4vw,49px)] font-semibold leading-[1.09] tracking-tighter">Observe the evidence.<br /><em className="not-italic text-mint">Test the diagnosis.</em></h1>
-          <p className="max-w-[650px] text-[13px] leading-relaxed text-[#9daebe]">Investigations call the configured model through read-only tools. Evaluations are computed separately from saved runs. Local development only; the API is unauthenticated.</p>
         </div>
+      </div>
+    </header>
+    <main className={'mx-auto min-w-0 ' + (isStory ? 'max-w-[1600px]' : compact ? 'max-w-[1600px] px-6 py-3 max-[680px]:px-3.5' : 'max-w-[1600px] px-12 py-8 max-[1020px]:px-6 max-[680px]:px-3.5 max-[680px]:py-5')}>
+      {inLab && <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div><span className="eyebrow">Lab · for engineers</span>
+          {readOnly && <p className="mt-1 text-[13px] text-fg-3">You can browse saved incidents, evidence, investigations, evaluations and benchmarks. Uploads and new runs are switched off.</p>}</div>
         <div className="flex gap-2">
-          <Link href="/notifications" className="ghost no-underline hover:no-underline" aria-label={unread == null ? 'Notifications (count unavailable)' : `Notifications, ${unread} unread`}>
-            <Bell size={15} />{unread == null ? '—' : unread}</Link>
-          <button type="button" className="ghost" onClick={() => { void reload(); refreshStats(); refreshNotifications() }}><RefreshCw size={15} /> Refresh</button>
+          {activeId && <Link href={hrefFor({ screen: 'case', incidentId: activeId })} className="ghost no-underline hover:no-underline"><FolderOpen size={14} /> Open case file</Link>}
+          <button type="button" className="ghost" onClick={() => { void reload(); refreshStats(); refreshNotifications() }}><RefreshCw size={14} /> Refresh</button>
         </div>
-      </header>
-      {health?.read_only && <div className="warn-box mb-4" role="note">Read-only demo: you can browse saved incidents, evidence, investigations, evaluations and benchmarks. Uploads, new runs and other changes are disabled.</div>}
+      </div>}
       {error && <div className="error" role="alert"><AlertTriangle size={16} />{error}</div>}
-      <div className="mb-5 grid grid-cols-3 gap-3.5 max-[680px]:gap-2" aria-label="Summary">
-        <div className={stat}><span className="text-xs text-[#9dafbf]">Incidents</span><strong className="font-display text-3xl tracking-tighter">{incidents.length}</strong><small className="text-[11px] text-[#70889d]">From local SQLite</small></div>
-        <div className={stat}><span className="text-xs text-[#9dafbf]">Evidence events</span><strong className="font-display text-3xl tracking-tighter">{incidents.reduce((a, x) => a + x.event_count, 0)}</strong><small className="text-[11px] text-[#70889d]">Imported and indexed</small></div>
-        <div className={stat}><span className="text-xs text-[#9dafbf]">Mean evaluation score</span><strong className="font-display text-3xl tracking-tighter">{reliability?.mean != null ? reliability.mean.toFixed(1) : '—'}</strong>
-          <small className="text-[11px] text-[#70889d]">{reliability?.mean != null ? `${reliability.evaluated} scored run(s), ${reliability.verified} verified against controlled labels` : 'No saved evaluations yet'}</small></div>
-      </div>
-      </>}
-      {children}
-      <footer className="mt-6 text-center text-[11px] text-[#657e95]">Kiroween 2026 • Controlled samples are synthetic, not AWS or production telemetry. Scores come from stored evaluations only.</footer>
+      <motion.div key={pathname} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: easeOut }}>{children}</motion.div>
     </main>
-  </div>
+    <GuidedTour />
+  </LayoutGroup>
 }

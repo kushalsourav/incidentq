@@ -1,5 +1,4 @@
-import { redirect } from 'next/navigation'
-
+import { CasesHome } from '@/components/cases/CasesHome'
 export default function Home() {
-  redirect('/incidents')
+  return <CasesHome />
 }

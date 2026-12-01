@@ -21,14 +21,14 @@ export function sourceBadge(i: Pick<Incident, 'source_kind' | 'provenance'>): st
 export function ProvenanceDetails({ incident }: { incident: Incident }) {
   const p = incident.provenance ?? {}
   if (incident.source_kind === 'controlled-synthetic') {
-    return <p className="text-[11px] text-[#9daebe]" aria-label="Provenance">Controlled synthetic scenario written for this project. Not real or production data.</p>
+    return <p className="text-xs text-fg-2" aria-label="Provenance">Controlled synthetic scenario written for this project. Not real or production data.</p>
   }
   if (incident.source_kind === 'user-upload') {
-    return <p className="text-[11px] text-[#9daebe]" aria-label="Provenance">Uploaded by a user. Origin not verified; no ground truth, so evaluations are unverified.</p>
+    return <p className="text-xs text-fg-2" aria-label="Provenance">Uploaded by a user. Origin not verified; no ground truth, so evaluations are unverified.</p>
   }
   const cites = Array.isArray(p.citation) ? p.citation : p.citation ? [p.citation] : []
-  return <div className="text-[11px] leading-relaxed text-[#9daebe]" aria-label="Provenance">
-    {p.authentic === true && <b className="text-[#8fe0bb]">Authentic source data. </b>}
+  return <div className="text-xs leading-relaxed text-fg-2" aria-label="Provenance">
+    {p.authentic === true && <b className="text-proof">Authentic source data. </b>}
     {p.dataset && <>Dataset <b>{String(p.dataset)}</b>{p.path ? <> · <code>{String(p.path)}</code></> : null}{p.commit ? <> · commit <code>{String(p.commit).slice(0, 10)}</code></> : null}. </>}
     {p.location && <>Source <code>{String(p.location)}</code>. </>}
     {p.license && <>License: {String(p.license)}. </>}

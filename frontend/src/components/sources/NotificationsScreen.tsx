@@ -7,7 +7,7 @@ import { hrefFor } from '@/lib/nav'
 import { useApp } from '../AppProvider'
 import { useReadOnly, writeGuard } from '../readOnly'
 
-const SEV: Record<string, string> = { high: 'text-[#ef9c99]', medium: 'text-[#f3c682]', warning: 'text-[#f3c682]', info: 'text-[#9accda]' }
+const SEV: Record<string, string> = { high: 'text-danger', medium: 'text-judge', warning: 'text-judge', info: 'text-info' }
 
 export function NotificationsScreen() {
   const { refreshNotifications } = useApp()
@@ -30,11 +30,11 @@ export function NotificationsScreen() {
         <button type="button" className="ghost" {...writeGuard(readOnly)} onClick={() => void mark('/api/notifications/read-all')}>Mark all read</button></div></div>
     {error && <div className="error mx-5 mt-3" role="alert">{error}</div>}
     {items === null ? <p className="empty" role="status">Loading notifications…</p> : items.length === 0 ? <p className="empty">No notifications.</p>
-      : <ol className="px-5 py-3 text-xs" aria-label="Notifications">{items.map(n => <li key={n.id} className={'flex flex-wrap items-center gap-2 border-b border-[#223142] py-2 ' + (n.read_at ? 'opacity-60' : '')}>
+      : <ol className="px-5 py-3 text-xs" aria-label="Notifications">{items.map(n => <li key={n.id} className={'flex flex-wrap items-center gap-2 border-b border-hairline py-2 ' + (n.read_at ? 'opacity-60' : '')}>
         <span className={`w-16 uppercase ${SEV[n.severity] ?? ''}`}>{n.severity}</span>
         <b>{n.title}</b>
         <span className="muted">{n.kind.replace(/_/g, ' ')} · {new Date(n.created_at).toLocaleString()}</span>
-        {typeof n.body.error === 'string' && <span className="text-[#ef9c99]">{n.body.error}</span>}
+        {typeof n.body.error === 'string' && <span className="text-danger">{n.body.error}</span>}
         {n.incident_id && <Link href={hrefFor({ screen: 'detection', incidentId: n.incident_id })}>incident</Link>}
         {n.run_id && n.incident_id && <Link href={hrefFor({ screen: 'investigate', incidentId: n.incident_id, runId: n.run_id })}>run</Link>}
         {!n.read_at && <button type="button" className="ghost !px-2 !py-0.5 ml-auto" {...writeGuard(readOnly)} onClick={() => void mark(`/api/notifications/${n.id}/read`)}>Mark read</button>}

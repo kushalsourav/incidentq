@@ -8,6 +8,7 @@ import { hrefFor } from '@/lib/nav'
 import { useApp } from '../AppProvider'
 import { useReadOnly, writeGuard } from '../readOnly'
 import { sourceBadge } from '../Provenance'
+import { IdChip } from '@/components/ui'
 import { CorrelationPanel } from './CorrelationPanel'
 import { DetectionPanel } from './DetectionPanel'
 import { IncidentManagement } from './IncidentManagement'
@@ -59,7 +60,7 @@ export function DetectionScreen({ incidentId }: { incidentId: string }) {
   return <section className="studio">
     <div className="panel">
       <div className="panel-title"><div><h2>Incident: {incident.title}</h2>
-        <small>{incident.id} · {sourceBadge(incident).toLowerCase()} · severity {incident.severity}{incident.affected_services.length ? ` · ${incident.affected_services.join(', ')}` : ''}</small></div>
+        <small><IdChip label="inspect" id={incident.id} /> · {sourceBadge(incident).toLowerCase()} · severity {incident.severity}{incident.affected_services.length ? ` · ${incident.affected_services.join(', ')}` : ''}</small></div>
         <div className="actions">
           {!merged && <Link className="ghost no-underline" href={hrefFor({ screen: 'investigate', incidentId: incident.id })}>Investigate</Link>}
           <Link className="ghost no-underline" href={hrefFor({ screen: 'graph', incidentId: incident.id })}>Graph</Link>
@@ -71,7 +72,7 @@ export function DetectionScreen({ incidentId }: { incidentId: string }) {
     <div className="panel">
       <div className="panel-title"><div><h2>Time series</h2><small>Counts and metric values from stored evidence only.</small></div>
         <div className="actions items-center text-xs">
-          <label className="flex items-center gap-1">Bucket<select aria-label="Bucket size" value={bucket} onChange={e => setBucket(Number(e.target.value))} className="rounded border border-[#34495d] bg-[#0f1824] px-2 py-1 text-[#d6e6f2]">
+          <label className="flex items-center gap-1">Bucket<select aria-label="Bucket size" value={bucket} onChange={e => setBucket(Number(e.target.value))} className="rounded border border-hairline bg-surface-2 px-2 py-1 text-fg">
             {BUCKETS.map(b => <option key={b} value={b}>{b < 60 ? `${b}s` : b < 3600 ? `${b / 60}m` : '1h'}</option>)}</select></label>
           <label className="flex items-center gap-1"><input type="checkbox" checked={includeMerged} onChange={e => setIncludeMerged(e.target.checked)} /> include merged</label>
         </div></div>

@@ -1,9 +1,11 @@
 'use client'
 
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, X } from 'lucide-react'
 import { clusterLanes, createTimeScale, type Cluster, type Domain, type Lane, type Severity, type XEvent } from './xrayModel'
 import { SEVERITY_STYLE, eventLabel, formatClock, formatUtc, niceTicks } from './xrayView'
+import { palette } from '@/lib/theme'
+import { motion } from '@/components/motion'
 
 export type XRayCanvasHandle = {
   /** Moves keyboard focus to the canvas region itself (used after Escape). */
@@ -12,6 +14,14 @@ export type XRayCanvasHandle = {
   focusEvent: (id: string) => void
 }
 
+/** Plot-space geometry handed to the optional `overlay` so a replay can draw a cursor, scan lines and highlights in the same coordinate system. */
+export type StageGeometry = {
+  toX: (ms: number) => number
+  /** Vertical centre of a service lane, or null when that service has no lane. */
+  laneY: (service: string) => number | null
+  laneIndex: (service: string) => number
+  width: number; plotTop: number; plotBottom: number; laneH: number; padL: number; padR: number
+}
 type Props = {
   /** Timed events that pass the filters, canonical order. */
   events: readonly XEvent[]
@@ -28,6 +38,14 @@ type Props = {
   invalidIds?: ReadonlySet<string>
   /** Evidence ids flagged by the evaluator (square outline). */
   flaggedIds?: ReadonlySet<string>
+  /** Replay stage: evidence already read by the investigator (teal glow). */
+  litIds?: ReadonlySet<string>
+  /** Replay stage: evidence that was read but never cited; drawn at 35%. */
+  dimIds?: ReadonlySet<string>
+  /** Replay stage: numbered footnote pills attached to cited evidence. */
+  footnotes?: ReadonlyMap<string, number>
+  /** Replay stage: extra SVG drawn on top of the lanes. */
+  overlay?: (g: StageGeometry) => ReactNode
   /** Shown instead of the plot when there is nothing to plot. */
   emptyText?: string
   onSelect: (id: string | null) => void
@@ -37,7 +55,7 @@ type Props = {
 const PLAIN_LIST = { listStyle: 'none', paddingLeft: 0 } as const
 /** Lane labels live in a column outside the scrolling plot. Below NARROW_PX the column and the minimum plot width shrink so a phone still shows a usable plot. */
 const NARROW_PX = 640, LABEL_W = 170, LABEL_W_NARROW = 96, MIN_PLOT = 390, MIN_PLOT_NARROW = 320
-const PAD_L = 36, PAD_R = 28, AXIS_H = 46, LANE_H = 46, CLUSTER_PX = 30, BG = '#0f1824'
+const PAD_L = 36, PAD_R = 28, AXIS_H = 46, LANE_H = 46, CLUSTER_PX = 30, BG = palette.surface2
 
 /** One severity marker glyph centred on (0,0). Colour and shape both encode the severity. */
 export function Glyph({ severity, r = 6 }: { severity: Severity; r?: number }) {
@@ -53,7 +71,7 @@ export function Glyph({ severity, r = 6 }: { severity: Severity; r?: number }) {
 
 type Item = { key: string; kind: 'event' | 'cluster'; x: number; lane: number; ids: string[]; severity: Severity; event?: XEvent; cluster?: Cluster }
 
-export const XRayCanvas = forwardRef<XRayCanvasHandle, Props>(function XRayCanvas({ events, lanes, untimed, domain, selectedId, highlightIds, invalidIds, flaggedIds, emptyText, onSelect }, ref) {
+export const XRayCanvas = forwardRef<XRayCanvasHandle, Props>(function XRayCanvas({ events, lanes, untimed, domain, selectedId, highlightIds, invalidIds, flaggedIds, litIds, dimIds, footnotes, overlay, emptyText, onSelect }, ref) {
   const rootRef = useRef<HTMLDivElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -158,39 +176,39 @@ export const XRayCanvas = forwardRef<XRayCanvasHandle, Props>(function XRayCanva
   const axis = niceTicks(domain, Math.max(2, Math.floor((width - PAD_L - PAD_R) / 96)))
   const plotTop = AXIS_H, plotBottom = AXIS_H + laneItems.length * LANE_H
   const axisAt = (y: number) => <g aria-hidden>
-    <line x1={0} x2={width - PAD_R / 2} y1={y} y2={y} stroke="#3a4d61" />
+    <line x1={0} x2={width - PAD_R / 2} y1={y} y2={y} stroke={palette.fg3} />
     {axis.ticks.map(t => <g key={t.ms} transform={`translate(${scale.toX(t.ms)},${y})`}>
-      <line y1={y === plotTop ? -5 : 0} y2={y === plotTop ? 0 : 5} stroke="#5b738a" />
-      <text y={y === plotTop ? -17 : 18} textAnchor="middle" fontSize="10.5" fill="#b4c4d2">{t.label}</text>
-      {t.date && <text y={y === plotTop ? -29 : 30} textAnchor="middle" fontSize="9.5" fill="#7d92a6">{t.date}</text>}
+      <line y1={y === plotTop ? -5 : 0} y2={y === plotTop ? 0 : 5} stroke={palette.fg3} />
+      <text y={y === plotTop ? -17 : 18} textAnchor="middle" fontSize="12" fill={palette.fg2}>{t.label}</text>
+      {t.date && <text y={y === plotTop ? -29 : 30} textAnchor="middle" fontSize="12" fill={palette.fg2}>{t.date}</text>}
     </g>)}
   </g>
 
-  return <div ref={rootRef} tabIndex={-1} role="region" aria-label="Incident evidence timeline" className="outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9fe3ff]"
+  return <div ref={rootRef} tabIndex={-1} role="region" aria-label="Incident evidence timeline" className="outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-info"
     onKeyDown={e => { if (e.key === 'Escape') setOpenCluster(null) }}>
     {events.length === 0
       ? <p className="empty" role="status">{emptyText ?? 'No timed events to plot.'}</p>
-      : <><div ref={wrapRef} className="flex rounded-t-xl bg-[#0f1824]">
-        <div data-testid="xray-lane-labels" aria-hidden className="relative shrink-0 border-r border-[#27384b]" style={{ width: labelW, height }}>
-          <span className="absolute text-[10.5px] text-[#7d92a6]" style={{ left: narrow ? 8 : 14, top: plotTop - 24 }}>TIME (UTC) →</span>
+      : <><div ref={wrapRef} className="flex rounded-t-xl bg-surface-2">
+        <div data-testid="xray-lane-labels" aria-hidden className="relative shrink-0 border-r border-hairline" style={{ width: labelW, height }}>
+          <span className="absolute text-xs text-fg-2" style={{ left: narrow ? 8 : 14, top: plotTop - 24 }}>TIME (UTC) →</span>
           {laneItems.map((l, i) => {
             const total = l.items.reduce((n, it) => n + it.ids.length, 0)
             return <div key={l.service} className="absolute inset-x-0 flex flex-col justify-center" title={l.service === 'unknown' ? 'unknown: the source row had no service name' : l.service}
-              style={{ top: plotTop + i * LANE_H, height: LANE_H, paddingLeft: narrow ? 8 : 14, paddingRight: 6, background: i % 2 ? '#111b28' : '#0f1824' }}>
-              <div className="truncate text-xs font-semibold leading-tight text-[#dce9f2]">{l.service}</div>
-              <div className="text-[10px] leading-tight text-[#7d92a6]">{total} event{total === 1 ? '' : 's'}</div>
+              style={{ top: plotTop + i * LANE_H, height: LANE_H, paddingLeft: narrow ? 8 : 14, paddingRight: 6, background: i % 2 ? palette.surface2 : palette.surface2 }}>
+              <div className="truncate text-xs font-semibold leading-tight text-fg">{l.service}</div>
+              <div className="text-xs leading-tight text-fg-2">{total} event{total === 1 ? '' : 's'}</div>
             </div>
           })}
         </div>
         <div className="relative min-w-0 flex-1">
           <div ref={scrollRef} data-testid="xray-scroll" tabIndex={0} role="group" aria-label="Timeline plot, scrolls horizontally" onScroll={readScroll}
-            className="overflow-x-auto outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#9fe3ff]">
+            className="overflow-x-auto outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-info">
         <svg width={width} height={height} role="group" aria-label={`Evidence lanes by service on a UTC time axis, ${laneItems.length} lane${laneItems.length === 1 ? '' : 's'}`} className="block select-none" onKeyDown={onSvgKey}>
           {laneItems.map((l, i) => <g key={l.service} aria-hidden>
-            <rect x={0} y={plotTop + i * LANE_H} width={width} height={LANE_H} fill={i % 2 ? '#111b28' : '#0f1824'} />
-            <line x1={0} x2={width - PAD_R / 2} y1={plotTop + i * LANE_H + LANE_H / 2} y2={plotTop + i * LANE_H + LANE_H / 2} stroke="#1f2e3f" />
+            <rect x={0} y={plotTop + i * LANE_H} width={width} height={LANE_H} fill={i % 2 ? palette.surface2 : palette.surface2} />
+            <line x1={0} x2={width - PAD_R / 2} y1={plotTop + i * LANE_H + LANE_H / 2} y2={plotTop + i * LANE_H + LANE_H / 2} stroke={palette.surface3} />
           </g>)}
-          {axis.ticks.map(t => <line key={t.ms} aria-hidden x1={scale.toX(t.ms)} x2={scale.toX(t.ms)} y1={plotTop} y2={plotBottom} stroke="#1c2a3a" />)}
+          {axis.ticks.map(t => <line key={t.ms} aria-hidden x1={scale.toX(t.ms)} x2={scale.toX(t.ms)} y1={plotTop} y2={plotBottom} stroke={palette.surface3} />)}
           {axisAt(plotTop)}{showBottomAxis && axisAt(plotBottom)}
           {laneItems.map((l, i) => {
             const cy = plotTop + i * LANE_H + LANE_H / 2
@@ -202,6 +220,9 @@ export const XRayCanvas = forwardRef<XRayCanvasHandle, Props>(function XRayCanva
                 const cited = !!highlightIds && it.ids.some(id => highlightIds.has(id))
                 const bad = !!invalidIds && it.ids.some(id => invalidIds.has(id))
                 const flagged = !!flaggedIds && it.ids.some(id => flaggedIds.has(id))
+                const lit = !!litIds && it.ids.some(id => litIds.has(id))
+                const dim = !!dimIds && it.ids.length > 0 && it.ids.every(id => dimIds.has(id))
+                const note = footnotes ? it.ids.map(id => footnotes.get(id)).find(n => n != null) : undefined
                 const st = SEVERITY_STYLE[it.severity]
                 const base = it.kind === 'event' ? eventLabel(it.event as XEvent)
                   : `Cluster of ${it.ids.length} events in ${l.service}, ${formatClock((it.cluster as Cluster).start)} to ${formatClock((it.cluster as Cluster).end)} UTC, highest severity ${st.label}. Press Enter to list the members.`
@@ -210,56 +231,61 @@ export const XRayCanvas = forwardRef<XRayCanvasHandle, Props>(function XRayCanva
                 return <g key={it.key} ref={ref$(it.key)} data-key={it.key} data-kind={it.kind} data-severity={it.severity} data-shape={st.shape} data-event-id={it.kind === 'event' ? it.ids[0] : undefined}
                   transform={`translate(${it.x},${cy})`} role="button" tabIndex={it.key === currentKey ? 0 : -1} aria-label={label}
                   aria-pressed={it.kind === 'event' ? exact : undefined} aria-expanded={it.kind === 'cluster' ? openCluster === it.key : undefined}
-                  className="group cursor-pointer outline-none" onClick={() => { setActiveKey(it.key); activate(it) }} onFocus={() => setActiveKey(it.key)}>
+                  className="group cursor-pointer outline-none" style={{ opacity: dim ? 0.35 : 1, transition: 'opacity .6s ease' }} onClick={() => { setActiveKey(it.key); activate(it) }} onFocus={() => setActiveKey(it.key)}>
                   <title>{label}</title>
                   {it.kind === 'cluster' && (it.cluster as Cluster).end > (it.cluster as Cluster).start &&
                     <line x1={0} x2={scale.toX((it.cluster as Cluster).end) - it.x} y1={0} y2={0} stroke={st.color} strokeOpacity={0.45} strokeWidth={4} strokeLinecap="round" />}
                   <circle r={14} fill="transparent" />
-                  <circle r={it.kind === 'cluster' ? 15 : 12} fill="none" stroke="#9fe3ff" strokeWidth={2.5} className="opacity-0 group-focus-visible:opacity-100" />
-                  {selected && <circle r={it.kind === 'cluster' ? 14 : 11} fill="none" stroke="#ffffff" strokeWidth={2} data-selected-ring />}
-                  {cited && <circle r={16} fill="none" stroke={bad ? '#ff8a8a' : '#8fe0bb'} strokeWidth={1.8} strokeDasharray={bad ? '0.5 3.5' : '5 3'} strokeLinecap="round" data-cited-ring={bad ? 'invalid' : 'valid'} />}
-                  {flagged && <rect x={-19} y={-19} width={38} height={38} rx={3} fill="none" stroke="#f0b45a" strokeWidth={2} data-flagged-ring />}
+                  <circle r={it.kind === 'cluster' ? 15 : 12} fill="none" stroke={palette.info} strokeWidth={2.5} className="opacity-0 group-focus-visible:opacity-100" />
+                  {selected && <circle r={it.kind === 'cluster' ? 14 : 11} fill="none" stroke={palette.fg} strokeWidth={2} data-selected-ring />}
+                  {lit && <motion.circle r={17} fill={palette.proof} fillOpacity={0.12} stroke={palette.proof} strokeWidth={1.5} data-lit-ring initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 16 }} />}
+                  {cited && <circle r={16} fill="none" stroke={bad ? palette.danger : palette.proof} strokeWidth={1.8} strokeDasharray={bad ? '0.5 3.5' : '5 3'} strokeLinecap="round" data-cited-ring={bad ? 'invalid' : 'valid'} />}
+                  {flagged && <rect x={-19} y={-19} width={38} height={38} rx={3} fill="none" stroke={palette.judge} strokeWidth={2} data-flagged-ring />}
                   {it.kind === 'event' ? <Glyph severity={it.severity} /> : <>
-                    <rect x={-13} y={-9} width={26} height={18} rx={9} fill="#162433" stroke={st.color} strokeWidth={1.8} />
-                    <text textAnchor="middle" y={4} fontSize="10.5" fontWeight="700" fill="#e8f1f8">{it.ids.length > 99 ? '99+' : it.ids.length}</text></>}
+                    <rect x={-13} y={-9} width={26} height={18} rx={9} fill={palette.surface3} stroke={st.color} strokeWidth={1.8} />
+                    <text textAnchor="middle" y={4} fontSize="12" fontWeight="700" fill={palette.fg}>{it.ids.length > 99 ? '99+' : it.ids.length}</text></>}
+                  {note != null && <motion.g data-footnote={note} initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 500, damping: 14 }} style={{ transformOrigin: '12px -14px' }}>
+                    <circle cx={12} cy={-14} r={9} fill={palette.proof} /><text x={12} y={-10} textAnchor="middle" fontSize="12" fontWeight="700" fill={palette.bg}>{note}</text></motion.g>}
                 </g>
               })}
             </g>
           })}
+          {overlay?.({ toX: scale.toX, laneY: (svc: string) => { const i = laneItems.findIndex(l => l.service === svc); return i < 0 ? null : plotTop + i * LANE_H + LANE_H / 2 },
+            laneIndex: (svc: string) => laneItems.findIndex(l => l.service === svc), width, plotTop, plotBottom, laneH: LANE_H, padL: PAD_L, padR: PAD_R })}
         </svg>
           </div>
-          {scrollInfo.can && !scrollInfo.atStart && <div aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-[#0f1824] to-transparent" data-testid="xray-fade-left" />}
-          {scrollInfo.can && !scrollInfo.atEnd && <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-[#0f1824] to-transparent" data-testid="xray-fade-right" />}
+          {scrollInfo.can && !scrollInfo.atStart && <div aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-surface-2 to-transparent" data-testid="xray-fade-left" />}
+          {scrollInfo.can && !scrollInfo.atEnd && <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-surface-2 to-transparent" data-testid="xray-fade-right" />}
         </div>
       </div>
-      {scrollInfo.can && <p className="border-t border-[#1f2d3d] bg-[#0f1824] px-3 py-1 text-[11px] text-[#9daebe]">Scroll to see more of the timeline</p>}</>}
-    {open?.cluster && <section role="region" aria-label="Cluster members" className="border-t border-[#27384b] bg-[#101a27] px-4 py-3 text-xs">
+      {scrollInfo.can && <p className="border-t border-hairline bg-surface-2 px-3 py-1 text-xs text-fg-2">Scroll to see more of the timeline</p>}</>}
+    {open?.cluster && <section role="region" aria-label="Cluster members" className="border-t border-hairline bg-surface-2 px-4 py-3 text-xs">
       <div className="flex items-start justify-between gap-2">
-        <p className="text-[#c9d6e4]"><b>{open.ids.length} events</b> in <b>{open.cluster.service}</b>, {formatUtc(open.cluster.start)} to {formatUtc(open.cluster.end)} UTC. They are close together on the time axis, so they are grouped. Every member is listed and selectable.</p>
+        <p className="text-fg"><b>{open.ids.length} events</b> in <b>{open.cluster.service}</b>, {formatUtc(open.cluster.start)} to {formatUtc(open.cluster.end)} UTC. They are close together on the time axis, so they are grouped. Every member is listed and selectable.</p>
         <button type="button" className="ghost !px-2 !py-1" aria-label="Close cluster member list" onClick={() => setOpenCluster(null)}><X size={14} aria-hidden /></button>
       </div>
       <ul role="list" style={PLAIN_LIST} className="m-0 mt-2 max-h-60 overflow-y-auto">{open.ids.map(id => {
         const e = byId.get(id) as XEvent
-        return <li key={id}><button type="button" className={'flex w-full flex-wrap items-start gap-x-2 gap-y-0.5 border-b border-[#1f2d3d] px-2 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#9fe3ff] sm:flex-nowrap ' + (selectedId === id ? 'bg-[#223548]' : 'hover:bg-[#162433]')}
+        return <li key={id}><button type="button" className={'flex w-full flex-wrap items-start gap-x-2 gap-y-0.5 border-b border-hairline px-2 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-info sm:flex-nowrap ' + (selectedId === id ? 'bg-surface-3' : 'hover:bg-surface-3')}
           aria-pressed={selectedId === id} onClick={() => onSelect(id)}>
           <svg width="16" height="16" viewBox="-8 -8 16 16" aria-hidden className="mt-0.5 shrink-0"><Glyph severity={e.severity} r={5} /></svg>
-          <span className="shrink-0 text-[#8ea2b4] sm:w-24">{SEVERITY_STYLE[e.severity].label}</span>
-          <span className="shrink-0 font-mono text-[11px] text-[#9bb0c0] sm:w-24">{e.timeMs === null ? '' : formatClock(e.timeMs)}</span>
-          <span className="min-w-0 basis-full break-words text-[#dce9f2] sm:basis-0 sm:flex-1">{e.message.length > 140 ? e.message.slice(0, 139) + '…' : e.message}</span></button></li>
+          <span className="shrink-0 text-fg-2 sm:w-24">{SEVERITY_STYLE[e.severity].label}</span>
+          <span className="shrink-0 font-mono text-xs text-fg-2 sm:w-24">{e.timeMs === null ? '' : formatClock(e.timeMs)}</span>
+          <span className="min-w-0 basis-full break-words text-fg sm:basis-0 sm:flex-1">{e.message.length > 140 ? e.message.slice(0, 139) + '…' : e.message}</span></button></li>
       })}</ul>
     </section>}
-    {untimed.length > 0 && <section aria-label="Untimed evidence" className="border-t border-[#27384b] px-4 py-3 text-xs">
-      <button type="button" className="flex items-center gap-2 text-left text-[#c9d6e4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9fe3ff]" aria-expanded={untimedOpen || events.length === 0}
+    {untimed.length > 0 && <section aria-label="Untimed evidence" className="border-t border-hairline px-4 py-3 text-xs">
+      <button type="button" className="flex items-center gap-2 text-left text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-info" aria-expanded={untimedOpen || events.length === 0}
         onClick={() => setUntimedOpen(o => !o)} disabled={events.length === 0}>
         {untimedOpen || events.length === 0 ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
-        <b>Untimed evidence ({untimed.length})</b><span className="text-[#8ea2b4]">: no usable timestamp, so not placed on the time axis</span></button>
+        <b>Untimed evidence ({untimed.length})</b><span className="text-fg-2">: no usable timestamp, so not placed on the time axis</span></button>
       {(untimedOpen || events.length === 0) && <ul role="list" style={PLAIN_LIST} className="m-0 mt-2 max-h-60 overflow-y-auto">{untimed.map(e => <li key={e.id}>
         <button type="button" ref={ref$(`un:${e.id}`)} aria-label={eventLabel(e)} aria-pressed={selectedId === e.id} onClick={() => onSelect(e.id)}
-          className={'flex w-full flex-wrap items-start gap-x-2 gap-y-0.5 border-b border-[#1f2d3d] px-2 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#9fe3ff] sm:flex-nowrap ' + (selectedId === e.id ? 'bg-[#223548]' : 'hover:bg-[#162433]')}>
+          className={'flex w-full flex-wrap items-start gap-x-2 gap-y-0.5 border-b border-hairline px-2 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-info sm:flex-nowrap ' + (selectedId === e.id ? 'bg-surface-3' : 'hover:bg-surface-3')}>
           <svg width="16" height="16" viewBox="-8 -8 16 16" aria-hidden className="mt-0.5 shrink-0"><Glyph severity={e.severity} r={5} /></svg>
-          <span className="shrink-0 text-[#8ea2b4] sm:w-24">{SEVERITY_STYLE[e.severity].label}</span>
-          <span className="min-w-0 shrink-0 break-words text-[#9bb0c0] sm:w-28">{e.service}</span>
-          <span className="min-w-0 basis-full break-words text-[#dce9f2] sm:basis-0 sm:flex-1">{e.message.length > 140 ? e.message.slice(0, 139) + '…' : e.message}</span></button></li>)}</ul>}
+          <span className="shrink-0 text-fg-2 sm:w-24">{SEVERITY_STYLE[e.severity].label}</span>
+          <span className="min-w-0 shrink-0 break-words text-fg-2 sm:w-28">{e.service}</span>
+          <span className="min-w-0 basis-full break-words text-fg sm:basis-0 sm:flex-1">{e.message.length > 140 ? e.message.slice(0, 139) + '…' : e.message}</span></button></li>)}</ul>}
     </section>}
   </div>
 })

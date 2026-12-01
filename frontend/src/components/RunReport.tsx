@@ -4,7 +4,7 @@ import type { Run } from '@/lib/api'
 import { ChipList, EvidenceChip } from './EvidenceChip'
 
 const STATUS_TEXT: Record<string, string> = {
-  queued: 'Queued', running: 'Running', succeeded: 'Succeeded', failed: 'Failed', timed_out: 'Timed out', limit_reached: 'Limit reached', cancelled: 'Cancelled',
+  queued: 'Waiting to start', running: 'Running', succeeded: 'Succeeded', failed: 'Failed', timed_out: 'Timed out', limit_reached: 'Limit reached', cancelled: 'Cancelled',
 }
 
 export function StatusBadge({ status }: { status: string }) {

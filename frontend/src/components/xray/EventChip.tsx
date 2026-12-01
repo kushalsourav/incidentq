@@ -20,17 +20,17 @@ export function EventChip({ id, link, loaded, selected, capped, onSelect }: Prop
   const note = link?.invalid ? `invalid: ${reasons}` : !loaded ? 'not in loaded evidence' : ''
   const tone = link?.invalid ? ' bad' : ''
   return <span className="inline-flex max-w-full flex-col items-start gap-0.5 align-top">
-    <button type="button" className={'chip' + tone + (selected ? ' !border-[#e8f1f8] !text-white' : '')} disabled={!loaded} aria-pressed={loaded ? selected : undefined}
+    <button type="button" className={'chip' + tone + (selected ? ' !border-fg-3 !text-white' : '')} disabled={!loaded} aria-pressed={loaded ? selected : undefined}
       aria-label={loaded ? `Select evidence ${id} on the canvas` : `Evidence ${id} is not in the loaded evidence${link?.invalid ? `, invalid citation: ${reasons}` : ''}`}
       title={loaded ? 'Select this event on the canvas' : capped ? 'Not among the loaded rows; it may be one of the rows that were not loaded' : 'Not among the loaded evidence rows'}
       onClick={() => onSelect(id)}>{id}</button>
-    {note && <small className="text-[10px] text-[#f0a0a0]">{note}{!loaded && link?.invalid ? '; not in loaded evidence' : ''}</small>}
+    {note && <small className="text-xs text-danger">{note}{!loaded && link?.invalid ? '; not in loaded evidence' : ''}</small>}
   </span>
 }
 
 export function EventChips({ ids, links, loadedIds, selectedId, capped, onSelect }: {
   ids: readonly string[]; links?: Record<string, CitationLink>; loadedIds: ReadonlySet<string>; selectedId: string | null; capped?: boolean; onSelect: (id: string) => void
 }) {
-  if (!ids.length) return <small className="text-[#7d92a6]">no evidence ids</small>
+  if (!ids.length) return <small className="text-fg-2">no evidence ids</small>
   return <span className="inline-flex flex-wrap gap-1.5">{ids.map(id => <EventChip key={id} id={id} link={links?.[id]} loaded={loadedIds.has(id)} selected={selectedId === id} capped={capped} onSelect={onSelect} />)}</span>
 }

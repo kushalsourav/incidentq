@@ -3,6 +3,7 @@
  * Pure functions: no React, no network, no clock. Nothing here relates events to each other.
  */
 import { parseTimeMs, type Domain, type EventFilter, type Severity, type XEvent } from './xrayModel'
+import { palette } from '@/lib/theme'
 
 // ---------- UTC time formatting ----------
 const pad = (n: number, w = 2) => String(n).padStart(w, '0')
@@ -61,13 +62,13 @@ export type MarkerShape = 'diamond' | 'circle' | 'triangle' | 'ring' | 'square'
 export type SeverityStyle = { color: string; shape: MarkerShape; label: string; shapeName: string }
 /** Colour AND shape per severity, so the marker is readable without colour. */
 export const SEVERITY_STYLE: Record<Severity, SeverityStyle> = {
-  fatal: { color: '#ff6b7a', shape: 'diamond', label: 'Fatal', shapeName: 'filled diamond' },
-  critical: { color: '#ff8a6b', shape: 'diamond', label: 'Critical', shapeName: 'filled diamond' },
-  error: { color: '#f4a261', shape: 'circle', label: 'Error', shapeName: 'filled circle' },
-  warn: { color: '#f3d36b', shape: 'triangle', label: 'Warn', shapeName: 'triangle' },
-  info: { color: '#7cc4e8', shape: 'ring', label: 'Info', shapeName: 'hollow circle' },
-  debug: { color: '#93a6b8', shape: 'square', label: 'Debug', shapeName: 'small square' },
-  unknown: { color: '#b3a1e0', shape: 'square', label: 'Unknown level', shapeName: 'small square' },
+  fatal: { color: palette.danger, shape: 'diamond', label: 'Fatal', shapeName: 'filled diamond' },
+  critical: { color: palette.danger, shape: 'diamond', label: 'Critical', shapeName: 'filled diamond' },
+  error: { color: palette.danger, shape: 'circle', label: 'Error', shapeName: 'filled circle' },
+  warn: { color: palette.judge, shape: 'triangle', label: 'Warn', shapeName: 'triangle' },
+  info: { color: palette.info, shape: 'ring', label: 'Info', shapeName: 'hollow circle' },
+  debug: { color: palette.fg2, shape: 'square', label: 'Debug', shapeName: 'small square' },
+  unknown: { color: palette.claim, shape: 'square', label: 'Unknown level', shapeName: 'small square' },
 }
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)

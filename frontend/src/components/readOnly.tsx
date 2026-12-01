@@ -17,9 +17,10 @@ export function useReadOnly(): boolean {
   return isReadOnly(useOptionalApp()?.health)
 }
 
-/** Props for a button or input that writes: spread onto the element, `<button {...writeGuard(readOnly, busy)}>`. Keeps the control visible. */
-export function writeGuard(readOnly: boolean, disabled = false): { disabled: boolean; title?: string; 'aria-description'?: string } {
-  return readOnly ? { disabled: true, title: READ_ONLY_TITLE, 'aria-description': READ_ONLY_TITLE } : { disabled }
+/** Props for a button or input that writes: spread onto the element, `<button {...writeGuard(readOnly, busy)}>`. Hides the control in read-only mode. */
+export function writeGuard(readOnly: boolean, disabled = false): { disabled: boolean; hidden?: boolean; title?: string; 'aria-description'?: string } {
+  // Public demo: write controls are removed from the page, not just greyed out (the global [hidden] rule wins over component display styles).
+  return readOnly ? { disabled: true, hidden: true, title: READ_ONLY_TITLE, 'aria-description': READ_ONLY_TITLE } : { disabled }
 }
 
 /** Renders its children only when writes are allowed; in read-only mode renders `fallback` (default nothing). Use where hiding loses no information. */

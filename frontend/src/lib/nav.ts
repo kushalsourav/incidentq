@@ -1,6 +1,9 @@
 import { useRouter } from 'next/navigation'
 
 export type Route =
+  | { screen: 'cases' }
+  | { screen: 'case'; incidentId: string }
+  | { screen: 'benchmarks' }
   | { screen: 'incidents'; incidentId?: string }
   | { screen: 'investigate'; incidentId: string; runId?: string }
   | { screen: 'evaluation'; incidentId: string; runId?: string }
@@ -17,6 +20,9 @@ export function parsePath(pathname: string): Route {
   const [path, query = ''] = pathname.split('#')[0].split('?', 2)
   const evidenceId = new URLSearchParams(query).get('evidence') || undefined
   const parts = path.split('/').filter(Boolean).map(p => { try { return decodeURIComponent(p) } catch { return p } })
+  if (parts.length === 0) return { screen: 'cases' }
+  if (parts[0] === 'case' && parts[1]) return { screen: 'case', incidentId: parts[1] }
+  if (parts[0] === 'benchmarks') return { screen: 'benchmarks' }
   if (parts[0] === 'investigate' && parts[1]) return { screen: 'investigate', incidentId: parts[1], runId: parts[2] }
   if (parts[0] === 'evaluation' && parts[1]) return { screen: 'evaluation', incidentId: parts[1], runId: parts[2] }
   if (parts[0] === 'detection' && parts[1]) return { screen: 'detection', incidentId: parts[1] }
@@ -33,6 +39,9 @@ const evidenceQuery = (id?: string) => (id ? `?evidence=${encodeURIComponent(id)
 export function hrefFor(route: Route): string {
   const enc = encodeURIComponent
   switch (route.screen) {
+    case 'cases': return '/'
+    case 'case': return `/case/${enc(route.incidentId)}`
+    case 'benchmarks': return '/benchmarks'
     case 'incidents': return route.incidentId ? `/incidents/${enc(route.incidentId)}` : '/incidents'
     case 'investigate': return `/investigate/${enc(route.incidentId)}${route.runId ? '/' + enc(route.runId) : ''}`
     case 'evaluation': return `/evaluation/${enc(route.incidentId)}${route.runId ? '/' + enc(route.runId) : ''}`
