@@ -1,6 +1,9 @@
 import { useRouter } from 'next/navigation'
 
 export type Route =
+  | { screen: 'start' }
+  | { screen: 'outage' }
+  | { screen: 'upload' }
   | { screen: 'cases' }
   | { screen: 'case'; incidentId: string }
   | { screen: 'benchmarks' }
@@ -23,7 +26,10 @@ export function parsePath(pathname: string): Route {
   const [path, query = ''] = pathname.split('#')[0].split('?', 2)
   const evidenceId = new URLSearchParams(query).get('evidence') || undefined
   const parts = path.split('/').filter(Boolean).map(p => { try { return decodeURIComponent(p) } catch { return p } })
-  if (parts.length === 0) return { screen: 'cases' }
+  if (parts.length === 0) return { screen: 'start' }
+  if (parts[0] === 'cases') return { screen: 'cases' }
+  if (parts[0] === 'new' && parts[1] === 'outage') return { screen: 'outage' }
+  if (parts[0] === 'new' && parts[1] === 'system') return { screen: 'upload' }
   if (parts[0] === 'case' && parts[1]) return { screen: 'case', incidentId: parts[1] }
   if (parts[0] === 'benchmarks') return { screen: 'benchmarks' }
   if (parts[0] === 'about') return { screen: 'about' }
@@ -45,7 +51,10 @@ const evidenceQuery = (id?: string) => (id ? `?evidence=${encodeURIComponent(id)
 export function hrefFor(route: Route): string {
   const enc = encodeURIComponent
   switch (route.screen) {
-    case 'cases': return '/'
+    case 'start': return '/'
+    case 'outage': return '/new/outage'
+    case 'upload': return '/new/system'
+    case 'cases': return '/cases'
     case 'case': return `/case/${enc(route.incidentId)}`
     case 'benchmarks': return '/benchmarks'
     case 'about': return '/about'

@@ -74,6 +74,8 @@ export function CaseProvider({ incident, summary, children }: { incident: Incide
   const [skipRequest, setSkipRequest] = useState(0)
   const skipReplay = useCallback(() => setSkipRequest(n => n + 1), [])
   useEffect(() => { setReplayDone(false) }, [runId])
+  // A run that appears while the page is open (a new investigation) is shown as soon as the case reloads.
+  useEffect(() => { if (!runId || !runs.some(r => r.id === runId)) setRunId(pickLatestRun(runs)?.id ?? null) }, [runs]) // eslint-disable-line react-hooks/exhaustive-deps
   const [scoring, setScoring] = useState<ScoringConfig | null>(null)
   useEffect(() => { cachedGet<ScoringConfig>('/api/scoring-config').then(setScoring).catch(() => setScoring(null)) }, [])
 

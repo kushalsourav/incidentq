@@ -141,6 +141,7 @@ uvicorn app.main:app --reload --port 8000
 
 Open http://localhost:8000/docs. Four controlled cases are seeded on first start; existing incidents are never modified. Without the model variables the app still works for browsing, and starting an investigation returns `503` naming the missing variables. Uploaded and live-connector incidents are not sent to free remote models (HTTP 403), because free endpoints may log prompts. Free models are limited to 20 requests per minute and 50 or 1000 requests per day, depending on the account. See `docs/REAL_MODEL_VERIFICATION.md` for the policy, limits and runbook.
 
+Both servers start together with `scripts/start.sh` (`--build` for a production build).
 ### Frontend (separate terminal)
 
 Next.js App Router + TypeScript + Tailwind CSS.

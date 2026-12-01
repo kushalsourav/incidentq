@@ -30,7 +30,7 @@ export function listTitle(i: Pick<Incident, 'title' | 'source_kind' | 'provenanc
   const headline = METRIC_WORDS[m[2].toLowerCase()]?.[0] ?? `${m[2]} anomaly`
   return `${headline} on ${prettyComponent(m[1])}, ${caseVariant(i).toLowerCase()}`
 }
-export const kindLabel = (k: CaseKind) => k === 'real' ? REAL_LABEL : k === 'training' ? TRAINING_LABEL : 'Imported data'
+export const kindLabel = (k: CaseKind, i?: Pick<Incident, 'source_kind'>) => k === 'real' ? REAL_LABEL : k === 'training' ? TRAINING_LABEL : i?.source_kind === 'public-report' ? 'Public outage' : 'Your own system'
 
 // ---------- outcome of a saved investigation (see ./outcome) ----------
 export { classifyRun, classifyBenchmarkCase, isGood, moveOf, OUTCOME_WORDS, CRITICAL_CODES, type Outcome, type OutcomeKind } from './outcome'

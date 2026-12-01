@@ -1,4 +1,4 @@
-import { CasesHome } from '@/components/cases/CasesHome'
+import { StartScreen } from '@/components/start/StartScreen'
 export default function Home() {
-  return <CasesHome />
+  return <StartScreen />
 }

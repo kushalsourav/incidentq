@@ -11,15 +11,15 @@ export const SEVERITY: Record<HealthStatus, number> = { degraded: 0, slower: 1, 
 export const sortServices = (xs: HealthService[]) => [...xs].sort((a, b) => SEVERITY[a.status] - SEVERITY[b.status] || (a.first_changed_at ?? '9').localeCompare(b.first_changed_at ?? '9') || a.service.localeCompare(b.service))
 
 export const fetchHealth = (incidentId: string, at?: string | null) => api<Health>(`/api/incidents/${encodeURIComponent(incidentId)}/health${at ? `?at=${encodeURIComponent(at)}` : ''}`)
-export function useHealth(incidentId: string | null, at?: string | null): { health: Health | null; error: boolean } {
+export function useHealth(incidentId: string | null, at?: string | null, enabled = true): { health: Health | null; error: boolean } {
   const [state, setState] = useState<{ health: Health | null; error: boolean }>({ health: null, error: false })
   useEffect(() => {
     setState({ health: null, error: false })
-    if (!incidentId) return
+    if (!incidentId || !enabled) return
     let cancelled = false
     fetchHealth(incidentId, at).then(h => { if (!cancelled) setState({ health: h, error: false }) }).catch(() => { if (!cancelled) setState({ health: null, error: true }) })
     return () => { cancelled = true }
-  }, [incidentId, at])
+  }, [incidentId, at, enabled])
   return state
 }
 

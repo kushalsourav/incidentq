@@ -24,7 +24,18 @@ class CSVError(ValueError):
     pass
 
 
-def parse_csv(text: str, source_file: str) -> list[dict]:
+def detect_columns(header: list[str]) -> dict[str, str]:
+    """Which header column each field was found in by name (first alias that is present)."""
+    lower = [h.strip().lower() for h in header]
+    found: dict[str, str] = {}
+    for field, names in ALIASES.items():
+        for name in names:
+            if name in lower:
+                found[field] = header[lower.index(name)].strip()
+                break
+    return found
+def parse_csv(text: str, source_file: str, mapping: dict[str, str] | None = None) -> list[dict]:
+    """`mapping` (field -> header name) overrides name detection for the fields it lists."""
     from ..ingestion import make_record
     reader = csv.reader(io.StringIO(text))
     try:
@@ -38,6 +49,12 @@ def parse_csv(text: str, source_file: str) -> list[dict]:
             if name in lower:
                 cols[field] = lower.index(name)
                 break
+    for field, column in (mapping or {}).items():
+        if field not in ALIASES or not column:
+            continue
+        if column.strip().lower() not in lower:
+            raise CSVError(f"The column “{column}” chosen for {field} is not in the file")
+        cols[field] = lower.index(column.strip().lower())
     is_metric = "metric" in cols and "value" in cols
     if not is_metric and "message" not in cols:
         raise CSVError("CSV header needs a message column (message/msg/content) or metric and value columns")

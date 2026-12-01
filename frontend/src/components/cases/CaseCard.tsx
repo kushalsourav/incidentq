@@ -17,7 +17,7 @@ export function CaseCard({ incident, summary, featured }: { incident: Incident; 
   useEffect(() => { if (!featured) return; const t = window.setInterval(() => setReplay(r => r + 1), 6000); return () => window.clearInterval(t) }, [featured])
   const kind = caseKind(incident)
   const o = summary?.outcome
-  const overline = kind === 'real' ? ['Real AWS data', caseVariant(incident).split(',')[0]].filter(Boolean).join(' · ') : kind === 'training' ? 'Training case' : 'Imported data'
+  const overline = kind === 'real' ? ['Real AWS data', caseVariant(incident).split(',')[0]].filter(Boolean).join(' · ') : kind === 'training' ? 'Training case' : incident.source_kind === 'public-report' ? 'Public outage' : 'Your own system'
   const meta = summary ? [fmtDate(summary.start), summary.componentCount != null ? `${summary.componentCount} components` : summary.services.length ? `${summary.services.length} services` : ''].filter(Boolean).join(' · ') : ''
   return <Link href={`/case/${encodeURIComponent(incident.id)}`} data-featured={featured || undefined} className="block h-full text-on-surface no-underline hover:no-underline">
     <motion.article whileHover={{ y: -2 }} transition={{ duration: 0.2 }} onHoverStart={() => !featured && setReplay(r => r + 1)}

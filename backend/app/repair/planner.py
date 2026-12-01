@@ -23,6 +23,9 @@ def pretty(service: str) -> str:
 
 def proven_component(incident_id: str, evaluation: dict | None) -> tuple[str | None, str | None]:
     """(component, reason it is missing). Proven means the referee verified the answer against a known cause and the root-cause check passed."""
+    from ..store import get_incident
+    if ((get_incident(incident_id) or {}).get("source_kind")) == "public-report":
+        return None, "This is the provider's system, not yours. IncidentIQ makes no repair suggestion for a public outage."
     if not evaluation:
         return None, "Root cause not proven: there is no judged answer."
     if evaluation.get("verification_status") != "verified":

@@ -72,11 +72,11 @@ export function CrossExamination() {
   }
 
   if (!run) return <EmptyState icon={<Gavel size={28} />} title="Nothing to cross-examine">There is no saved investigation for this case.</EmptyState>
-  if (!run.answer) return <EmptyState icon={<Gavel size={28} />} title="The judge has nothing to check">{run.status === 'limit_reached' ? 'The investigator ran out of steps without an answer, so there was no claim to test.' : 'This run saved no answer.'}</EmptyState>
+  if (!run.answer) return <EmptyState icon={<Gavel size={28} />} title="The referee has nothing to check">{run.status === 'limit_reached' ? 'The investigator ran out of steps without an answer, so there was no claim to test.' : 'This run saved no answer.'}</EmptyState>
   if (evaluation.status === 'loading') return <div className="space-y-3"><Skeleton className="h-10 w-1/2" /><Skeleton className="h-64 w-full" /></div>
-  if (evaluation.status === 'error') return <EmptyState tone="danger" icon={<Gavel size={28} />} title="The judge's findings could not be loaded">{evaluation.error}</EmptyState>
-  if (!ev) return <EmptyState icon={<Gavel size={28} />} title="The judge has not looked at this run yet"
-    action={!health?.read_only ? <Button variant="tonal" disabled={busy} onClick={evaluate} icon={<RotateCw size={18} />}>{busy ? 'Checking…' : 'Have the judge check it'}</Button> : undefined}>
+  if (evaluation.status === 'error') return <EmptyState tone="danger" icon={<Gavel size={28} />} title="The referee's findings could not be loaded">{evaluation.error}</EmptyState>
+  if (!ev) return <EmptyState icon={<Gavel size={28} />} title="The referee has not looked at this run yet"
+    action={!health?.read_only ? <Button variant="tonal" disabled={busy} onClick={evaluate} icon={<RotateCw size={18} />}>{busy ? 'Checking…' : 'Have the referee check it'}</Button> : undefined}>
     The checks are deterministic code run over the saved steps and answer.{err && <span className="mt-2 block text-error">{err}</span>}</EmptyState>
 
   const score = verdict.score
@@ -87,7 +87,7 @@ export function CrossExamination() {
 
   return <div ref={root} className="grid grid-cols-1 gap-6 min-[840px]:grid-cols-12">
     <div className="min-w-0 min-[840px]:col-span-8">
-      <p className="m-0 mb-3 flex items-center gap-2 text-body-m text-on-surface-variant"><Gavel size={20} /> An independent judge checks the AI&apos;s work.</p>
+      <p className="m-0 mb-3 flex items-center gap-2 text-body-m text-on-surface-variant"><Gavel size={20} /> An independent referee checks the AI&apos;s work.</p>
       <Card variant="outlined" className="!p-0">
         <ul className="m-0 list-none p-0">
           {rows.map((r, i) => { const res = checkResult(r.metric); const d = inView ? i * ROW_MS : 0; const m = MARK[res]
@@ -100,10 +100,10 @@ export function CrossExamination() {
             </motion.li> })}
         </ul>
       </Card>
-      <p className="mb-0 mt-3 text-body-s text-on-surface-variant">The judge is deterministic code, not another AI.</p>
+      <p className="mb-0 mt-3 text-body-s text-on-surface-variant">The referee is deterministic code, not another AI.</p>
 
       <div className="mt-6">
-        {unlabeled ? <p className="m-0 text-body-m text-on-surface-variant">This case has no known answer, so the judge cannot say whether the root cause is right.</p>
+        {unlabeled ? <p className="m-0 text-body-m text-on-surface-variant">This case has no known answer, so the referee cannot say whether the root cause is right.</p>
           : <><Button variant="outlined" onClick={reveal} aria-expanded={known.open} icon={<Icon name={known.open ? 'visibility_off' : 'visibility'} size={20} />}>{known.open ? 'Hide the known answer' : 'Reveal the case’s known answer'}</Button>
             <AnimatePresence>{known.open && <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: dur.medium3, ease: ease.decelerate }} className="mt-4">
               <Card variant="outlined" className="grid grid-cols-1 gap-4 min-[600px]:grid-cols-2">
@@ -119,7 +119,7 @@ export function CrossExamination() {
 
     <div className="min-w-0 space-y-4 min-[840px]:col-span-4">
       <Card variant="elevated" large>
-        <CardHeader overline="The judge's ruling" title="Verdict" />
+        <CardHeader overline="The referee's ruling" title="Verdict" />
         <div data-tour="stamp" className="mt-4 min-h-14">{phase === 'clamped' && <Verdict kind={verdict.kind} size="lg" tone={verdict.tone} delay={0.05}>{verdict.text}</Verdict>}</div>
         {phase === 'clamped' && verdict.kind === 'nocause' && <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3 }} className="mb-0 mt-3 text-body-m text-on-surface">The case has a known cause, so &ldquo;not enough evidence&rdquo; counts as a miss.</motion.p>}
         {phase === 'clamped' && verdict.kind === 'declined' && <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3 }} className="mb-0 mt-3 text-body-m text-on-surface">The evidence cannot support a cause, so declining to name one is the right answer.</motion.p>}

@@ -25,7 +25,7 @@ function useTheme(): [ThemeMode, () => void] {
   return [mode, cycle]
 }
 
-type Dest = { id: 'cases' | 'live' | 'benchmarks' | 'lab'; label: string; icon: string; href: string }
+type Dest = { id: 'start' | 'cases' | 'benchmarks' | 'lab'; label: string; icon: string; href: string }
 
 function NavItem({ d, active, variant, onClick, badge }: { d: Dest; active: boolean; variant: 'rail' | 'drawer' | 'bar'; onClick?: () => void; badge?: number | null }) {
   const common = 'state-layer relative no-underline hover:no-underline'
@@ -49,17 +49,18 @@ export function AppShell({ children }: { children: ReactNode }) {
   const readOnly = !!health?.read_only
   const model = (health as (typeof health & { model?: { policy: string; model_id: string | null; verified: boolean } }) | null)?.model
 
+  const inStart = route.screen === 'start' || route.screen === 'outage' || route.screen === 'upload' || route.screen === 'live'
   const inCases = route.screen === 'cases' || route.screen === 'case' || route.screen === 'about'
   const inBench = route.screen === 'benchmarks'
   const inLive = route.screen === 'live'
-  const inLab = !inCases && !inBench && !inLive
+  const inLab = !inStart && !inCases && !inBench
   const dests: Dest[] = [
-    { id: 'cases', label: 'Cases', icon: 'folder_open', href: '/' },
-    { id: 'live', label: 'Live', icon: 'sensors', href: '/live' },
+    { id: 'start', label: 'Start', icon: 'search_check', href: '/' },
+    { id: 'cases', label: 'Cases', icon: 'folder_open', href: '/cases' },
     { id: 'benchmarks', label: 'Benchmarks', icon: 'leaderboard', href: '/benchmarks' },
     { id: 'lab', label: 'Lab', icon: 'science', href: '/lab' },
   ]
-  const activeDest = inCases ? 'cases' : inLive ? 'live' : inBench ? 'benchmarks' : 'lab'
+  const activeDest = inStart ? 'start' : inCases ? 'cases' : inBench ? 'benchmarks' : 'lab'
   const lab = [
     { screen: 'incidents', label: 'Incident Explorer', icon: <Activity size={20} />, href: hrefFor({ screen: 'incidents', incidentId: activeId || undefined }) },
     { screen: 'detection', label: 'Detection & Incident', icon: <Radar size={20} />, href: activeId ? hrefFor({ screen: 'detection', incidentId: activeId }) : '/incidents' },
@@ -73,7 +74,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   ]
   const labHere = lab.find(l => l.screen === route.screen)
   const onMachine = route.screen === 'lab'
-  const pageTitle = inLive ? 'Live' : inCases ? (route.screen === 'case' ? 'Case file' : route.screen === 'about' ? 'How it is put together' : 'Cases') : inBench ? 'Benchmarks' : onMachine ? 'The machine' : labHere?.label ?? 'Lab'
+  const pageTitle = inLive ? 'Live demo' : route.screen === 'start' ? 'What broke?' : route.screen === 'outage' ? 'A public outage' : route.screen === 'upload' ? 'Your own system' : inCases ? (route.screen === 'case' ? 'Case file' : route.screen === 'about' ? 'How it is put together' : 'Cases') : inBench ? 'Benchmarks' : onMachine ? 'The machine' : labHere?.label ?? 'Lab'
   const compact = route.screen === 'xray'
 
   // navigation by window size: bar (compact), rail (medium, expanded), drawer (large, extra-large; collapsible to a rail)
@@ -90,18 +91,18 @@ export function AppShell({ children }: { children: ReactNode }) {
     <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-sm focus:bg-primary focus:px-4 focus:py-2 focus:text-on-primary">Skip to content</a>
     <header className="sticky top-0 z-30 flex h-16 items-center gap-2 bg-surface px-4 min-[600px]:px-6">
       {nav !== 'bar' && (canToggleDrawer ? <IconButton icon={<Icon name="menu" />} label={nav === 'drawer' ? 'Collapse navigation' : 'Expand navigation'} onClick={toggleDrawer} /> : null)}
-      <Link href="/" aria-label="IncidentIQ, all cases" className="flex items-center gap-2 text-on-surface no-underline hover:no-underline"><span className="grid size-8 place-items-center rounded-sm bg-primary text-on-primary"><Icon name="monitor_heart" size={20} /></span>
+      <Link href="/" aria-label="IncidentIQ, start" className="flex items-center gap-2 text-on-surface no-underline hover:no-underline"><span className="grid size-8 place-items-center rounded-sm bg-primary text-on-primary"><Icon name="monitor_heart" size={20} /></span>
         <span className="text-title-l max-[420px]:hidden">IncidentIQ</span></Link>
       <nav aria-label="Breadcrumb" className="ml-2 flex min-w-0 items-center gap-1 text-body-m text-on-surface-variant">
         <span className="text-outline-variant">/</span>
-        {route.screen === 'case' ? <><Link href="/" className="text-on-surface-variant hover:text-on-surface">Cases</Link><Icon name="chevron_right" size={18} /><span className="truncate text-on-surface">{incident ? listTitle(incident) : 'Case'}</span></>
+        {route.screen === 'case' ? <><Link href="/cases" className="text-on-surface-variant hover:text-on-surface">Cases</Link><Icon name="chevron_right" size={18} /><span className="truncate text-on-surface">{incident ? listTitle(incident) : 'Case'}</span></>
           : inLab ? <>{onMachine ? <span>Lab</span> : <Link href="/lab" className="text-on-surface-variant hover:text-on-surface">Lab</Link>}<Icon name="chevron_right" size={18} /><span className="truncate text-on-surface">{pageTitle}</span></> : <span className="truncate text-on-surface">{pageTitle}</span>}
       </nav>
       <div className="ml-auto flex items-center gap-1">
         {readOnly && <Chip variant="assist" icon={<Icon name="visibility" size={18} />} className="mr-2 max-[900px]:hidden">Read-only demo · replays of saved runs</Chip>}
         <span className="relative"><IconButton icon={<Icon name="notifications" />} label={unread ? `Notifications, ${unread} unread` : 'Notifications'} onClick={() => router.push('/notifications')} />
           {!!unread && <span className="pointer-events-none absolute right-1 top-1"><CountBadge count={unread > 99 ? '99+' : unread} /></span>}</span>
-        <IconButton icon={<Icon name="search" />} label="Search cases" onClick={() => { if (pathname !== '/') router.push('/#search'); else window.dispatchEvent(new Event('iiq:search')) }} />
+        <IconButton icon={<Icon name="search" />} label="Search cases" onClick={() => { if (pathname !== '/cases') router.push('/cases#search'); else window.dispatchEvent(new Event('iiq:search')) }} />
         <IconButton icon={<Icon name={themeIcon} />} label={`Theme: ${theme}. Switch`} onClick={cycleTheme} />
         <IconButton icon={statusIcon} label={connected ? 'System status: connected' : 'System status: disconnected'} onClick={() => setStatusOpen(true)} />
       </div>

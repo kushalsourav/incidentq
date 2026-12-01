@@ -2,12 +2,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useApp } from '@/components/AppProvider'
 import { AnimatePresence, motion, StaggerList } from '@/components/motion'
-import { Button, Card, Divider, EmptyState, IconButton, MenuChip, SearchBar, SegmentedButton, Skeleton } from '@/components/ui'
+import { Button, Card, Divider, EmptyState, IconButton, LinkButton, MenuChip, SearchBar, SegmentedButton, Skeleton } from '@/components/ui'
 import { AlertTriangle, Database, FolderSearch, Icon } from '@/components/ui/icons'
 import { Grid12, PageHeader, SectionHeader } from '@/components/shell'
-import { TourBanner } from '@/components/tour/TourBanner'
-import { AnatomyPanel } from '@/components/lab/AnatomyPanel'
-import { LiveEntry } from '@/components/live/LiveEntry'
 import { caseKind, clearCaseCache, OUTCOME_WORDS, PETSHOP_CITATION, type CaseKind, type OutcomeKind } from '@/lib/cases'
 import { postJson, type Incident } from '@/lib/api'
 import { FEATURED_CASES } from '@/config/featured'
@@ -65,11 +62,11 @@ export function CasesHome() {
 
   const byKind = useMemo(() => {
     const m: Record<CaseKind, Incident[]> = { real: [], training: [], other: [] }
-    incidents.forEach(i => m[caseKind(i)].push(i))
+    incidents.filter(i => !i.id.startsWith('live_')).forEach(i => m[caseKind(i)].push(i))  // streamed copies of a dataset issue belong to the Live screen
     return m
   }, [incidents])
   const tabs = [{ value: 'real' as CaseKind, label: 'Real AWS data', count: byKind.real.length }, { value: 'training' as CaseKind, label: 'Training cases', count: byKind.training.length },
-    ...(byKind.other.length ? [{ value: 'other' as CaseKind, label: 'Imported data', count: byKind.other.length }] : [])]
+    ...(byKind.other.length ? [{ value: 'other' as CaseKind, label: 'Your cases', count: byKind.other.length }] : [])]
   const tab: CaseKind = tabPick ?? (byKind.real.length || !byKind.training.length ? 'real' : 'training')
 
   // First group open on large screens, everything collapsed on phones. Searching or filtering opens the groups so matches are visible.
@@ -113,10 +110,7 @@ export function CasesHome() {
   }
 
   return <div>
-    <PageHeader title="The proving ground for AI incident agents" supporting="Our agent investigates real AWS incidents. An independent referee checks every claim, and every new version is measured before it ships." />
-    <TourBanner />
-    <LiveEntry />
-    <AnatomyPanel />
+    <PageHeader title="All cases" supporting="Every case file, by where its evidence came from." actions={<><LinkButton variant="tonal" href="/new/outage" icon={<Icon name="campaign" size={18} />}>A public outage</LinkButton><LinkButton variant="tonal" href="/new/system" icon={<Icon name="upload_file" size={18} />}>Your own system</LinkButton></>} />
     <div className="mb-6 flex min-h-12 flex-wrap items-center gap-4">
       <SegmentedButton ariaLabel="Case source" value={tab} onChange={v => { setTab(v); setService('') }} options={tabs.map(t => ({ value: t.value, label: t.label, count: t.count || '' }))} />
       <SearchBar className="min-w-[240px] flex-1 max-w-[420px]" label="Search cases" placeholder="Search cases" value={q} onChange={setQ} />

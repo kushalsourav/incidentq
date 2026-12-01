@@ -32,15 +32,16 @@ export function useCaseSummaries(incidents: Incident[], concurrency = 6) {
 }
 
 /** Single-case version used by the Case File page. */
-export function useCaseSummary(incident: Incident | undefined) {
+export function useCaseSummary(incident: Incident | undefined, reloadKey = 0) {
   const [summary, setSummary] = useState<CaseSummary | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
     if (!incident) return
     let cancelled = false
-    setSummary(null); setError('')
+    setError('')
+    if (reloadKey === 0) setSummary(null)  // a reload keeps the page on screen and swaps the data in
     loadCaseSummary(incident).then(s => { if (!cancelled) setSummary(s) }).catch(e => { if (!cancelled) setError(e instanceof Error ? e.message : String(e)) })
     return () => { cancelled = true }
-  }, [incident])
+  }, [incident, reloadKey])
   return { summary, error }
 }

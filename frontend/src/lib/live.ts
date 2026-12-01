@@ -65,7 +65,7 @@ export function useRunStream(runId: string | null, paced: number | null) {
   }, [runId, paced])
   return { events, ended }
 }
-const KINDS = ['run_started', 'node_started', 'node_finished', 'replay_started', 'points_ingested', 'detection_ran', 'anomaly_detected', 'agent_started', 'agent_step', 'agent_finished', 'judge_result', 'health_changed', 'repair_planned', 'repair_explained', 'repair_gate_result', 'repair_awaiting_approval', 'repair_approval_recorded', 'repair_simulated',
+const KINDS = ['run_started', 'node_started', 'node_finished', 'replay_started', 'points_ingested', 'detection_ran', 'detection_skipped', 'anomaly_detected', 'agent_started', 'agent_step', 'agent_finished', 'judge_result', 'health_changed', 'repair_planned', 'repair_explained', 'repair_gate_result', 'repair_awaiting_approval', 'repair_approval_recorded', 'repair_simulated',
   'validation_result', 'draft_rejected', 'draft_ready', 'benchmark_progress', 'benchmark_compared', 'gate_result', 'awaiting_approval', 'approval_recorded', 'rejected', 'activated', 'failed', 'run_finished']
 
 /** The run record, refreshed while it is running. */

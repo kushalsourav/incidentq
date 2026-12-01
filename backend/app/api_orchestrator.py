@@ -34,6 +34,8 @@ class RunIn(_In):
     heldout_petshop_cases: int = Field(default=0, ge=0, le=16)
     investigator_version: str | None = Field(default=None, max_length=40)
     full_loop: bool = True
+    investigate_anyway: bool = False
+    suggest_only: bool = False
 
 
 class DecisionIn(_In):
@@ -73,7 +75,7 @@ def start_run(body: RunIn):
             rep = replay.start(body.replay.dataset, body.replay.issue, body.replay.speed)
             incident_id, replay_id = rep["incident_id"], rep["id"]
         try:
-            run = service.start(body.mode, incident_id=incident_id, replay_id=replay_id, proposal_id=body.proposal_id, options={"heldout_petshop_cases": body.heldout_petshop_cases, "full_loop": body.full_loop}, investigator_version=body.investigator_version)
+            run = service.start(body.mode, incident_id=incident_id, replay_id=replay_id, proposal_id=body.proposal_id, options={"heldout_petshop_cases": body.heldout_petshop_cases, "full_loop": body.full_loop, "investigate_anyway": body.investigate_anyway, "suggest_only": body.suggest_only}, investigator_version=body.investigator_version)
         except Exception:
             if rep:
                 replay.request_stop(rep["id"])

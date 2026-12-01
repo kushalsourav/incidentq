@@ -116,6 +116,8 @@ def incident_problem(provider, incident: dict) -> str | None:
     kind = incident.get("source_kind")
     if kind in ALLOWED_REMOTE_SOURCE_KINDS:
         return None
+    if kind == "public-report" and (incident.get("provenance") or {}).get("public_confirmed") is True:
+        return None  # status updates the person who imported them confirmed are public (free endpoints may log prompts, so nothing private goes there)
     return (f"Incidents from source '{kind}' may contain customer or production data and are not sent to free remote inference "
             f"endpoints. Allowed sources: {', '.join(ALLOWED_REMOTE_SOURCE_KINDS)}.")
 

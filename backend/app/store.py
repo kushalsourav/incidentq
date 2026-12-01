@@ -225,8 +225,12 @@ CREATE TABLE live_replays (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, datase
   speed REAL NOT NULL, status TEXT NOT NULL, points_total INTEGER NOT NULL DEFAULT 0, points_ingested INTEGER NOT NULL DEFAULT 0,
   orchestrator_run_id TEXT, stop_requested INTEGER NOT NULL DEFAULT 0, error TEXT);
 """
+MIGRATION_010 = """
+CREATE TABLE official_reports (incident_id TEXT PRIMARY KEY REFERENCES incidents(id) ON DELETE CASCADE, created_at TEXT NOT NULL, text TEXT NOT NULL, url TEXT,
+  component TEXT, mechanism_json TEXT NOT NULL DEFAULT '[]');
+"""
 MIGRATIONS: list[tuple[int, str]] = [(1, MIGRATION_001), (2, MIGRATION_002), (3, MIGRATION_003), (4, MIGRATION_004), (5, MIGRATION_005), (6, MIGRATION_006),
-                                     (7, MIGRATION_007), (8, MIGRATION_008), (9, MIGRATION_009)]
+                                     (7, MIGRATION_007), (8, MIGRATION_008), (9, MIGRATION_009), (10, MIGRATION_010)]
 
 
 def initialize() -> None:

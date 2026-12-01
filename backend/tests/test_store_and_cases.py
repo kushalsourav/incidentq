@@ -17,7 +17,7 @@ def test_initialize_is_idempotent():
     initialize()
     with connect() as conn:
         versions = [r["version"] for r in conn.execute("SELECT version FROM schema_migrations ORDER BY version")]
-    assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 
 
 def test_upgrade_preserves_pre_migration_data():

@@ -45,7 +45,7 @@ export function classifyRun(run: Run | null, ev?: Evaluation | null): Outcome {
     failures: ev ? ev.failures.map(f => f.code) : sum?.failures ?? [], capped: !!ev?.score_cap_applied,
     accuracy: metric('root_cause_accuracy'), handling: metric('insufficient_evidence_handling'), answerStatus: run.answer.status,
   })
-  const label = kind === 'unscored' && !(ev || sum) ? 'Not judged yet' : OUTCOME_WORDS[kind]
+  const label = kind === 'unscored' && !(ev || sum) ? 'Not checked yet' : OUTCOME_WORDS[kind]
   return { kind, label, score: ev?.overall_score ?? sum?.overall_score ?? null, run }
 }
 

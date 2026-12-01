@@ -240,6 +240,9 @@ def detect(state: State) -> dict:
             if found or row.get("status") in ("finished", "stopped", "failed"):
                 break
             time.sleep(0.25)
+    if not found and not rid and (state.get("options") or {}).get("investigate_anyway"):
+        emit("detection_skipped", "detect", note="The person asked for an investigation, so it goes ahead even though the rules found nothing unusual.")
+        return {"_summary": {"anomalies": 0}}
     if not found:
         raise Halt("no_anomaly", "The stream ended and the detector rules found nothing to investigate.")
     top = found["top"]
@@ -336,6 +339,8 @@ def after_repair_gate(state: State) -> str:
     if state.get("halt"):
         return END
     result = (state.get("repair") or {}).get("gate", {}).get("result")
+    if (state.get("options") or {}).get("suggest_only"):
+        return "after_repair"  # a person's own case: the plan and the gate result are shown as a suggestion; nothing is simulated or asked
     return "repair_simulate" if result == "allowed" else "repair_approval" if result == "needs_approval" else "after_repair"
 
 

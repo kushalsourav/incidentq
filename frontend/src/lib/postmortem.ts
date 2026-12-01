@@ -56,14 +56,14 @@ export function buildPostmortem(i: PostmortemInput): { sections: PmSection[]; ma
   if (!ruled.length) ruled.push({ type: 'p', text: 'No alternative explanation was ruled out explicitly.' })
 
   const ev = i.evaluation
-  const verification: Block[] = [{ type: 'li', text: `Independent judge: ${i.verdict.text}${i.verdict.score != null && i.verdict.kind !== 'proven' ? ` (score ${Math.round(i.verdict.score)}/100)` : ''}. The judge is deterministic code, not another AI.` }]
+  const verification: Block[] = [{ type: 'li', text: `Independent referee: ${i.verdict.text}${i.verdict.score != null && i.verdict.kind !== 'proven' ? ` (score ${Math.round(i.verdict.score)}/100)` : ''}. The referee is deterministic code, not another AI.` }]
   if (ev) {
     const pass: string[] = [], fail: string[] = []
     for (const c of CHECKS) { const r = checkResult(ev.metrics.find(m => m.id === c.id)); if (r === 'pass') pass.push(c.title); if (r === 'fail') fail.push(c.title) }
     if (pass.length) verification.push({ type: 'li', text: `Checks passed: ${pass.join('; ')}.` })
     if (fail.length) verification.push({ type: 'li', text: `Checks failed: ${fail.join('; ')}.` })
     if (ev.verification_status === 'unverified') verification.push({ type: 'li', text: 'The root cause was not checked against a known answer for this case, so its accuracy is unverified.' })
-  } else verification.push({ type: 'li', text: 'This run has not been judged yet.' })
+  } else verification.push({ type: 'li', text: 'This run has not been checked by the referee yet.' })
   if (a) verification.push({ type: 'li', text: `Confidence of ${Math.round((a.confidence ?? 0) * 100)}% is the model’s own estimate and has not been verified.` })
   verification.push({ type: 'li', text: i.kind === 'real' ? 'Data: real AWS metrics from the public PetShop dataset.' : i.kind === 'training' ? 'Data: a synthetic training case, not production telemetry.' : 'Data: imported by the user.' })
   verification.push({ type: 'li', text: 'Time order and correlation are not causation.' })
@@ -75,7 +75,7 @@ export function buildPostmortem(i: PostmortemInput): { sections: PmSection[]; ma
     { type: 'li', text: `Case source: ${kindLabel(i.kind)}.` },
     { type: 'li', text: `Investigation run: ${i.run.id}, saved ${fmtDate(i.run.created_at)}.` },
     { type: 'li', text: `Model: ${i.run.model_id}. Investigator version: ${i.run.agent_config_version}.` },
-    { type: 'li', text: ev ? `Judge version: ${ev.evaluator_version}, scoring rules ${ev.scoring_config_version}.` : 'Judge version: not judged.' },
+    { type: 'li', text: ev ? `Referee version: ${ev.evaluator_version}, scoring rules ${ev.scoring_config_version}.` : 'Referee version: not judged.' },
   ]
   const sections: PmSection[] = [
     { id: 'summary', title: 'Summary', blocks: summary }, { id: 'impact', title: 'Impact', blocks: impact }, { id: 'timeline', title: 'Timeline (UTC)', blocks: timeline },

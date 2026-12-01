@@ -7,6 +7,7 @@ import { Button, EmptyState, Skeleton, Tabs, VerticalStepper, type StepState } f
 import { Icon, SearchX } from '@/components/ui/icons'
 import { Grid12 } from '@/components/shell'
 import { useCaseSummary } from '@/components/cases/useCaseSummaries'
+import { clearCaseCache } from '@/lib/cases'
 import { dur, ease } from '@/lib/theme'
 import { AlertChapter } from './AlertChapter'
 import { CaseProvider, CHAPTERS, scrollToChapter, useCase, type ChapterId } from './CaseContext'
@@ -15,6 +16,7 @@ import { InvestigationReplay } from './InvestigationReplay'
 import { VerdictChapter } from './VerdictChapter'
 import { VersionRace } from './VersionRace'
 import { ImproveLinks } from './ImproveLinks'
+import { Glance } from './Glance'
 
 /** Chapter wrapper: anchor, overline, title, reveal on scroll. */
 export function Chapter({ id, n, title, children }: { id: ChapterId; n: number; title: string; children: ReactNode }) {
@@ -88,19 +90,26 @@ function CaseChapters() {
 export function CaseFile({ incidentId }: { incidentId: string }) {
   const { incidents, loaded, connected } = useApp()
   const incident = incidents.find(i => i.id === incidentId)
-  const { summary, error } = useCaseSummary(incident)
+  const [reloadKey, setReloadKey] = useState(0)
+  const { summary, error } = useCaseSummary(incident, reloadKey)
+  useEffect(() => {
+    const changed = () => { clearCaseCache(); setReloadKey(k => k + 1) }
+    window.addEventListener('iiq:case-changed', changed)
+    return () => window.removeEventListener('iiq:case-changed', changed)
+  }, [])
   const [wide, setWide] = useState(true)
   useEffect(() => { const q = window.matchMedia('(min-width: 840px)'); const f = () => setWide(q.matches); f(); q.addEventListener('change', f); return () => q.removeEventListener('change', f) }, [])
 
   const skeleton = <div className="space-y-4"><Skeleton className="h-10 w-2/3" /><Skeleton className="h-5 w-1/3" /><Skeleton className="h-72 w-full" /></div>
   if (!loaded) return skeleton
   if (!incident) return <div className="mx-auto max-w-[760px] py-12"><EmptyState icon={<SearchX size={28} />} title={connected ? 'This case is not in the archive' : 'The case archive is not reachable'}
-    action={<Link href="/" className="state-layer inline-flex h-10 items-center gap-2 rounded-full border border-outline px-6 text-label-l no-underline hover:no-underline">Back to all cases</Link>}>
+    action={<Link href="/cases" className="state-layer inline-flex h-10 items-center gap-2 rounded-full border border-outline px-6 text-label-l no-underline hover:no-underline">Back to all cases</Link>}>
     {connected ? 'It may have been merged into another case or removed.' : 'Try again in a moment.'}</EmptyState></div>
   if (error) return <div className="mx-auto max-w-[760px] py-12"><EmptyState tone="danger" icon={<SearchX size={28} />} title="This case could not be opened" action={<Button variant="outlined" onClick={() => location.reload()}>Try again</Button>}>{error}</EmptyState></div>
   if (!summary) return skeleton
 
   return <CaseProvider incident={incident} summary={summary}>
+    <Glance />
     {!wide && <ChapterNav layout="tabs" />}
     <Grid12>
       {wide && <div className="col-span-3"><ChapterNav layout="stepper" /></div>}
