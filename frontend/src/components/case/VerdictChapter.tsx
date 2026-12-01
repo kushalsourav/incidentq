@@ -30,40 +30,56 @@ export function VerdictChapter() {
 
   const diagnosed = a.status === 'diagnosed' && !!a.root_cause
   const lines = diagnosed ? sentences(a.root_cause as string) : []
-  const rejected = a.hypotheses.filter(h => h.stance === 'rejected')
-  const open = a.hypotheses.filter(h => h.stance === 'unresolved')
-  const conf = Math.max(0, Math.min(1, a.confidence ?? 0))
   const rawUnsupported = evaluation.data?.metrics.find(m => m.id === 'unsupported_claim_rate')?.details?.unsupported
   const unsupported = new Set(Array.isArray(rawUnsupported) ? (rawUnsupported as string[]) : [])
+  const established = a.claims.map((c, i) => ({ c, i })).filter(x => !unsupported.has(`claim:${x.i}`))
+  const withoutEvidence = a.claims.map((c, i) => ({ c, i })).filter(x => unsupported.has(`claim:${x.i}`))
+  const ruledOut = a.hypotheses.filter(h => h.stance === 'rejected' && h.evidence_ids.length > 0)
+  const stillOpen = a.hypotheses.filter(h => h.stance === 'unresolved' || (h.stance === 'rejected' && h.evidence_ids.length === 0) || (!diagnosed && h.stance === 'supported'))
+  const conf = Math.max(0, Math.min(1, a.confidence ?? 0))
+  const statementIds = [...new Set(established.flatMap(x => x.c.evidence_ids))].slice(0, 4)
 
   return <div className="space-y-12">
     <div>
       {diagnosed ? <div data-tour="verdict" className="max-w-[980px] space-y-1 font-display text-[clamp(30px,3.6vw,40px)] leading-[1.18] text-fg">
         {lines.map((l, i) => <Reveal key={i} delay={i * 0.35} y={14}><span><span className={unsupported.has('root_cause') ? 'text-fg-3 line-through decoration-danger' : ''}>{l}</span>{i === lines.length - 1 && unsupported.has('root_cause') && <Badge tone="danger" className="ml-2 align-middle">No evidence</Badge>}{i === lines.length - 1 && a.root_cause_evidence_ids.map((id, k) => <EvidenceNote key={id} id={id} delay={0.5 + k * 0.1} />)}</span></Reveal>)}
-      </div> : <Reveal><p className="m-0 max-w-[900px] font-display text-[clamp(30px,3.6vw,40px)] leading-[1.18]">The investigator did not name a cause. It judged there was not enough evidence.</p></Reveal>}
-      {a.summary && <FadeUp delay={0.3}><p className="mt-5 max-w-[860px] text-[15px] leading-relaxed text-fg-2">{a.summary}</p></FadeUp>}
+      </div> : <div data-tour="verdict" className="max-w-[980px] space-y-3">
+        <Reveal><p className="m-0 font-display text-[clamp(30px,3.6vw,40px)] leading-[1.18]">{a.summary || 'The investigator found the evidence too thin to name a cause.'}{statementIds.map((id, k) => <EvidenceNote key={id} id={id} delay={0.5 + k * 0.1} />)}</p></Reveal>
+        <Reveal delay={0.3}><p className="m-0 text-[15px] text-fg-2">It named no cause. That is the answer the investigator gave, not a gap in this page.</p></Reveal>
+      </div>}
+      {diagnosed && a.summary && <FadeUp delay={0.3}><p className="mt-5 max-w-[860px] text-[15px] leading-relaxed text-fg-2">{a.summary}</p></FadeUp>}
     </div>
 
-    {a.claims.length > 0 && <div>
-      <h3 className="mb-3 text-xs uppercase tracking-[.18em] text-fg-3">Why we believe this</h3>
+    {established.length > 0 && <div>
+      <h3 className="mb-3 text-xs uppercase tracking-[.18em] text-fg-3">{diagnosed ? 'Why we believe this' : 'What it established'}</h3>
       <StaggerList as="ol" className="m-0 max-w-[900px] list-none space-y-3 p-0" gap={0.14}>
-        {a.claims.map((c, i) => <div key={i} className="flex gap-3 rounded-xl border border-hairline bg-surface-1 px-4 py-3 shadow-edge">
-          <span className="font-mono text-[13px] text-claim">{i + 1}.</span>
-          <p className="m-0 text-[15px] leading-relaxed text-fg"><span className={unsupported.has(`claim:${i}`) ? 'text-fg-3 line-through decoration-danger' : ''}>{c.text}</span>{unsupported.has(`claim:${i}`) && <Badge tone="danger" className="ml-2">No evidence</Badge>}{c.evidence_ids.map(id => <EvidenceNote key={id} id={id} />)}</p></div>)}
+        {established.map(({ c }, n) => <div key={n} className="flex gap-3 rounded-xl border border-hairline bg-surface-1 px-4 py-3 shadow-edge">
+          <span className="font-mono text-[13px] text-claim">{n + 1}.</span>
+          <p className="m-0 text-[15px] leading-relaxed text-fg">{c.text}{c.evidence_ids.map(id => <EvidenceNote key={id} id={id} />)}</p></div>)}
       </StaggerList>
     </div>}
 
-    {(rejected.length > 0 || open.length > 0) && <div>
-      <h3 className="mb-3 text-xs uppercase tracking-[.18em] text-fg-3">What was ruled out</h3>
+    {withoutEvidence.length > 0 && <div>
+      <h3 className="mb-3 text-xs uppercase tracking-[.18em] text-danger">What it said without evidence</h3>
+      <div className="max-w-[900px] space-y-3">{withoutEvidence.map(({ c }, n) => <Reveal key={n} delay={n * 0.15}><div className="rounded-xl border border-danger/30 bg-danger-soft px-4 py-3">
+        <p className="m-0 text-[15px] leading-relaxed text-fg-3 line-through decoration-danger">{c.text}</p><Badge tone="danger" className="mt-2">No evidence</Badge></div></Reveal>)}</div>
+    </div>}
+
+    {stillOpen.length > 0 && <div>
+      <h3 className="mb-3 text-xs uppercase tracking-[.18em] text-fg-3">Still open</h3>
+      <div className="max-w-[900px] space-y-3">{stillOpen.map((h, i) => <Reveal key={i} delay={i * 0.12}><div className="rounded-xl border border-dashed border-hairline px-4 py-3 text-[15px] text-fg-2">{h.statement}{h.evidence_ids.map(id => <EvidenceNote key={id} id={id} />)}</div></Reveal>)}</div>
+    </div>}
+
+    {ruledOut.length > 0 && <div>
+      <h3 className="mb-3 text-xs uppercase tracking-[.18em] text-fg-3">Ruled out</h3>
       <div className="max-w-[900px] space-y-3">
-        {rejected.map((h, i) => <Reveal key={i} delay={i * 0.2}><div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3 shadow-edge">
+        {ruledOut.map((h, i) => <Reveal key={i} delay={i * 0.2}><div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3 shadow-edge">
           <p className="relative m-0 inline text-[15px] leading-relaxed text-fg-2">
             <span>{h.statement}</span>
             <motion.span aria-hidden className="absolute left-0 right-0 top-1/2 h-px origin-left bg-danger" initial={{ scaleX: 0 }} whileInView={{ scaleX: 1 }} viewport={{ once: true }} transition={{ delay: 0.7 + i * 0.2, duration: 0.6, ease: easeOut }} />
           </p>
-          <span className="ml-2 text-xs text-danger">ruled out</span>{h.evidence_ids.map(id => <EvidenceNote key={id} id={id} />)}
+          <span className="ml-2 text-xs text-danger">ruled out by</span>{h.evidence_ids.map(id => <EvidenceNote key={id} id={id} />)}
         </div></Reveal>)}
-        {open.map((h, i) => <Reveal key={`o${i}`}><div className="rounded-xl border border-dashed border-hairline px-4 py-3 text-[15px] text-fg-2">{h.statement}<Badge tone="judge" className="ml-2">still open</Badge>{h.evidence_ids.map(id => <EvidenceNote key={id} id={id} />)}</div></Reveal>)}
       </div>
     </div>}
 

@@ -7,15 +7,19 @@ import { useElementWidth } from '@/components/ui/Chart'
 import { buildXRayModel } from '@/components/xray/xrayModel'
 import type { AgentVersions, Evidence, EvidencePage, Run, Step } from '@/lib/api'
 import { versionOrder } from '@/lib/benchmarks'
-import { cachedGet, outcomeOfRun, pickLatestRun } from '@/lib/cases'
+import { cachedGet, classifyRun, isGood, pickLatestRun } from '@/lib/cases'
 import { plural } from '@/lib/fmt'
 import { buildReplay, type Replay } from '@/lib/replay'
 import { easeOut, palette } from '@/lib/theme'
 import { useCase } from './CaseContext'
 
 const TICK_MS = 1100
+const MAX_LANES = 8
+const GUTTER = 118
 
 type Lane = { run: Run; replay: Replay }
+type Ev = { id: string; service: string; ms: number }
+
 /** Burst of teal particles from a point. */
 function Burst({ x, y }: { x: number; y: number }) {
   const reduce = useReducedMotion()
@@ -24,52 +28,57 @@ function Burst({ x, y }: { x: number; y: number }) {
     return <motion.circle key={i} cx={x} cy={y} r={2.6} fill={i % 2 ? palette.proof : palette.fg} initial={{ opacity: 1, cx: x, cy: y }} animate={{ opacity: 0, cx: x + Math.cos(a) * d, cy: y + Math.sin(a) * d }} transition={{ duration: 0.9, ease: easeOut }} /> })}</g>
 }
 
-/** One mini stage: service lanes by time, markers light up as the run reads them, a cursor follows the active call. */
-function MiniStage({ replay, events, pos, done }: { replay: Replay; events: { id: string; service: string; ms: number }[]; pos: number; done: boolean }) {
+/** One mini stage: component names in a left gutter, evidence markers by time, a cursor that follows the active call. */
+function MiniStage({ replay, events, services, pos, done }: { replay: Replay; events: Ev[]; services: string[]; pos: number; done: boolean }) {
   const { ref, width } = useElementWidth<HTMLDivElement>(420)
   const reduce = useReducedMotion()
-  const services = useMemo(() => { const seen: string[] = []; events.forEach(e => { if (!seen.includes(e.service)) seen.push(e.service) }); return seen }, [events])
-  const t0 = Math.min(...events.map(e => e.ms)), t1 = Math.max(...events.map(e => e.ms)), span = t1 - t0 || 1
-  const padL = 8, padR = 14, laneH = 26, h = Math.max(1, services.length) * laneH + 12
-  const x = (ms: number) => padL + ((ms - t0) / span) * (width - padL - padR)
-  const y = (svc: string) => 10 + services.indexOf(svc) * laneH + laneH / 2
+  const evs = events.filter(e => services.includes(e.service))
+  const t0 = evs.length ? Math.min(...evs.map(e => e.ms)) : 0, t1 = evs.length ? Math.max(...evs.map(e => e.ms)) : 1, span = t1 - t0 || 1
+  const padR = 16, laneH = 32, h = Math.max(1, services.length) * laneH + 12
+  const x = (ms: number) => GUTTER + 10 + ((ms - t0) / span) * (width - GUTTER - 10 - padR)
+  const y = (svc: string) => 6 + services.indexOf(svc) * laneH + laneH / 2
   const read = new Set<string>(); replay.steps.slice(0, pos).forEach(s => s.readIds.forEach(id => read.add(id)))
   const cited = new Set(replay.cited)
   const active = pos > 0 && !done ? replay.steps[pos - 1] : null
-  const byId = new Map(events.map(e => [e.id, e]))
+  const byId = new Map(evs.map(e => [e.id, e]))
   const tgt = active ? (active.readIds.map(id => byId.get(id)).find(Boolean) ?? null) : null
-  const laneSvc = active && active.services !== 'all' ? active.services[0] : undefined
-  const cur = tgt ? { x: x(tgt.ms), y: y(tgt.service) } : laneSvc && services.includes(laneSvc) ? { x: width / 2, y: y(laneSvc) } : { x: padL + 6, y: 10 }
+  const laneSvc = active && active.services !== 'all' ? active.services.find(s => services.includes(s)) : undefined
+  const cur = tgt ? { x: x(tgt.ms), y: y(tgt.service) } : laneSvc ? { x: GUTTER + (width - GUTTER) / 2, y: y(laneSvc) } : { x: GUTTER + 14, y: 6 + laneH / 2 }
   return <div ref={ref} className="w-full overflow-hidden rounded-xl border border-hairline bg-surface-2">
     <svg width={width} height={h} role="img" aria-label="Mini stage of the replay">
-      {services.map((s, i) => <g key={s}><rect x={0} y={10 + i * laneH} width={width} height={laneH} fill={i % 2 ? palette.surface2 : palette.surface1} />
-        <text x={padL} y={10 + i * laneH + 10} fontSize="12" fill={palette.fg3}>{s.length > 18 ? s.slice(0, 17) + '…' : s}</text></g>)}
-      {events.map(e => { const on = read.has(e.id), isCited = done && cited.has(e.id), dim = done && on && !cited.has(e.id)
+      {services.map((s, i) => <g key={s}><rect x={0} y={6 + i * laneH} width={width} height={laneH} fill={i % 2 ? palette.surface2 : palette.surface1} />
+        <text x={10} y={6 + i * laneH + laneH / 2 + 4} fontSize="12" fill={palette.fg2}>{s.length > 15 ? s.slice(0, 14) + '…' : s}</text></g>)}
+      <line x1={GUTTER} x2={GUTTER} y1={6} y2={h - 6} stroke={palette.hairline} />
+      {evs.map(e => { const on = read.has(e.id), isCited = done && cited.has(e.id), dim = done && on && !cited.has(e.id)
         return <g key={e.id} transform={`translate(${x(e.ms)},${y(e.service)})`} opacity={dim ? 0.35 : 1}>
-          {on && <motion.circle r={9} fill={palette.proof} fillOpacity={0.15} stroke={palette.proof} strokeWidth={isCited ? 2 : 1} initial={reduce ? false : { scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 300, damping: 14 }} />}
-          <circle r={3.2} fill={on ? palette.proof : palette.fg3} /></g> })}
+          {on && <motion.circle r={11} fill={palette.proof} fillOpacity={0.16} stroke={palette.proof} strokeWidth={isCited ? 2.4 : 1.2} initial={reduce ? false : { scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 300, damping: 14 }} />}
+          <circle r={on ? 5 : 4} fill={on ? palette.proof : palette.fg3} /></g> })}
       {!done && <motion.g initial={false} animate={{ x: cur.x, y: cur.y }} transition={reduce ? { duration: 0 } : { type: 'spring', stiffness: 110, damping: 18 }}>
-        <circle r={11} fill={palette.claim} opacity={0.2} /><circle r={4.5} fill={palette.claim} style={{ filter: 'drop-shadow(0 0 6px rgba(167,139,250,.9))' }} /></motion.g>}
+        <circle r={13} fill={palette.claim} opacity={0.2} /><circle r={5.5} fill={palette.claim} style={{ filter: 'drop-shadow(0 0 6px rgba(167,139,250,.9))' }} /></motion.g>}
     </svg>
   </div>
 }
 
-function LaneCard({ lane, tick, maxSteps, events, label, capped }: { capped: boolean; lane: Lane; tick: number; maxSteps: number; events: { id: string; service: string; ms: number }[]; label: string }) {
+function LaneCard({ lane, tick, maxSteps, events, services, label, winner, anyWinner, solo, allDone }: {
+  lane: Lane; tick: number; maxSteps: number; events: Ev[]; services: string[]; label: string; winner: boolean; anyWinner: boolean; solo: boolean; allDone: boolean
+}) {
+  const { evalByRun } = useCase()
   const total = lane.replay.steps.length
   const pos = Math.min(tick, total)
   const done = tick >= total
-  const o = outcomeOfRun(lane.run, capped)
+  const o = classifyRun(lane.run, evalByRun[lane.run.id] ?? null)
   const { ref, width } = useElementWidth<HTMLDivElement>(420)
   const answered = lane.replay.outcome === 'answered'
-  const stampText = answered ? (o.kind === 'proven' ? `Proven in ${plural(total, 'step')}` : o.kind === 'guessing' ? `Caught guessing in ${plural(total, 'step')}` : o.kind === 'insufficient' ? `Not enough evidence in ${plural(total, 'step')}` : o.kind === 'partly' ? `Partly proven in ${plural(total, 'step')}` : `Answered in ${plural(total, 'step')}`) : lane.replay.outcome === 'limit' ? `Ran out of steps at ${total}` : `Ended after ${plural(total, 'step')}`
-  const kind = answered ? (o.kind === 'pending' ? 'unscored' : o.kind) : 'unscored'
+  const words = answered ? `${o.label} in ${plural(total, 'step')}` : lane.replay.outcome === 'limit' ? `Ran out of steps at ${total}` : `Ended after ${plural(total, 'step')}`
   const trackW = Math.max(100, width - 8), finishX = trackW - 6
   const runnerX = Math.min(pos / Math.max(1, maxSteps), 1) * (finishX - 10) + 4
-  const crossed = done && answered
-  return <div className="min-w-0 rounded-2xl border border-hairline bg-surface-1 p-4 shadow-edge">
+  const crossed = done && winner
+  const dim = allDone && anyWinner && !winner
+  return <motion.div animate={{ opacity: dim ? 0.5 : 1 }} transition={{ duration: 0.6 }} className={'relative min-w-0 overflow-hidden rounded-2xl border bg-surface-1 p-4 shadow-edge ' + (winner && done ? 'border-proof/60 shadow-glow-proof' : 'border-hairline')}>
+    {winner && done && <motion.div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-proof/25 to-transparent" initial={{ x: '-100%' }} animate={{ x: '100%' }} transition={{ duration: 1.2, ease: 'easeInOut' }} />}
     <div className="mb-3 flex items-center justify-between gap-2"><span className="text-[22px] font-medium leading-none">{label}</span>
       <span className="font-mono text-xs text-fg-3">step <CountUp value={pos} duration={0.3} /> of {total}</span></div>
-    <MiniStage replay={lane.replay} events={events} pos={pos} done={done} />
+    <MiniStage replay={lane.replay} events={events} services={services} pos={pos} done={done} />
     <div ref={ref} className="mt-4">
       <svg width={trackW} height={34} role="img" aria-label="Race track">
         <line x1={4} x2={finishX} y1={20} y2={20} stroke={palette.hairline} strokeWidth={2} />
@@ -78,12 +87,13 @@ function LaneCard({ lane, tick, maxSteps, events, label, capped }: { capped: boo
         {crossed && <Burst x={finishX} y={20} />}
       </svg>
     </div>
-    <div className="mt-2 min-h-[56px]">{done && <Stamp kind={kind} size="md" delay={0.1}>{stampText}</Stamp>}</div>
-  </div>
+    {/* with a winner both lanes show what they ended with; with no winner a single banner below replaces the two stamps */}
+    <div className="mt-2 min-h-[56px]">{done && (anyWinner || solo) && <Stamp kind={o.kind === 'pending' ? 'unscored' : o.kind} size="md" delay={0.1}>{words}</Stamp>}</div>
+  </motion.div>
 }
 
 export function VersionRace() {
-  const { incident, runs, summary } = useCase()
+  const { incident, runs, summary, evalByRun } = useCase()
   const reduce = useReducedMotion()
   const root = useRef<HTMLDivElement>(null)
   const inView = useInView(root, { once: true, amount: 0.4 })
@@ -97,7 +107,7 @@ export function VersionRace() {
   const [a, setA] = useState<string>('')
   const [b, setB] = useState<string>('')
   const [lanes, setLanes] = useState<Lane[] | null>(null)
-  const [events, setEvents] = useState<{ id: string; service: string; ms: number }[]>([])
+  const [events, setEvents] = useState<Ev[]>([])
   const [error, setError] = useState('')
   const [tick, setTick] = useState(0)
   const [running, setRunning] = useState(false)
@@ -119,14 +129,37 @@ export function VersionRace() {
         if (cancelled) return
         let rows: Evidence[] = ls.flatMap(l => l.replay.stageRows)
         if (incident.event_count <= 400) { const page = await cachedGet<EvidencePage>(`/api/incidents/${encodeURIComponent(incident.id)}/evidence?limit=500&order=time`).catch(() => null); if (page) rows = page.items }
+        else {
+          // large cases: the rows each version opened or cited (metric tools return ids only), plus the dataset's alert row
+          const have = new Set(rows.map(r => r.id))
+          const want = [...new Set(ls.flatMap(l => [...l.replay.cited, ...l.replay.firstRead.keys()]))].filter(id => !have.has(id)).slice(0, 80)
+          const got = await Promise.all(want.map(id => cachedGet<Evidence>(`/api/evidence/${encodeURIComponent(id)}`).catch(() => null)))
+          rows = [...rows, ...got.filter((x): x is Evidence => !!x), ...(summary.alertRow ? [summary.alertRow] : [])]
+        }
         const model = buildXRayModel(rows)
         if (!cancelled) { setEvents(model.events.filter(e => e.timeMs != null).map(e => ({ id: e.id, service: e.service, ms: e.timeMs as number }))); setLanes(ls) }
       }).catch(e => { if (!cancelled) setError(e instanceof Error ? e.message : String(e)) })
     return () => { cancelled = true }
-  }, [picks, byVersion, incident.id, incident.event_count])
+  }, [picks, byVersion, incident.id, incident.event_count, summary.alertRow])
+
+  // Lanes to draw: the symptom component, then the components either version opened, in the order they were first opened.
+  const services = useMemo(() => {
+    const present = new Set(events.map(e => e.service))
+    if (!lanes) return [] as string[]
+    const svcOf = new Map(events.map(e => [e.id, e.service]))
+    const order: string[] = []
+    const add = (s: string | undefined | null) => { if (s && present.has(s) && !order.includes(s)) order.push(s) }
+    add(summary.symptomNode)
+    lanes.forEach(l => l.replay.steps.forEach(st => { if (Array.isArray(st.services)) st.services.forEach(add); st.readIds.forEach(id => add(svcOf.get(id))) }))
+    if (present.size <= MAX_LANES) present.forEach(add)
+    return order.slice(0, MAX_LANES)
+  }, [events, lanes, summary.symptomNode])
 
   const maxTotal = lanes ? Math.max(...lanes.map(l => l.replay.steps.length), 1) : 1
   const limit = lanes ? Math.max(maxTotal, ...lanes.map(l => l.run.limits?.max_steps ?? 0)) : 1
+  const allDone = !!lanes && tick >= maxTotal
+  const verdicts = useMemo(() => (lanes ?? []).map(l => ({ id: l.run.id, good: isGood(classifyRun(l.run, evalByRun[l.run.id] ?? null).kind), steps: l.replay.steps.length })), [lanes, evalByRun])
+  const winnerId = useMemo(() => [...verdicts].filter(v => v.good).sort((x, y) => x.steps - y.steps)[0]?.id ?? null, [verdicts])
   useEffect(() => {
     if (!running || !lanes) return
     if (tick >= maxTotal) { setRunning(false); return }
@@ -154,7 +187,8 @@ export function VersionRace() {
     {error ? <EmptyState tone="danger" icon={<Flag size={22} />} title="The race could not be set up">{error}</EmptyState>
       : !lanes ? <div className="grid grid-cols-2 gap-5 max-[900px]:grid-cols-1"><Skeleton className="h-[320px]" /><Skeleton className="h-[320px]" /></div>
       : <div className={'grid gap-5 max-[900px]:grid-cols-1 ' + (lanes.length > 1 ? 'grid-cols-2' : 'grid-cols-1 max-w-[560px]')}>
-        {lanes.map(l => <LaneCard key={l.run.id} lane={l} tick={tick} maxSteps={limit} events={events} label={l.run.agent_config_version} capped={!!summary.capped[l.run.id]} />)}</div>}
+        {lanes.map(l => <LaneCard key={l.run.id} lane={l} tick={tick} maxSteps={limit} events={events} services={services} label={l.run.agent_config_version} winner={l.run.id === winnerId} anyWinner={!!winnerId} solo={lanes.length === 1} allDone={allDone} />)}</div>}
+    {lanes && lanes.length > 1 && allDone && !winnerId && <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="m-0 rounded-xl border border-hairline bg-surface-1 px-4 py-3 text-center font-display text-[24px]">Neither version found the cause.</motion.p>}
     <div className="flex flex-wrap items-center gap-3">
       <Button onClick={again} disabled={!lanes} icon={<RotateCw size={14} />}>Race again</Button>
       {lanes && lanes.length === 1 && missing.length > 0 && <span className="text-[13px] text-fg-3">{missing.length === 1 ? `${missing[0]} has` : `${missing.slice(0, -1).join(', ')} and ${missing[missing.length - 1]} have`} not been run on this case.</span>}

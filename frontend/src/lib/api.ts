@@ -131,7 +131,7 @@ export type Proposal = {
     target_files: string[]; suggested_version: string; regression_cases: string[]; unhandled_failure_codes: string[] }
   history?: { at: string; kind: string; actor: string; data: Record<string, unknown> }[]
 }
-export type BenchmarkCase = { incident_id: string; status: string; run_id: string | null; evaluation_id: string | null; error?: string | null; score?: number | null; verification?: string | null; root_cause_accuracy?: string | null; failures?: string[] }
+export type BenchmarkCase = { incident_id: string; status: string; run_id: string | null; evaluation_id: string | null; error?: string | null; score?: number | null; verification?: string | null; root_cause_accuracy?: string | null; insufficient_evidence_handling?: string | null; failures?: string[] }
 export type Benchmark = { id: string; created_at: string; finished_at: string | null; agent_version: string; agent_config_hash: string; status: 'running' | 'completed' | 'failed'; error: string | null; provider: string; model_id: string; suite?: string; split?: string | null; cases: BenchmarkCase[] }
 export type ComparisonRow = { incident_id: string; outcome: 'improved' | 'regressed' | 'unchanged' | 'incomparable'; reasons: string[]; baseline: BenchmarkCase | null; candidate: BenchmarkCase | null }
 export type Comparison = { baseline: Partial<Benchmark>; candidate: Partial<Benchmark>; cases: ComparisonRow[]; summary: Record<ComparisonRow['outcome'], number>; warnings: string[]; score_drop_threshold: number }

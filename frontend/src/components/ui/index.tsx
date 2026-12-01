@@ -3,6 +3,7 @@ import { AnimatePresence, motion, StampIn, useReducedMotion, type Tone } from '@
 import { Check, Copy, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
 import { easeOut } from '@/lib/theme'
+import type { OutcomeKind } from '@/lib/outcome'
 
 export type { Tone }
 export const toneText: Record<Tone, string> = {
@@ -50,8 +51,8 @@ export function Footnote({ n, onClick, onHover, active, tone = 'proof', delay = 
     : <motion.span {...common}>{n}</motion.span>
 }
 
-const stampTone: Record<string, Tone> = { proven: 'success', partly: 'judge', guessing: 'danger', insufficient: 'info', unscored: 'neutral', pending: 'neutral' }
-export type StampKind = 'proven' | 'partly' | 'guessing' | 'insufficient' | 'unscored' | 'pending'
+export type StampKind = OutcomeKind
+const stampTone: Record<StampKind, Tone> = { proven: 'success', declined: 'success', nocause: 'neutral', wrong: 'danger', guessing: 'danger', ranout: 'neutral', unscored: 'neutral', undetermined: 'neutral', pending: 'neutral' }
 /** Rotated, double-bordered verdict label that stamps down. */
 export function Stamp({ kind, children, size = 'md', delay = 0, animate = true, className }: { kind: StampKind; children: ReactNode; size?: 'sm' | 'md' | 'lg'; delay?: number; animate?: boolean; className?: string }) {
   const tone = stampTone[kind]

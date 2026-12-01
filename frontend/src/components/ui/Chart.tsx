@@ -69,30 +69,38 @@ export function PulseChart({ main, secondary, band, pin, height = 220, mainLabel
   </div>
 }
 
-/** One metric of one component: small line chart with the anomaly window shaded and its peak labelled. */
-export function SmallMultiple({ title, subtitle, points, band, delay = 0, color = palette.proof }: {
-  title: string; subtitle: string; points: Pt[]; band?: { from: number; to: number } | null; delay?: number; color?: string
+/** One metric of one component: all of its readings, a faint band for the baseline, the anomaly window shaded and the real peak (or low) marked. */
+export function SmallMultiple({ title, subtitle, metric, points, band, baseline, delay = 0, color = palette.proof, format, unitTip }: {
+  title: string; subtitle: string; metric?: string; points: Pt[]; band?: { from: number; to: number } | null; baseline?: number | null
+  delay?: number; color?: string; format?: (v: number) => string; unitTip?: string
 }) {
   const { ref, width } = useElementWidth<HTMLDivElement>(260)
   const reduce = useReducedMotion()
-  const h = 96, padT = 8, padB = 6
+  const h = 104, padT = 10, padB = 8
   if (points.length < 2) return null
+  const fmt = format ?? ((v: number) => nice(v))
   const t0 = points[0].t, t1 = points[points.length - 1].t, span = t1 - t0 || 1
-  const vMin = Math.min(...points.map(p => p.v)), vMax = Math.max(...points.map(p => p.v)), vSpan = vMax - vMin || 1
-  const x = (t: number) => 2 + ((t - t0) / span) * (width - 4)
+  const vals = points.map(p => p.v)
+  const vMin = Math.min(...vals, baseline ?? Infinity), vMax = Math.max(...vals, baseline ?? -Infinity), vSpan = vMax - vMin || 1
+  const x = (t: number) => 4 + ((t - t0) / span) * (width - 32)
   const y = (v: number) => padT + (1 - (v - vMin) / vSpan) * (h - padT - padB)
   const pts: [number, number][] = points.map(p => [x(p.t), y(p.v)])
-  const sorted = [...points].map(p => p.v).sort((a, b) => a - b), median = sorted[Math.floor(sorted.length / 2)]
-  const dips = median - vMin > vMax - median // the story is a drop (for example availability), not a spike
+  const sorted = [...vals].sort((a, b) => a - b), median = sorted[Math.floor(sorted.length / 2)]
+  const dips = median - Math.min(...vals) > Math.max(...vals) - median // the story is a drop (for example availability), not a spike
   const peak = points.reduce((a, p) => (dips ? p.v < a.v : p.v > a.v) ? p : a, points[0])
-  const bx = band ? (() => { const a = Math.max(0, x(band.from)), b = Math.min(width, x(band.to)); return b - a < 16 ? [Math.max(0, a - 8), Math.min(width, a + 8)] : [a, b] })() : null
+  const bx = band ? (() => { const a = Math.max(0, x(band.from)), b = Math.min(width - 24, x(band.to)); return b - a < 16 ? [Math.max(0, a - 8), Math.min(width - 24, a + 8)] : [a, b] })() : null
+  const lo = baseline != null ? y(baseline * 1.25) : null, hi = baseline != null ? y(baseline * 0.8) : null
+  const titleEl = <span className="shrink-0 font-mono text-xs text-fg-3">{subtitle}</span>
   return <motion.div ref={ref} initial={reduce ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, delay, ease: easeOut }} className="rounded-xl border border-hairline bg-surface-1 p-3 shadow-edge">
-    <div className="mb-1 flex items-baseline justify-between gap-2"><span className="truncate text-[13px] text-fg">{title}</span><span className="shrink-0 font-mono text-xs text-fg-3">{subtitle}</span></div>
-    <svg width={width - 24 > 0 ? width : 200} height={h} role="img" aria-label={`${title} ${subtitle}`} className="overflow-visible">
+    <div className="mb-1 flex items-baseline justify-between gap-2"><span className="truncate text-[13px] text-fg" title={title}>{title}</span>{unitTip ? <span title={unitTip} className="cursor-help">{titleEl}</span> : titleEl}</div>
+    <svg width={Math.max(120, width - 24)} height={h} role="img" aria-label={`${title} ${subtitle}`} className="overflow-visible">
+      {lo != null && hi != null && <rect x={0} y={Math.min(lo, hi)} width={Math.max(120, width - 24)} height={Math.abs(hi - lo)} fill={withAlpha(palette.proof, 0.07)} />}
       {bx && bx[1] > bx[0] && <motion.rect x={bx[0]} y={0} width={bx[1] - bx[0]} height={h} fill={withAlpha(palette.judge, 0.14)} initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: delay + 0.9, duration: 0.5 }} />}
       <DrawLine d={pathOf(pts)} stroke={color} strokeWidth={1.8} delay={delay + 0.15} duration={0.9} />
-      <motion.circle cx={x(peak.t)} cy={y(peak.v)} r={3.2} fill={color} initial={reduce ? false : { scale: 0 }} animate={{ scale: 1 }} transition={{ delay: delay + 1.1, type: 'spring', stiffness: 400, damping: 14 }} />
+      {pts.map(([px, py], i) => <circle key={i} cx={px} cy={py} r={2} fill={color} opacity={0.6} />)}
+      <motion.circle cx={x(peak.t)} cy={y(peak.v)} r={4} fill={color} initial={reduce ? false : { scale: 0 }} animate={{ scale: 1 }} transition={{ delay: delay + 1.1, type: 'spring', stiffness: 400, damping: 14 }} style={{ transformOrigin: `${x(peak.t)}px ${y(peak.v)}px` }} />
     </svg>
-    <div className="mt-1 flex justify-between font-mono text-xs text-fg-3"><span>{fmtClock(new Date(t0).toISOString())}</span><span className="text-fg-2">{dips ? 'low' : 'peak'} {nice(peak.v)}</span><span>{fmtClock(new Date(t1).toISOString())}</span></div>
+    <div className="mt-1 flex justify-between font-mono text-xs text-fg-3"><span>{fmtClock(new Date(t0).toISOString())}</span><span className="text-fg-2">{dips ? 'low' : 'peak'} {fmt(peak.v)}</span><span>{fmtClock(new Date(t1).toISOString())}</span></div>
+    {metric && baseline != null && <div className="mt-0.5 text-xs text-fg-3">usual {fmt(baseline)}</div>}
   </motion.div>
 }

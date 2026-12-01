@@ -5,6 +5,8 @@
  */
 import type { Answer, Evidence, Run, Step } from './api'
 import { fmtClock, fmtDuration, plural } from './fmt'
+import { prettyComponent } from './cases'
+import { fmtRatio } from './symptom'
 
 export type ToolRow = { id: string; kind?: string; level?: string; message?: string; service?: string; source?: string; timestamp?: string | null }
 export type ReplayStep = {
@@ -18,6 +20,8 @@ export type ReplayStep = {
   services: string[] | 'all'
   error: string | null
   resultCount: number | null
+  /** rank_metric_changes: the components it ranked, biggest change first, with the evidence id of each peak. */
+  ranked?: { component: string; metric: string; ratio: number; direction: string; onset: string | null; peakId: string | null }[]
 }
 export type Replay = {
   steps: ReplayStep[]
@@ -30,6 +34,8 @@ export type Replay = {
   deadEnds: string[]
   stageRows: Evidence[]
   outcome: 'answered' | 'limit' | 'failed' | 'none'
+  /** Components the investigator walked through the dataset's component graph (component_neighbors), in order. */
+  walk: string[]
 }
 const parse = (s: string | null): Record<string, unknown> => { if (!s) return {}; try { const v = JSON.parse(s); return v && typeof v === 'object' ? v as Record<string, unknown> : {} } catch { return {} } }
 const durationMs = (s: Step) => (s.finished_at ? Date.parse(s.finished_at) - Date.parse(s.started_at) : NaN)
@@ -71,6 +77,28 @@ function describe(tool: string, args: Record<string, unknown>, result: Record<st
       const kind = r.kind === 'metric' ? 'metric reading' : `${levelWord(r.level)} log`
       return { line: `Read the ${kind} from ${r.service ?? 'unknown'} at ${fmtClock(r.timestamp, true)}.`, count: 1, services: [r.service ?? 'unknown'] }
     }
+    case 'rank_metric_changes': {
+      const list = (Array.isArray(result.rows) ? result.rows : []) as Record<string, unknown>[]
+      const top = list[0]
+      const n = typeof result.series_compared === 'number' ? result.series_compared : null
+      const comp = typeof top?.component === 'string' ? top.component : null
+      if (!top || !comp) return { line: `Compared ${n ?? 'the'} metric series: none changed clearly.`, count: 0, services: [] }
+      const ratio = typeof top.ratio === 'number' ? top.ratio : null
+      const when = typeof top.onset === 'string' ? ` from ${fmtClock(top.onset)}` : ''
+      return { line: `Compared ${n == null ? 'all' : n} metric series. Biggest change: ${prettyComponent(comp)} ${String(top.metric ?? '')} ${top.direction === 'down' ? 'fell' : 'rose'}${ratio ? ' ' + fmtRatio(ratio) : ''}${when}.`, count: list.length, services: [...new Set(list.slice(0, 5).map(r => String(r.component)))] }
+    }
+    case 'compare_windows': {
+      const list = (Array.isArray(result.rows) ? result.rows : []) as Record<string, unknown>[]
+      const comp = typeof args.component === 'string' ? args.component : 'one component'
+      const changed = list.filter(r => r.changed === true).sort((a, b) => Number(b.ratio ?? 0) - Number(a.ratio ?? 0))[0]
+      const what = typeof args.metric === 'string' && args.metric ? ` ${args.metric}` : ''
+      return { line: `Compared ${prettyComponent(comp)}${what} before and during the incident: ${changed ? `${String(changed.metric)} ${changed.direction === 'down' ? 'fell' : 'rose'} ${fmtRatio(Number(changed.ratio))}.` : 'no clear change.'}`, count: list.length, services: [comp] }
+    }
+    case 'component_neighbors': {
+      const comp = typeof args.component === 'string' ? args.component : 'one component'
+      const up = Array.isArray(result.upstream) ? result.upstream.length : 0, down = Array.isArray(result.downstream) ? result.downstream.length : 0
+      return { line: `Looked at what ${prettyComponent(comp)} connects to: ${up} upstream, ${down} downstream.`, count: up + down, services: [comp] }
+    }
     default: return { line: `Used ${tool.replace(/_/g, ' ')}.`, count: null, services: [] }
   }
 }
@@ -86,7 +114,10 @@ export function buildReplay(run: Run | null, steps: Step[]): Replay {
     const readIds = s.returned_evidence_ids?.length ? s.returned_evidence_ids : rows.map(r => r.id)
     const d = describe(s.tool_name, args, result, rows, s.error)
     for (const r of rows) if (r?.id && !stage.has(r.id)) stage.set(r.id, { id: r.id, timestamp: r.timestamp ?? null, ts_utc: r.timestamp ?? null, service: r.service ?? 'unknown', level: r.level ?? 'INFO', message: r.message ?? '', source_file: r.source ?? '', source_line: 0, kind: r.kind })
-    out.push({ index: out.length, ordinal: s.ordinal, tool: s.tool_name, args, line: d.line, thoughtMs: thoughtOf(ordered[i - 1]), readIds, rows, services: d.services, error: s.error, resultCount: d.count })
+    const ranked = s.tool_name === 'rank_metric_changes' && Array.isArray(result.rows)
+      ? (result.rows as Record<string, unknown>[]).map(r => ({ component: String(r.component), metric: String(r.metric ?? ''), ratio: Number(r.ratio), direction: String(r.direction ?? 'up'), onset: typeof r.onset === 'string' ? r.onset : null, peakId: typeof r.peak_evidence_id === 'string' ? r.peak_evidence_id : null }))
+      : undefined
+    out.push({ index: out.length, ordinal: s.ordinal, tool: s.tool_name, args, line: d.line, thoughtMs: thoughtOf(ordered[i - 1]), readIds, rows: rows.filter(r => r && typeof r.id === 'string'), services: d.services, error: s.error, resultCount: d.count, ranked })
   })
   const last = ordered[ordered.length - 1]
   const closing = last && last.kind === 'model_turn' ? { ordinal: last.ordinal, thoughtMs: thoughtOf(last) } : null
@@ -103,6 +134,7 @@ export function buildReplay(run: Run | null, steps: Step[]): Replay {
     citedUnread: numbered.filter(id => !firstRead.has(id)),
     deadEnds: [...firstRead.keys()].filter(id => !citedSet.has(id)),
     stageRows: [...stage.values()],
+    walk: [...new Set(out.filter(s => s.tool === 'component_neighbors' && typeof s.args.component === 'string').map(s => s.args.component as string))],
     outcome: !run ? 'none' : run.answer ? 'answered' : run.status === 'limit_reached' ? 'limit' : 'failed',
   }
 }

@@ -1,19 +1,8 @@
 /** Benchmark board helpers: outcome per benchmark case, version ordering, sections, headline sentence. Computed from stored benchmark views only. */
-import type { Benchmark, BenchmarkCase, Comparison } from './api'
-import { CRITICAL_CODES, PROVEN_MIN, type OutcomeKind } from './cases'
+import type { Benchmark, Comparison } from './api'
+import { classifyBenchmarkCase, isGood, moveOf, type Outcome } from './outcome'
 
-export type TileOutcome = { kind: OutcomeKind | 'noanswer'; label: string; score: number | null }
-export function tileOutcome(c: BenchmarkCase | undefined): TileOutcome {
-  if (!c) return { kind: 'pending', label: 'Not run', score: null }
-  if (c.status !== 'done' || !c.evaluation_id) return { kind: 'noanswer', label: c.status === 'failed' ? 'Run failed' : 'No answer', score: null }
-  const score = c.score ?? null
-  if (score == null) return { kind: 'noanswer', label: 'No answer', score: null }
-  if ((c.failures ?? []).some(f => CRITICAL_CODES.includes(f))) return { kind: 'guessing', label: 'Caught guessing', score }
-  if (c.verification === 'unverified') return { kind: 'unscored', label: 'Not scored', score }
-  // A known root cause exists, the run gave none, and no critical failure was raised: it said there was not enough evidence.
-  if (c.root_cause_accuracy === 'fail') return { kind: 'insufficient', label: 'Not enough evidence', score }
-  return score >= PROVEN_MIN ? { kind: 'proven', label: 'Proven', score } : { kind: 'partly', label: 'Partly proven', score }
-}
+export const tileOutcome = classifyBenchmarkCase
 /** "v10" sorts after "v2". Non-matching names sort last, alphabetically. */
 export function versionOrder(a: string, b: string): number {
   const na = /^v(\d+)$/i.exec(a), nb = /^v(\d+)$/i.exec(b)
@@ -42,31 +31,54 @@ export const meanScore = (b: Benchmark | undefined): { mean: number | null; scor
   const s = (b?.cases ?? []).map(c => c.score).filter((x): x is number => x != null)
   return { mean: s.length ? s.reduce((a, x) => a + x, 0) / s.length : null, scored: s.length, total: b?.cases.length ?? 0 }
 }
-const rightCause = (b: Benchmark | undefined) => (b?.cases ?? []).filter(c => c.root_cause_accuracy === 'pass').length
-const hasAccuracy = (b: Benchmark | undefined) => (b?.cases ?? []).some(c => c.root_cause_accuracy === 'pass' || c.root_cause_accuracy === 'fail')
-/** "v3 vs v1 on 4 training cases: 2 fixed, 0 broken, 2 unchanged." Adds what the counts hide: how many fixes are only "v1 gave no answer", and how many right root causes each version named. */
-export function headline(base: string, cand: string, cmp: Comparison | null, noun: string, baseB?: Benchmark, candB?: Benchmark): string {
-  if (!cmp) return ''
-  const n = cmp.cases.length
-  const { improved, regressed, unchanged, incomparable } = cmp.summary
-  const parts = [`${improved} fixed`, `${regressed} broken`, `${unchanged} unchanged`]
-  if (incomparable) parts.push(`${incomparable} could not be compared`)
-  let s = `${cand} vs ${base} on ${n} ${noun}: ${parts.join(', ')}.`
-  const noAnswer = cmp.cases.filter(c => c.outcome === 'improved' && c.reasons.some(r => r.startsWith('now scored'))).length
-  if (noAnswer > 0 && noAnswer === improved) s += ` In ${noAnswer === 1 ? 'that case' : `all ${noAnswer}`}, ${base} gave no answer.`
-  if (hasAccuracy(baseB) || hasAccuracy(candB)) s += ` Right root cause named: ${base} ${rightCause(baseB)} of ${n}, ${cand} ${rightCause(candB)} of ${n}.`
+const outcomes = (b: Benchmark | undefined) => new Map((b?.cases ?? []).map(c => [c.incident_id, classifyBenchmarkCase(c)] as [string, Outcome]))
+/** Cases that ended in a good outcome (proven, or correctly declined). */
+export const rightCount = (b: Benchmark | undefined) => [...outcomes(b).values()].filter(o => isGood(o.kind)).length
+export const pctRight = (b: Benchmark | undefined) => (b && b.cases.length ? (100 * rightCount(b)) / b.cases.length : null)
+const ranOut = (b: Benchmark | undefined) => [...outcomes(b).values()].filter(o => o.kind === 'ranout').length
+/** True when any case in the benchmark can be right by declining, so "right answer" is the honest phrase rather than "right cause". */
+const hasDeclines = (b: Benchmark | undefined) => (b?.cases ?? []).some(c => c.insufficient_evidence_handling === 'pass' || c.insufficient_evidence_handling === 'fail')
+export type Moves = { fixed: number; broken: number; changed: number; same: number; total: number }
+/** Per case, base against candidate: fixed (now good), broken (no longer good), changed but still unsolved, same. */
+export function moves(base: Benchmark | undefined, cand: Benchmark | undefined): Moves {
+  const a = outcomes(base), b = outcomes(cand)
+  const m: Moves = { fixed: 0, broken: 0, changed: 0, same: 0, total: 0 }
+  for (const [id, to] of b) { const from = a.get(id); if (!from) continue; m.total++; m[moveOf(from.kind, to.kind)]++ }
+  return m
+}
+/** "Real AWS data, held out: v3 found the right cause in 0 of 16 (v1: 0 of 16). v3 now answers instead of running out of steps." */
+export function headline(title: string, base: string, cand: string, baseB?: Benchmark, candB?: Benchmark): string {
+  if (!baseB || !candB) return ''
+  const n = candB.cases.length
+  const what = hasDeclines(baseB) || hasDeclines(candB) ? 'the right answer' : 'the right cause'
+  let s = `${title}: ${cand} found ${what} in ${rightCount(candB)} of ${n} (${base}: ${rightCount(baseB)} of ${n}).`
+  const d = ranOut(baseB) - ranOut(candB)
+  if (d > 0) s += ` ${cand} now answers instead of running out of steps in ${d} ${d === 1 ? 'case' : 'cases'}.`
+  else if (d < 0) s += ` ${cand} ran out of steps in ${-d} more ${d === -1 ? 'case' : 'cases'}.`
   return s
 }
-export type Guard = { kind: 'blocked' | 'allowed' | 'needs-reason' | 'unknown'; text: string }
-/** Plain-words preview of the promotion guard from a comparison. The server applies the real guard when you promote. */
-export function guardPreview(cmp: Comparison | null, candidate: string): Guard {
-  if (!cmp) return { kind: 'unknown', text: 'There is no completed comparison to judge yet.' }
-  const { regressed, improved, incomparable } = cmp.summary
-  if (regressed > 0) return { kind: 'blocked', text: `Blocked: ${candidate} broke ${regressed} ${regressed === 1 ? 'case' : 'cases'}.` }
-  if (incomparable > 0) return { kind: 'blocked', text: `Blocked: ${incomparable} ${incomparable === 1 ? 'case' : 'cases'} could not be compared.` }
-  if (cmp.warnings.length) return { kind: 'blocked', text: 'Blocked: the two benchmarks are not comparable.' }
+/** The fixed / broken / changed counts as one plain sentence. */
+export function movesSentence(m: Moves, cand: string, base: string): string {
+  const parts = [`${m.fixed} fixed`, `${m.broken} broken`, `${m.changed} changed but still unsolved`, `${m.same} unchanged`]
+  return `${cand} against ${base}: ${parts.join(', ')}.`
+}
+export type Guard = { kind: 'blocked' | 'allowed' | 'not-yet' | 'needs-reason' | 'unknown'; text: string }
+/** Plain-words preview of the promotion guard. The server applies the real guard when you promote. */
+export function guardPreview(cand: string, dev: Comparison | null, held: { title: string; cmp: Comparison | null; broken: number }[]): Guard {
+  if (!dev) return { kind: 'unknown', text: 'There is no completed comparison on the development cases yet.' }
+  if (dev.summary.regressed > 0) return { kind: 'blocked', text: `Blocked: ${dev.summary.regressed} development ${dev.summary.regressed === 1 ? 'case' : 'cases'} got worse with ${cand}.` }
+  const usable = held.filter(h => h.cmp)
+  if (!usable.length) return { kind: 'not-yet', text: `${cand} has no held-out results next to the version in use, so nothing shows it works on cases it was not tuned on.` }
+  const bad = usable.map(h => ({ title: h.title, n: Math.max(h.cmp!.summary.regressed, h.broken) })).filter(h => h.n > 0)
+  if (bad.length) {
+    const n = bad.reduce((a, h) => a + h.n, 0)
+    return { kind: 'blocked', text: `Blocked: ${n} held-out ${n === 1 ? 'case' : 'cases'} got worse with ${cand}. The guard counts a new wrong diagnosis as worse, even where the version before gave no answer.` }
+  }
+  const warn = [dev, ...usable.map(h => h.cmp!)].some(c => c.warnings.length || c.summary.incomparable > 0)
+  if (warn) return { kind: 'blocked', text: 'Blocked: the benchmarks are not comparable (different models, cases or scoring).' }
+  const improved = [dev, ...usable.map(h => h.cmp!)].reduce((a, c) => a + c.summary.improved, 0)
   if (improved === 0) return { kind: 'needs-reason', text: 'No case got better. Promoting needs a written reason.' }
-  return { kind: 'allowed', text: 'Allowed: no case got worse.' }
+  return { kind: 'allowed', text: 'Allowed: no case got worse on the development cases or the held-out cases.' }
 }
 
 const REASON_TEXT: Record<string, string> = {

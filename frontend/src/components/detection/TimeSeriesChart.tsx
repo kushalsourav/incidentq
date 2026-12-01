@@ -26,7 +26,7 @@ export function TimeSeriesChart({ series, anomalies }: { series: TimeSeries; ano
   }
   const [t0, t1] = bounds
   const maxCount = Math.max(1, ...series.buckets.map(b => b.total))
-  const barW = series.buckets.length ? Math.max(2, (W - PAD.l - PAD.r) / series.buckets.length - 2) : 0
+  const barW = series.buckets.length ? Math.max(1, (W - PAD.l - PAD.r) / series.buckets.length - 2) : 0
   const metric = series.metrics.find(m => `${m.service}/${m.metric}` === metricKey)
   const mMax = metric ? Math.max(...metric.points.map(p => p.value), 1) : 1
   const chosen = timedAnomalies.find(a => a.id === selected)
@@ -48,7 +48,7 @@ export function TimeSeriesChart({ series, anomalies }: { series: TimeSeries; ano
       <text x={W - PAD.r} y={H - 6} fontSize="12" fill={palette.fg2} textAnchor="end">{time(new Date(t1).toISOString())} UTC</text>
       {timedAnomalies.map(a => {
         const s = x(Date.parse(a.window_start!), t0, t1), e = x(Date.parse(a.window_end ?? a.window_start!), t0, t1)
-        return <rect key={a.id} data-testid="anomaly-window" x={s - 2} y={PAD.t} width={Math.max(4, e - s + 4)} height={H - PAD.t - PAD.b}
+        return <rect key={a.id} data-testid="anomaly-window" x={s - 2} y={PAD.t} width={Math.max(4, e - s + 4)} height={Math.max(0, H - PAD.t - PAD.b)}
           fill={a.id === selected ? palette.judge : palette.judge} fillOpacity={a.id === selected ? 0.35 : 0.12} className="cursor-pointer"
           tabIndex={0} role="button" aria-label={`Anomaly: ${a.summary}`} onClick={() => setSelected(a.id === selected ? null : a.id)}
           onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setSelected(a.id === selected ? null : a.id) } }} />
@@ -56,8 +56,8 @@ export function TimeSeriesChart({ series, anomalies }: { series: TimeSeries; ano
       {series.buckets.map(b => {
         const bx = x(Date.parse(b.start), t0, t1)
         return <g key={b.start}>
-          <rect x={bx} y={y(b.total, maxCount)} width={barW} height={H - PAD.b - y(b.total, maxCount)} fill={palette.fg3}><title>{`${b.start}: ${b.total} events, ${b.errors} errors`}</title></rect>
-          {b.errors > 0 && <rect x={bx} y={y(b.errors, maxCount)} width={barW} height={H - PAD.b - y(b.errors, maxCount)} fill={palette.danger} />}
+          <rect x={bx} y={y(b.total, maxCount)} width={Math.max(0, barW)} height={Math.max(0, H - PAD.b - y(b.total, maxCount))} fill={palette.fg3}><title>{`${b.start}: ${b.total} events, ${b.errors} errors`}</title></rect>
+          {b.errors > 0 && <rect x={bx} y={y(b.errors, maxCount)} width={Math.max(0, barW)} height={Math.max(0, H - PAD.b - y(b.errors, maxCount))} fill={palette.danger} />}
         </g>
       })}
       {metric && <polyline fill="none" stroke={palette.proof} strokeWidth="2" points={metric.points.map(p => `${x(Date.parse(p.at), t0, t1)},${y(p.value, mMax)}`).join(' ')} />}

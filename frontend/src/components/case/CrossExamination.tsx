@@ -108,13 +108,17 @@ export function CrossExamination() {
 
       <div className="space-y-6">
         <div className="rounded-2xl border border-judge/30 bg-judge-soft p-6">
-          <div className="text-xs uppercase tracking-[.18em] text-judge">Score</div>
-          {verdict.score == null ? <div className="mt-2 font-display text-[44px] leading-none text-fg-2">Not scored</div> : <>
-            <div className="mt-2 flex items-baseline gap-2 font-display text-[64px] leading-none">
+          <div className="text-xs uppercase tracking-[.18em] text-judge">The judge&apos;s ruling</div>
+          <div data-tour="stamp" className="mt-3 min-h-[76px]">{phase === 'clamped' && <Stamp kind={verdict.kind} size="lg" delay={0.1}>{verdict.text}</Stamp>}</div>
+          {phase === 'clamped' && verdict.kind === 'nocause' && <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.5 }} className="mb-0 mt-4 text-[15px] text-fg">The case has a known cause, so &ldquo;not enough evidence&rdquo; counts as a miss.</motion.p>}
+          {phase === 'clamped' && verdict.kind === 'declined' && <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.5 }} className="mb-0 mt-4 text-[15px] text-fg">The evidence cannot support a cause, so declining to name one is the right answer.</motion.p>}
+          <div className="mt-6 text-xs uppercase tracking-[.18em] text-fg-3">Score, for reference</div>
+          {verdict.score == null ? <div className="mt-1 text-[22px] text-fg-2">Not scored</div> : <>
+            <div className="mt-1 flex items-baseline gap-2 font-display text-[36px] leading-none text-fg-2">
               {phase === 'idle' ? <span className="text-fg-3">0</span> : <CountUp key={phase === 'clamped' && capped ? 'to-cap' : 'up'} value={shown ?? 0} from={phase === 'clamped' && capped ? uncapped ?? 0 : 0} duration={phase === 'clamped' && capped ? 0.5 : 1.2} decimals={0} />}
-              <span className="text-[22px] text-fg-3">/ 100</span></div>
-            <div className="relative mt-4 h-2 rounded-full bg-surface-3">
-              <motion.div className="h-full rounded-full bg-judge" initial={reduce ? false : { width: 0 }} animate={{ width: `${Math.max(0, Math.min(100, phase === 'idle' ? 0 : phase === 'clamped' ? verdict.score : capped ? uncapped ?? 0 : verdict.score))}%` }}
+              <span className="text-[16px] text-fg-3">/ 100</span></div>
+            <div className="relative mt-3 h-1.5 rounded-full bg-surface-3">
+              <motion.div className="h-full rounded-full bg-judge/80" initial={reduce ? false : { width: 0 }} animate={{ width: `${Math.max(0, Math.min(100, phase === 'idle' ? 0 : phase === 'clamped' ? verdict.score : capped ? uncapped ?? 0 : verdict.score))}%` }}
                 transition={{ duration: phase === 'clamped' && capped ? 0.5 : 1.2, ease: easeOut }} />
               {capped && (phase === 'ceiling' || phase === 'clamped') && <motion.div className="absolute -top-3 h-7 w-0.5 bg-danger shadow-[0_0_10px_var(--color-danger)]" style={{ left: `${capPct}%` }} initial={{ y: -24, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ type: 'spring', stiffness: 300, damping: 14 }}>
                 <span className="absolute -top-5 left-1/2 -translate-x-1/2 whitespace-nowrap text-xs text-danger">ceiling {capPct}</span></motion.div>}
@@ -122,7 +126,6 @@ export function CrossExamination() {
             {capped && phase === 'clamped' && <p className="mb-0 mt-3 text-[13px] text-fg-2">Counted up to {Math.round(uncapped as number)}, then held at {capPct} because a critical check failed.</p>}
             {unlabeled && <p className="mb-0 mt-3 text-[13px] text-fg-2">This score covers evidence and process quality only. Whether the root cause is right is not verified.</p>}
           </>}
-          <div data-tour="stamp" className="mt-5 min-h-[64px]">{phase === 'clamped' && <Stamp kind={verdict.kind} size="lg" delay={0.1}>{verdict.text}</Stamp>}</div>
         </div>
 
         <AnimatePresence>{flagged.length > 0 && inView && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: rows.length * ROW_MS }} className="rounded-2xl border border-danger/40 bg-danger-soft p-4">

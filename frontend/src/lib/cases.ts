@@ -2,7 +2,9 @@
  * Case helpers: classify incidents into cases, derive the plain-language symptom, the signal for sparklines and the
  * latest saved outcome. Everything here is computed from API data; nothing is invented.
  */
-import { api, type Incident, type Run, type TimeSeries, type EvidencePage } from './api'
+import { api, type Evaluation, type Evidence, type Incident, type Run, type TimeSeries, type EvidencePage } from './api'
+import { classifyRun, type Outcome } from './outcome'
+import { symptomHeadline, symptomSeries } from './symptom'
 
 export type CaseKind = 'real' | 'training' | 'other'
 export const REAL_LABEL = 'Real AWS data (public PetShop dataset)'
@@ -30,37 +32,13 @@ export function listTitle(i: Pick<Incident, 'title' | 'source_kind' | 'provenanc
 }
 export const kindLabel = (k: CaseKind) => k === 'real' ? REAL_LABEL : k === 'training' ? TRAINING_LABEL : 'Imported data'
 
-// ---------- outcome of a saved investigation ----------
-export type OutcomeKind = 'proven' | 'partly' | 'guessing' | 'insufficient' | 'unscored' | 'pending'
-export type Outcome = { kind: OutcomeKind; label: string; score: number | null; run: Run | null }
-export const CRITICAL_CODES = ['WRONG_ROOT_CAUSE', 'UNSUPPORTED_DIAGNOSIS', 'INSUFFICIENT_EVIDENCE']
-export const PROVEN_MIN = 80
-
-/** Outcome of one saved run, from its stored answer and latest evaluation only. */
-export function outcomeOfRun(run: Run | null, capped = false): Outcome {
-  if (!run) return { kind: 'pending', label: 'Not yet investigated', score: null, run: null }
-  if (!run.answer) {
-    const label = run.status === 'limit_reached' ? 'Ran out of steps' : run.status === 'succeeded' ? 'No answer' : 'Run did not finish'
-    return { kind: 'unscored', label, score: null, run }
-  }
-  const ev = run.latest_evaluation
-  if (!ev) return { kind: 'unscored', label: 'Not judged yet', score: null, run }
-  // Held-out cases withhold failure codes in the read API, but the cap flag stays visible and only a critical failure sets it.
-  const critical = capped || ev.failures.some(f => CRITICAL_CODES.includes(f))
-  const score = ev.overall_score
-  if (critical) return { kind: 'guessing', label: 'Caught guessing', score, run }
-  if (ev.verification_status === 'unverified') return { kind: 'unscored', label: 'Not scored', score, run }
-  if (score == null) return { kind: 'unscored', label: 'Not scored', score, run }
-  if (run.answer.status === 'insufficient_evidence') return { kind: 'insufficient', label: 'Not enough evidence', score, run }
-  if (score >= PROVEN_MIN) return { kind: 'proven', label: `Proven ${Math.round(score)}`, score, run }
-  return { kind: 'partly', label: `Partly proven ${Math.round(score)}`, score, run }
-}
+// ---------- outcome of a saved investigation (see ./outcome) ----------
+export { classifyRun, classifyBenchmarkCase, isGood, moveOf, OUTCOME_WORDS, CRITICAL_CODES, type Outcome, type OutcomeKind } from './outcome'
 /** The latest saved run that has an answer; otherwise the latest run of any kind. Runs are newest-first by created_at. */
 export function pickLatestRun(runs: Run[]): Run | null {
   const sorted = [...runs].sort((a, b) => b.created_at.localeCompare(a.created_at))
   return sorted.find(r => r.answer) ?? sorted[0] ?? null
 }
-export const outcomeOfRuns = (runs: Run[], capped: Record<string, boolean> = {}) => { const r = pickLatestRun(runs); return outcomeOfRun(r, !!(r && capped[r.id])) }
 
 // ---------- signal and symptom ----------
 export type Signal = { values: number[]; label: string }
@@ -93,12 +71,12 @@ const METRIC_WORDS: Record<string, [string, string]> = {
   latency: ['Latency spike', 'Slow responses'], requests: ['Traffic drop', 'Requests are not getting through'], availability: ['Availability drop', 'Service unavailable'],
 }
 /** Plain-language symptom for a PetShop case from the dataset's observed symptom row ("<node> <metric> <agg> anomalous"); never uses label text. */
-export function petshopSymptom(alertMessage: string | null | undefined): { text: string; node: string } | null {
+export function petshopSymptom(alertMessage: string | null | undefined): { text: string; node: string; metric: string; agg: string } | null {
   const m = /Observed symptom \(dataset target\):\s*(\S+)\s+(\w+)\s+(\S+)\s+anomalous/i.exec(alertMessage ?? '')
   if (!m) return null
-  const [, node, metric] = m
+  const [, node, metric, agg] = m
   const [headline] = METRIC_WORDS[metric.toLowerCase()] ?? [`${metric[0].toUpperCase()}${metric.slice(1)} anomaly`]
-  return { text: `${headline} on ${prettyComponent(node)}`, node }
+  return { text: `${headline} on ${prettyComponent(node)}`, node, metric: metric.toLowerCase(), agg }
 }
 /** "petsite_checkout" -> "petsite checkout"; keeps the component recognisable. */
 export const prettyComponent = (node: string) => node.replace(/[_-]+/g, ' ')
@@ -116,8 +94,12 @@ export const clearCaseCache = () => { jsonCache.clear(); summaryCache.clear() }
 export type CaseSummary = { symptom: string; services: string[]
   /** Components in the data when `services` is shortened to the affected one (metric-only cases). */
   componentCount: number | null; start: string | null; signal: Signal; outcome: Outcome; runs: Run[]
-  /** Run ids whose latest evaluation had the critical-failure cap applied. */
-  capped: Record<string, boolean> }
+  /** Full evaluations by run id (at least the run the outcome is based on). */
+  evals: Record<string, Evaluation>
+  /** Metric-only cases: when the dataset's alert fired, in ms. */
+  symptomAt: number | null; symptomNode: string | null; symptomMetric: string | null
+  /** The dataset's own alert row for metric-only cases (an evidence row of the case). */
+  alertRow: Evidence | null }
 /** One summary per incident per visit (shared by the cases grid and the case file). */
 export function loadCaseSummary(incident: Incident): Promise<CaseSummary> {
   let p = summaryCache.get(incident.id)
@@ -130,16 +112,19 @@ async function buildCaseSummary(incident: Incident): Promise<CaseSummary> {
   const [ts, runs, alert] = await Promise.all([
     cachedGet<TimeSeries>(`/api/incidents/${id}/timeseries`).catch(() => null),
     cachedGet<{ items: Run[] }>(`/api/incidents/${id}/investigations`).then(r => r.items).catch(() => [] as Run[]),
-    kind === 'real' ? cachedGet<EvidencePage>(`/api/incidents/${id}/evidence?query=${encodeURIComponent('Observed symptom')}&limit=1`).then(r => r.items[0]?.message ?? null).catch(() => null) : Promise.resolve(null),
+    kind === 'real' ? cachedGet<EvidencePage>(`/api/incidents/${id}/evidence?query=${encodeURIComponent('Observed symptom')}&limit=1`).then(r => r.items[0] ?? null).catch(() => null) : Promise.resolve(null),
   ])
-  const capped: Record<string, boolean> = {}
-  await Promise.all(runs.filter(r => r.answer && r.latest_evaluation?.overall_score != null && r.latest_evaluation.overall_score <= 40).map(async r => {
-    const evs = await cachedGet<{ items: { created_at: string; score_cap_applied: boolean }[] }>(`/api/investigations/${encodeURIComponent(r.id)}/evaluations`).then(x => x.items).catch(() => [])
-    const latest = [...evs].sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
-    if (latest?.score_cap_applied) capped[r.id] = true
-  }))
-  const ps = kind === 'real' ? petshopSymptom(alert) : null
-  const symptom = ps?.text ?? incident.title
+  const picked = pickLatestRun(runs)
+  const evals: Record<string, Evaluation> = {}
+  if (picked?.latest_evaluation) {
+    const ev = await cachedGet<Evaluation>(`/api/evaluations/${encodeURIComponent(picked.latest_evaluation.id)}`).catch(() => null)
+    if (ev) evals[picked.id] = ev
+  }
+  const ps = kind === 'real' ? petshopSymptom(alert?.message) : null
+  const series = ps ? symptomSeries(ts, ps.node, ps.metric, ps.agg) : null
+  const symptom = (ps ? symptomHeadline(ps.metric, series, prettyComponent(ps.node)) : null) ?? ps?.text ?? incident.title
   const all = servicesOf(ts)
-  return { symptom, services: ps ? [ps.node] : all, componentCount: ps ? all.length : null, start: ts?.start ?? incident.created_at, signal: caseSignal(ts), outcome: outcomeOfRuns(runs, capped), runs, capped }
+  const at = alert ? Date.parse(alert.ts_utc ?? alert.timestamp ?? '') : NaN
+  return { symptom, services: ps ? [ps.node] : all, componentCount: ps ? all.length : null, start: ts?.start ?? incident.created_at, signal: caseSignal(ts),
+    outcome: classifyRun(picked, picked ? evals[picked.id] ?? null : null), runs, evals, symptomAt: Number.isFinite(at) ? at : null, symptomNode: ps?.node ?? null, symptomMetric: ps?.metric ?? null, alertRow: alert ?? null }
 }

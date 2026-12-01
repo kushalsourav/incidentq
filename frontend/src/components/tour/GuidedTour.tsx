@@ -1,18 +1,18 @@
 'use client'
-import { Sparkles, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { usePathname, useRouter } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '@/components/AppProvider'
 import { AnimatePresence, motion } from '@/components/motion'
 import { Button } from '@/components/ui'
-import { FEATURED_CASES } from '@/config/featured'
+import { FEATURED_CASES, TOUR_CASE } from '@/config/featured'
 import { caseKind } from '@/lib/cases'
 import { easeOut, palette } from '@/lib/theme'
 
 const KEY = 'incidentiq-tour'
 export const TOUR_EVENT = 'iiq:tour'
-export type TourAction = { action: 'play'; speed: number } | { action: 'race' } | { action: 'start' }
-const storage = {
+export type TourAction = { action: 'play'; speed: number } | { action: 'race' } | { action: 'start' } | { action: 'unlock' }
+export const tourStorage = {
   get: () => { try { return window.localStorage.getItem(KEY) } catch { return null } },
   set: (v: string) => { try { window.localStorage.setItem(KEY, v) } catch { /* storage unavailable: the tour just shows again next time */ } },
 }
@@ -24,7 +24,7 @@ type Rect = { x: number; y: number; w: number; h: number }
 function useTourCase() {
   const { incidents } = useApp()
   return useMemo(() => {
-    const featured = FEATURED_CASES.map(id => incidents.find(i => i.id === id)).find(Boolean)
+    const featured = [TOUR_CASE, ...FEATURED_CASES].map(id => incidents.find(i => i.id === id)).find(Boolean)
     return featured ?? incidents.find(i => caseKind(i) === 'real') ?? incidents.find(i => i.id === 'sample_checkout') ?? incidents[0] ?? null
   }, [incidents])
 }
@@ -32,9 +32,7 @@ function useTourCase() {
 export function GuidedTour() {
   const router = useRouter()
   const pathname = usePathname() ?? '/'
-  const { loaded, connected } = useApp()
   const tourCase = useTourCase()
-  const [offer, setOffer] = useState(false)
   const [running, setRunning] = useState(false)
   const [i, setI] = useState(0)
   const [rect, setRect] = useState<Rect | null>(null)
@@ -44,23 +42,21 @@ export function GuidedTour() {
   const steps = useMemo<Step[]>(() => [
     { target: '[data-tour="title"]', chapter: 'alert', title: real ? 'This is a real AWS incident' : 'This is a training incident', text: real ? 'Real service metrics from the public PetShop dataset. Here is what users felt and what the signals did.' : 'A controlled case with a known answer, built to test the investigator. Here is what users felt and what the signals did.' },
     { target: '[data-tour="stage"]', chapter: 'investigation', title: 'Watch the AI investigate', text: 'This replays a saved run at double speed. The purple dot is where the investigator is looking.', before: () => emitTour({ action: 'play', speed: 2 }) },
-    { target: '[data-tour="verdict"]', chapter: 'verdict', title: 'Every claim has proof', text: 'The numbered pills are evidence lines. Hover one to read the original log, click to see where it was found.', before: () => window.setTimeout(() => { const el = document.querySelector('[data-tour="verdict"] button[aria-label^="Evidence"]'); el?.classList.add('animate-pulse-ring'); window.setTimeout(() => el?.classList.remove('animate-pulse-ring'), 3500) }, 900) },
+    { target: '[data-tour="verdict"]', chapter: 'verdict', title: 'Every claim has proof', text: 'The numbered pills are evidence lines. Hover one to read the original log, click to see where it was found.', before: () => { emitTour({ action: 'unlock' }); window.setTimeout(() => { const el = document.querySelector('[data-tour="verdict"] button[aria-label^="Evidence"]'); el?.classList.add('animate-pulse-ring'); window.setTimeout(() => el?.classList.remove('animate-pulse-ring'), 3500) }, 900) } },
     { target: '[data-tour="stamp"]', chapter: 'cross-examination', title: 'An independent judge checks it', text: 'Plain code, not another AI, tests each claim against the saved steps and stamps the result.' },
     { target: '[data-tour="race"]', chapter: 'getting-better', title: 'And it gets better', text: 'Two versions of the investigator replay the same case side by side.', before: () => window.setTimeout(() => emitTour({ action: 'race' }), 600) },
   ], [real])
 
-  // offer the tour once, on the Cases page, when data is ready
-  useEffect(() => { if (loaded && connected && tourCase && pathname === '/' && !running && storage.get() !== 'done') setOffer(true); else if (pathname !== '/') setOffer(false) }, [loaded, connected, tourCase, pathname, running])
   useEffect(() => {
     const h = (e: Event) => { if ((e as CustomEvent<TourAction>).detail?.action === 'start') begin() }
     window.addEventListener(TOUR_EVENT, h)
     return () => window.removeEventListener(TOUR_EVENT, h)
   })
 
-  const finish = useCallback(() => { storage.set('done'); setRunning(false); setOffer(false); setRect(null) }, [])
+  const finish = useCallback(() => { tourStorage.set('done'); setRunning(false); setRect(null) }, [])
   const begin = () => {
     if (!caseId) return
-    setOffer(false); setI(0); setRunning(true)
+    setI(0); setRunning(true)
     if (!pathname.startsWith(`/case/${encodeURIComponent(caseId)}`)) router.push(`/case/${encodeURIComponent(caseId)}`)
   }
 
@@ -105,13 +101,6 @@ export function GuidedTour() {
   const cardY = hole ? (below ? hole.y + hole.h + 14 : Math.max(70, hole.y - 190)) : 90
 
   return <>
-    <AnimatePresence>{offer && !running && <motion.div initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 24 }} transition={{ duration: 0.4, ease: easeOut, delay: 1.2 }}
-      className="fixed bottom-5 right-5 z-40 w-[340px] max-w-[calc(100vw-2rem)] rounded-2xl border border-proof/40 bg-surface-2 p-4 shadow-glow-proof" role="dialog" aria-label="Guided tour">
-      <div className="mb-1 flex items-center gap-2 font-display text-[22px]"><Sparkles size={16} className="text-proof" />New here?</div>
-      <p className="mb-3 mt-0 text-[13px] text-fg-2">Take a one-minute tour of a real investigation, from the alert to the judge&apos;s verdict.</p>
-      <div className="flex gap-2"><Button variant="primary" onClick={begin}>Start the tour</Button><Button onClick={finish}>No thanks</Button></div>
-    </motion.div>}</AnimatePresence>
-
     <AnimatePresence>{running && step && <motion.div key="tour" className="pointer-events-none fixed inset-0 z-[60]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <svg className="absolute inset-0 size-full" aria-hidden>
         <defs><mask id="tour-mask"><rect width="100%" height="100%" fill="white" />

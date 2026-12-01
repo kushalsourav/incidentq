@@ -225,7 +225,7 @@ export const XRayCanvas = forwardRef<XRayCanvasHandle, Props>(function XRayCanva
                 const note = footnotes ? it.ids.map(id => footnotes.get(id)).find(n => n != null) : undefined
                 const st = SEVERITY_STYLE[it.severity]
                 const base = it.kind === 'event' ? eventLabel(it.event as XEvent)
-                  : `Cluster of ${it.ids.length} events in ${l.service}, ${formatClock((it.cluster as Cluster).start)} to ${formatClock((it.cluster as Cluster).end)} UTC, highest severity ${st.label}. Press Enter to list the members.`
+                  : `Cluster of ${it.ids.length} events in ${l.service}, ${formatClock((it.cluster as Cluster).start)} to ${formatClock((it.cluster as Cluster).end)} UTC, highest severity ${st.label}. Includes: ${it.ids.slice(0, 3).map(id => byId.get(id)?.message).filter(Boolean).join('; ')}${it.ids.length > 3 ? '…' : ''}. Press Enter to list the members.`
                 const notes = [cited ? (bad ? 'cited by the saved run, citation rejected' : 'cited by the saved run') : '', flagged ? 'flagged by the evaluator' : ''].filter(Boolean).join('; ')
                 const label = notes ? `${base} (${notes})` : base
                 return <g key={it.key} ref={ref$(it.key)} data-key={it.key} data-kind={it.kind} data-severity={it.severity} data-shape={st.shape} data-event-id={it.kind === 'event' ? it.ids[0] : undefined}

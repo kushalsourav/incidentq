@@ -3,11 +3,11 @@ import Link from 'next/link'
 import { ArrowLeft, SearchX } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useApp } from '@/components/AppProvider'
-import { motion, Reveal, useScroll, useSpring } from '@/components/motion'
+import { motion, Reveal, useScroll, useSpring, useReducedMotion } from '@/components/motion'
 import { Button, EmptyState, Skeleton } from '@/components/ui'
 import { useCaseSummary } from '@/components/cases/useCaseSummaries'
 import { AlertChapter } from './AlertChapter'
-import { CaseProvider, CHAPTERS, scrollToChapter, type ChapterId } from './CaseContext'
+import { CaseProvider, CHAPTERS, scrollToChapter, useCase, type ChapterId } from './CaseContext'
 import { CrossExamination } from './CrossExamination'
 import { InvestigationReplay } from './InvestigationReplay'
 import { VerdictChapter } from './VerdictChapter'
@@ -22,6 +22,34 @@ export function Chapter({ id, n, title, children }: { id: ChapterId; n: number; 
     </Reveal>
     {children}
   </section>
+}
+
+/**
+ * Keeps the verdict out of sight until the replay has ended, was skipped, or the reader has lingered on the locked chapter
+ * (so the page is never stuck). While locked, the real chapter is not rendered at all: no blurred text to read around.
+ */
+function Gate({ children }: { children: ReactNode }) {
+  const { run, steps, replay, replayDone, unlock, skipReplay } = useCase()
+  const reduce = useReducedMotion()
+  const ref = useRef<HTMLDivElement>(null)
+  const locked = !!run && steps.status === 'ready' && replay.steps.length > 0 && !replayDone
+  useEffect(() => {
+    if (!locked || !ref.current) return
+    let timer = 0
+    const io = new IntersectionObserver(([e]) => { window.clearTimeout(timer); if (e.isIntersecting) timer = window.setTimeout(unlock, 3000) }, { threshold: 0.5 })
+    io.observe(ref.current)
+    const tour = (e: Event) => { if ((e as CustomEvent<{ action: string }>).detail?.action === 'unlock') unlock() }
+    window.addEventListener('iiq:tour', tour)
+    return () => { window.clearTimeout(timer); io.disconnect(); window.removeEventListener('iiq:tour', tour) }
+  }, [locked, unlock])
+  if (!locked) return <motion.div initial={reduce ? false : { opacity: 0, filter: 'blur(12px)' }} animate={{ opacity: 1, filter: 'blur(0px)' }} transition={{ duration: 0.9 }}>{children}</motion.div>
+  return <div ref={ref} className="relative min-h-[300px] overflow-hidden rounded-2xl border border-dashed border-hairline">
+    <div aria-hidden className="space-y-3 p-6 opacity-60 blur-[6px]">{[92, 78, 85, 60].map((w, i) => <div key={i} className="h-6 rounded-md bg-surface-3" style={{ width: `${w}%` }} />)}<div className="h-24 rounded-xl bg-surface-2" /></div>
+    <div className="absolute inset-0 grid place-items-center bg-bg/40 p-6 text-center">
+      <div className="max-w-sm"><p className="mb-3 mt-0 font-display text-[26px] leading-tight">Finish or skip the replay to see the verdict</p>
+        <Button onClick={() => { skipReplay(); unlock() }}>Skip to the verdict</Button></div>
+    </div>
+  </div>
 }
 
 /** Sticky chapter rail on desktop (a line fills as you scroll) and a horizontal scroller on small screens. */
@@ -62,6 +90,19 @@ function ChapterRail({ containerRef }: { containerRef: React.RefObject<HTMLDivEl
   </>
 }
 
+function CaseChapters() {
+  const { run, replayDone, steps, replay } = useCase()
+  const unlocked = replayDone || steps.status !== 'ready' || replay.steps.length === 0
+  const noCause = unlocked && !!run?.answer && run.answer.status !== 'diagnosed'
+  return <>
+    <Chapter id="alert" n={1} title="The alert"><AlertChapter /></Chapter>
+    <Chapter id="investigation" n={2} title="The investigation"><InvestigationReplay /></Chapter>
+    <Chapter id="verdict" n={3} title={noCause ? 'No cause named' : 'The verdict'}><Gate><VerdictChapter /></Gate></Chapter>
+    <Chapter id="cross-examination" n={4} title="The cross-examination"><Gate><CrossExamination /></Gate></Chapter>
+    <Chapter id="getting-better" n={5} title="Getting better"><Gate><VersionRace /></Gate></Chapter>
+  </>
+}
+
 export function CaseFile({ incidentId }: { incidentId: string }) {
   const { incidents, loaded, connected } = useApp()
   const incident = incidents.find(i => i.id === incidentId)
@@ -80,11 +121,7 @@ export function CaseFile({ incidentId }: { incidentId: string }) {
       <ChapterRail containerRef={container} />
       <div ref={container} className="min-w-0 flex-1">
         <Link href="/" className="mb-2 inline-flex items-center gap-1.5 text-[13px] text-fg-3 no-underline hover:text-fg hover:no-underline"><ArrowLeft size={14} /> All cases</Link>
-        <Chapter id="alert" n={1} title="The alert"><AlertChapter /></Chapter>
-        <Chapter id="investigation" n={2} title="The investigation"><InvestigationReplay /></Chapter>
-        <Chapter id="verdict" n={3} title="The verdict"><VerdictChapter /></Chapter>
-        <Chapter id="cross-examination" n={4} title="The cross-examination"><CrossExamination /></Chapter>
-        <Chapter id="getting-better" n={5} title="Getting better"><VersionRace /></Chapter>
+        <CaseChapters />
       </div>
     </div>
   </CaseProvider>

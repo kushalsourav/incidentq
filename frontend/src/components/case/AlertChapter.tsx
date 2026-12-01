@@ -6,8 +6,9 @@ import { DrawLine, FadeUp, motion, Pulse, Reveal, Typewriter, useInView, useRedu
 import { Badge, Button, EmptyState, Footnote, Skeleton } from '@/components/ui'
 import { PulseChart, SmallMultiple, useElementWidth, type Pt } from '@/components/ui/Chart'
 import { postJson, type DetectionRun, type DetectionRunSummary, type EvidencePage, type TimeSeries } from '@/lib/api'
-import { anomalousServices, anomalyWindow, firstAppearances, traceLinks, whatWeSaw, type Appearance, type TraceLink } from '@/lib/alert'
-import { cachedGet, caseKind, caseVariant, clearCaseCache, kindLabel, PETSHOP_CITATION } from '@/lib/cases'
+import { anomalyWindow, firstAppearances, traceLinks, whatWeSaw, type Appearance, type TraceLink } from '@/lib/alert'
+import { analyseSeries, fmtValue, rankChanges, UNIT_NOTE, unitOf } from '@/lib/symptom'
+import { cachedGet, caseKind, caseVariant, clearCaseCache, kindLabel, PETSHOP_CITATION, prettyComponent } from '@/lib/cases'
 import { fmtClock, fmtWhen } from '@/lib/fmt'
 import { palette } from '@/lib/theme'
 import { ComponentGraph, useComponentGraph } from './ComponentGraph'
@@ -67,7 +68,7 @@ function BlastRadius({ seen, links }: { seen: Appearance[]; links: TraceLink[] }
 }
 
 export function AlertChapter() {
-  const { incident, summary, runs, requestPlay, scrollToChapter } = useCase()
+  const { incident, summary, runs, replay, requestPlay, scrollToChapter } = useCase()
   const { health } = useApp()
   const kind = caseKind(incident)
   const real = kind === 'real'
@@ -83,7 +84,6 @@ export function AlertChapter() {
   const band = useMemo(() => anomalyWindow(det), [det])
   const sentence = useMemo(() => whatWeSaw(det), [det])
   const graph = useComponentGraph(incident.id, real)
-  const focus = useMemo(() => anomalousServices(det, ts, 6), [det, ts])
   const hasRun = runs.some(r => r.answer || r.status === 'limit_reached')
 
   const series = useMemo(() => {
@@ -92,13 +92,21 @@ export function AlertChapter() {
     const all: Pt[] = ts.buckets.map(b => ({ t: Date.parse(b.start), v: b.total }))
     return { main, all }
   }, [ts])
+  // Metric-only cases: the symptom component's own readings first, then the three other components that changed most (same rule as the investigator's ranking tool).
+  const topChanged = useMemo(() => (real && ts ? rankChanges(ts, { metricPrefix: summary.symptomMetric ?? undefined, limit: 3, exclude: summary.symptomNode ? [summary.symptomNode] : [] }) : []), [real, ts, summary.symptomMetric, summary.symptomNode])
   const multiples = useMemo(() => {
     if (!ts || !real) return []
-    const wanted = anomalousServices(det, ts, 6)
-    return wanted.flatMap(svc => ts.metrics.filter(m => m.service === svc && m.points.length > 2).slice(0, 4).map(m => ({
-      key: `${svc}/${m.metric}`, svc, metric: m.metric, points: m.points.map(p => ({ t: Date.parse(p.at), v: p.value })),
-    })))
-  }, [ts, real, det])
+    const node = summary.symptomNode, fam = summary.symptomMetric
+    const order = ['average', 'p99', 'p95', 'p90', 'p50']
+    const mine = ts.metrics.filter(m => m.service === node && (!fam || m.metric.startsWith(fam + '.')) && m.points.length > 2)
+      .sort((a, b) => order.indexOf(a.metric.split('.')[1]?.toLowerCase()) - order.indexOf(b.metric.split('.')[1]?.toLowerCase())).slice(0, 3)
+    const items = [...mine.map(m => ({ svc: m.service, metric: m.metric, raw: m.points, lead: true })),
+      ...topChanged.map(t => ({ svc: t.service, metric: t.metric, raw: t.points.map(p => ({ at: new Date(p.t).toISOString(), value: p.v })), lead: false }))]
+    return items.map(it => ({ key: `${it.svc}/${it.metric}`, ...it, a: analyseSeries(it.svc, it.metric, it.raw) }))
+  }, [ts, real, summary.symptomNode, summary.symptomMetric, topChanged])
+  // The dataset's own anomaly time (its alert row) with a reading either side; fall back to the detection window.
+  const anomalyBand = useMemo(() => (summary.symptomAt != null ? { from: summary.symptomAt - 150000, to: summary.symptomAt + 150000 } : band), [summary.symptomAt, band])
+  const focus = useMemo(() => [...(summary.symptomNode ? [summary.symptomNode] : []), ...topChanged.map(t => t.service)], [summary.symptomNode, topChanged])
 
   const runDetection = async () => {
     setBusy(true); setActionError('')
@@ -136,11 +144,13 @@ export function AlertChapter() {
 
       {real && (multiples.length > 0
         ? <div><div className="grid grid-cols-3 gap-4 max-[1100px]:grid-cols-2 max-[680px]:grid-cols-1">
-            {multiples.map((m, i) => <SmallMultiple key={m.key} title={m.svc} subtitle={m.metric.replace('.', ' ')} points={m.points} band={band} delay={i * 0.12} />)}</div>
-          <p className="mt-3 text-[13px] text-fg-3">Values are shown as recorded. The dataset does not state units. {PETSHOP_CITATION}</p></div>
+            {multiples.map((m, i) => <SmallMultiple key={m.key} title={`${prettyComponent(m.svc)}${m.lead ? '' : ' · changed most'}`} subtitle={m.metric.replace('.', ' ')} metric={m.metric}
+              points={m.a?.points ?? []} baseline={m.a?.baseline ?? null} band={anomalyBand} delay={i * 0.12} color={m.lead ? palette.proof : palette.claim}
+              format={v => fmtValue(m.metric, v)} unitTip={unitOf(m.metric) === 'other' ? undefined : UNIT_NOTE} />)}</div>
+          <p className="mt-3 text-[13px] text-fg-3">The dataset records five readings per metric, five minutes apart. The shaded band is the dataset&apos;s own anomaly time; the faint band is the usual range. {PETSHOP_CITATION}</p></div>
         : <EmptyState title="No metric series to draw">This case has no timed metric values.</EmptyState>)}
 
-      {real && graph && focus.length > 0 && <Reveal><div><h3 className="mb-2 text-xs uppercase tracking-[.18em] text-fg-3">How the components connect</h3><ComponentGraph graph={graph} focus={focus} /></div></Reveal>}
+      {real && graph && focus.length > 0 && <Reveal><div><h3 className="mb-2 text-xs uppercase tracking-[.18em] text-fg-3">How the components connect</h3><ComponentGraph graph={graph} focus={focus} walk={replay.walk} /></div></Reveal>}
 
       {seen.length > 0 && <Reveal><div>
         <h3 className="mb-1 text-xs uppercase tracking-[.18em] text-fg-3">Blast radius</h3>

@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import type { Incident } from '@/lib/api'
-import { loadCaseSummary, outcomeOfRun, type CaseSummary } from '@/lib/cases'
+import { classifyRun, loadCaseSummary, type CaseSummary } from '@/lib/cases'
 
 /** Load a summary per incident with limited concurrency; results arrive progressively. Failed cases are reported in `failed`. */
 export function useCaseSummaries(incidents: Incident[], concurrency = 6) {
@@ -20,7 +20,7 @@ export function useCaseSummaries(incidents: Incident[], concurrency = 6) {
         } catch {
           if (!cancelled) {
             setFailed(prev => ({ ...prev, [next.id]: true }))
-            setSummaries(prev => ({ ...prev, [next.id]: { symptom: next.title, services: [], componentCount: null, start: next.created_at, signal: { values: [], label: '' }, outcome: outcomeOfRun(null), runs: [], capped: {} } }))
+            setSummaries(prev => ({ ...prev, [next.id]: { symptom: next.title, services: [], componentCount: null, start: next.created_at, signal: { values: [], label: '' }, outcome: classifyRun(null), runs: [], evals: {}, symptomAt: null, symptomNode: null, symptomMetric: null, alertRow: null } }))
           }
         }
       }

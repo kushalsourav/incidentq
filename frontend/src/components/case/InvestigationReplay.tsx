@@ -6,7 +6,7 @@ import { Badge, Button, EmptyState, Footnote, Select, Skeleton } from '@/compone
 import { XRayCanvas, type StageGeometry } from '@/components/xray/XRayCanvas'
 import { buildXRayModel, parseTimeMs } from '@/components/xray/xrayModel'
 import type { Evidence, EvidencePage } from '@/lib/api'
-import { cachedGet, outcomeOfRun } from '@/lib/cases'
+import { cachedGet, classifyRun } from '@/lib/cases'
 import { fmtClock, fmtDate, plural } from '@/lib/fmt'
 import { thoughtNote, type Replay, type ReplayStep } from '@/lib/replay'
 import { easeOut, palette } from '@/lib/theme'
@@ -16,6 +16,7 @@ const SPEEDS = [1, 2, 4] as const
 const STEP_MS = 1900
 const END_MS = 1500
 const STAGE_FULL_LIMIT = 400
+const MAX_FOCUS_LANES = 10
 
 // ---------- playback state machine ----------
 type Player = { pos: number; finished: boolean; playing: boolean; speed: number }
@@ -68,6 +69,9 @@ function StageOverlay({ g, active, replay, rowsById, finished, pulse }: {
     {/* get_evidence: zoom ring closes in on the row */}
     {active?.tool === 'get_evidence' && target && !reduce && <motion.circle key={`zoom-${sweepKey}`} cx={target.x} cy={target.y} fill="none" stroke={palette.proof} strokeWidth={2}
       initial={{ r: 46, opacity: 0 }} animate={{ r: 16, opacity: [0, 1, 0.9] }} transition={{ duration: 0.8, ease: easeOut }} />}
+    {/* the components rank_metric_changes put on top: amber pulse on their peak reading */}
+    {active?.ranked && !reduce && active.ranked.slice(0, 3).map((r, ri) => { const p = r.peakId ? rowsById.get(r.peakId) : undefined; return p ? <motion.circle key={`rk-${sweepKey}-${ri}`} cx={p.x} cy={p.y} fill="none" stroke={palette.judge} strokeWidth={2.5}
+      initial={{ r: 12, opacity: 1 }} animate={{ r: 38, opacity: 0 }} transition={{ duration: 1.3, delay: 0.3, repeat: 1, ease: 'easeOut' }} /> : null })}
     {/* rows returned by the active call pulse */}
     {active && !reduce && active.readIds.map(id => { const p = rowsById.get(id); return p ? <motion.circle key={`${sweepKey}-${id}`} cx={p.x} cy={p.y} fill="none" stroke={palette.proof} strokeWidth={2}
       initial={{ r: 10, opacity: 0.9 }} animate={{ r: 30, opacity: 0 }} transition={{ duration: 1.1, delay: 0.5, ease: 'easeOut' }} /> : null })}
@@ -136,7 +140,7 @@ function Controls({ p, total, onSkip, disabled }: { p: ReturnType<typeof usePlay
 
 // ---------- main ----------
 export function InvestigationReplay() {
-  const { incident, summary, runs, run, setRunId, steps, replay, playRequest, focus } = useCase()
+  const { incident, summary, runs, run, setRunId, steps, replay, playRequest, focus, evalByRun, unlock, skipRequest } = useCase()
   const reduce = useReducedMotion()
   const total = replay.steps.length
   const player = usePlayer(total, run?.id ?? 'none')
@@ -158,7 +162,23 @@ export function InvestigationReplay() {
     return () => { cancelled = true }
   }, [incident.id, incident.event_count, run])
   const partial = incident.event_count > STAGE_FULL_LIMIT
-  const rows = useMemo(() => (partial || !stageEvidence?.length ? replay.stageRows : stageEvidence), [partial, stageEvidence, replay.stageRows])
+  // Large cases: the stage holds the rows the investigator opened. Metric tools return evidence ids without the rows, so fetch the ones that were read or cited.
+  const [fetched, setFetched] = useState<Evidence[]>([])
+  useEffect(() => {
+    let cancelled = false
+    setFetched([])
+    if (!partial) return
+    const have = new Set(replay.stageRows.map(r => r.id))
+    const want = [...replay.cited, ...[...replay.firstRead.keys()]].filter((id, i, a) => !have.has(id) && a.indexOf(id) === i).slice(0, 90)
+    Promise.all(want.map(id => cachedGet<Evidence>(`/api/evidence/${encodeURIComponent(id)}`).catch(() => null))).then(r => { if (!cancelled) setFetched(r.filter((x): x is Evidence => !!x)) })
+    return () => { cancelled = true }
+  }, [partial, replay])
+  const rows = useMemo(() => {
+    if (!partial && stageEvidence?.length) return stageEvidence
+    const m = new Map<string, Evidence>()
+    ;[...replay.stageRows, ...fetched, ...(summary.alertRow ? [summary.alertRow] : [])].forEach(r => m.set(r.id, r))
+    return [...m.values()]
+  }, [partial, stageEvidence, replay.stageRows, fetched, summary.alertRow])
   const model = useMemo(() => buildXRayModel(rows), [rows])
 
   // autoplay when the chapter scrolls into view (not under reduced motion), once per run
@@ -177,6 +197,10 @@ export function InvestigationReplay() {
     window.addEventListener('iiq:tour', h)
     return () => window.removeEventListener('iiq:tour', h)
   }, [run, player])
+  // the locked chapters open when the replay has ended, or when "skip to verdict" is asked for from there
+  useEffect(() => { if (player.finished) unlock() }, [player.finished, unlock])
+  const lastSkip = useRef(skipRequest)
+  useEffect(() => { if (skipRequest !== lastSkip.current) { lastSkip.current = skipRequest; player.skip() } }, [skipRequest, player])
   // pulse requested from the verdict chapter
   useEffect(() => { if (focus) { player.skip(); setPulse(focus); setSelected(focus.id) } }, [focus]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -206,6 +230,29 @@ export function InvestigationReplay() {
   const collected = footnotes.size
   const required = replay.cited.length
   const selectedRow = selected ? rows.find(r => r.id === selected) : null
+  // Focused stage for big cases: the symptom component plus the components the investigator has opened so far, in the order it opened them.
+  const [showAll, setShowAll] = useState(false)
+  const focusMode = model.lanes.length > 8
+  const stage = useMemo(() => {
+    if (!focusMode) return { lanes: model.lanes, events: model.events, untimed: model.untimed, hidden: 0 }
+    const svcOf = new Map(rows.map(r => [r.id, r.service || 'unknown']))
+    const touch = new Map<string, number>()
+    replay.steps.forEach((st, i) => {
+      if (Array.isArray(st.services)) st.services.forEach((svc, k) => { if (!touch.has(svc)) touch.set(svc, i * 1000 + k) })
+      // a single-component call (get_evidence, search of one service) opens that component's lane; wide calls (rank_metric_changes, list_services) only open what they name
+      if (st.tool === 'get_evidence') st.readIds.forEach(id => { const svc = svcOf.get(id); if (svc && !touch.has(svc)) touch.set(svc, i * 1000 + 500) })
+    })
+    replay.cited.forEach(id => { const svc = svcOf.get(id); if (svc && !touch.has(svc)) touch.set(svc, (replay.firstRead.get(id) ?? replay.steps.length) * 1000 + 998) })
+    const limit = player.finished ? Infinity : player.pos * 1000
+    const sym = summary.symptomNode
+    const opened = model.lanes.filter(l => l.service === sym || (touch.get(l.service) ?? Infinity) < limit)
+    const unopened = model.lanes.filter(l => !opened.slice(0, MAX_FOCUS_LANES).includes(l))
+    const order = (a: string, b: string) => (a === sym ? -1 : b === sym ? 1 : (touch.get(a) ?? Infinity) - (touch.get(b) ?? Infinity))
+    const lanes = [...opened].sort((a, b) => order(a.service, b.service)).slice(0, MAX_FOCUS_LANES).concat(showAll ? [...unopened].sort((a, b) => order(a.service, b.service)) : [])
+    const set = new Set(lanes.map(l => l.service))
+    const total = partial ? Math.max(summary.componentCount ?? 0, model.lanes.length) : model.lanes.length
+    return { lanes, events: model.events.filter(e => set.has(e.service)), untimed: model.untimed.filter(e => set.has(e.service)), hidden: Math.max(0, total - lanes.length) }
+  }, [focusMode, model, rows, replay.steps, player.pos, player.finished, showAll, summary.symptomNode, summary.componentCount, partial])
 
   if (!run) return <EmptyState icon={<Footprints size={22} />} title="No investigation has been saved for this case">When the investigator has run on this case, its steps replay here.</EmptyState>
   if (steps.status === 'loading') return <div className="space-y-3"><Skeleton className="h-6 w-2/3" /><Skeleton className="h-[320px] w-full" /></div>
@@ -217,17 +264,17 @@ export function InvestigationReplay() {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="m-0 text-[13px] text-fg-2"><Badge tone="claim" className="mr-2">Replay of a saved run</Badge>{fmtDate(run.created_at)} · {run.model_id} · investigator {run.agent_config_version}</p>
       {runs.length > 1 && <Select aria-label="Saved run" value={run.id} onChange={e => setRunId(e.target.value)} className="!w-auto min-w-[260px]">
-        {runs.map(r => <option key={r.id} value={r.id}>{fmtDate(r.created_at)} · investigator {r.agent_config_version} · {outcomeOfRun(r, !!summary.capped[r.id]).label}</option>)}</Select>}
+        {runs.map(r => <option key={r.id} value={r.id}>{fmtDate(r.created_at)} · investigator {r.agent_config_version} · {classifyRun(r, evalByRun[r.id] ?? null).label}</option>)}</Select>}
     </div>
 
     <div className="grid grid-cols-[minmax(0,1fr)_340px] gap-5 max-[1180px]:grid-cols-1">
       <div className="min-w-0 space-y-3">
         <div data-tour="stage" className="overflow-hidden rounded-2xl border border-hairline bg-surface-2 shadow-edge">
-          <XRayCanvas events={model.events} lanes={model.lanes} untimed={model.untimed} domain={model.domain} selectedId={selected} onSelect={setSelected}
+          <XRayCanvas events={stage.events} lanes={stage.lanes} untimed={stage.untimed} domain={model.domain} selectedId={selected} onSelect={setSelected}
             litIds={readSoFar} dimIds={deadEnds} footnotes={footnotes} emptyText="The evidence this investigator read has no usable timestamps, so there is nothing to place on the stage."
             overlay={g => {
               const pos = new Map<string, { x: number; y: number }>()
-              model.events.forEach(ev => { const y = g.laneY(ev.service); if (y != null && ev.timeMs != null) pos.set(ev.id, { x: g.toX(ev.timeMs), y }) })
+              stage.events.forEach(ev => { const y = g.laneY(ev.service); if (y != null && ev.timeMs != null) pos.set(ev.id, { x: g.toX(ev.timeMs), y }) })
               replay.stageRows.forEach(r => { if (!pos.has(r.id)) { const t = parseTimeMs(r.ts_utc ?? r.timestamp), y = g.laneY(r.service); if (t != null && y != null) pos.set(r.id, { x: g.toX(t), y }) } })
               return <StageOverlay g={g} active={active} replay={replay} rowsById={pos} finished={player.finished} pulse={pulse} />
             }} />
@@ -235,7 +282,10 @@ export function InvestigationReplay() {
         {selectedRow && <FadeUp><div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3 text-[13px]">
           <div className="mb-1 font-mono text-xs text-fg-3">{selectedRow.service} · {fmtClock(selectedRow.ts_utc ?? selectedRow.timestamp, true)} UTC</div>
           <div className="font-mono text-fg">{selectedRow.message}</div></div></FadeUp>}
-        {partial && <p className="m-0 text-xs text-fg-3">This case is large, so the stage shows the evidence the investigator opened.</p>}
+        {stage.hidden > 0 && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-hairline px-4 py-2 text-[13px] text-fg-3">
+          <span>{stage.hidden} other {stage.hidden === 1 ? 'component' : 'components'} (not opened)</span>
+          {!partial && <button type="button" onClick={() => setShowAll(a => !a)} className="text-proof hover:underline">{showAll ? 'Hide them' : 'Show them'}</button>}</div>}
+        {partial && <p className="m-0 text-xs text-fg-3">This case is large, so the stage shows the symptom and the components the investigator opened.</p>}
         <div className="flex flex-wrap items-center gap-4 rounded-xl border border-hairline bg-surface-1 px-4 py-3">
           <span className="text-[13px] text-fg-2">Proof collected: <span className="font-mono text-fg"><CountUp value={collected} duration={0.4} /> of {required}</span></span>
           <div className="min-w-[160px] flex-1"><FillBar value={required ? collected / required : 0} tone="proof" /></div>
@@ -248,7 +298,7 @@ export function InvestigationReplay() {
       </aside>
     </div>
 
-    <Controls p={player} total={total} onSkip={player.skip} disabled={false} />
+    <div className="z-10 max-[1020px]:sticky max-[1020px]:bottom-3"><Controls p={player} total={total} onSkip={player.skip} disabled={false} /></div>
     {lastStepShown == null && !player.playing && <p className="m-0 text-[13px] text-fg-3">Press space to play, and the arrow keys to step.</p>}
 
     <AnimatePresence>
