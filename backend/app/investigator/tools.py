@@ -11,8 +11,30 @@ from typing import Any, Callable
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ..evidence_repo import EvidenceRepository, SqliteEvidenceRepository
 from ..ingestion import normalize_timestamp, redact
+from .metric_analysis import WINDOW_RULE, Point, analyse_series, build_series, change_row, rank_key
 
 MAX_RESULT_CHARS = 24000
+MAX_COMPARE_SERIES = 20
+MAX_COMPARE_POINTS = 12
+MAX_NEIGHBORS = 40
+STRUCTURE_NOTE = ("Observed structure from the public component graph; edges are as recorded (row -> column). "
+                  "It shows what is connected, not what caused anything.")
+def _row_ids(row: Any) -> list[str]:
+    """Evidence ids carried by one result row: `id`, or any `*evidence_id(s)` key, including nested lists of points."""
+    out: list[str] = []
+    if isinstance(row, dict):
+        for key, value in row.items():
+            if key == "id" or key.endswith("evidence_id"):
+                if isinstance(value, str):
+                    out.append(value)
+            elif key.endswith("evidence_ids") and isinstance(value, list):
+                out.extend(v for v in value if isinstance(v, str))
+            elif isinstance(value, (list, dict)):
+                out.extend(_row_ids(value))
+    elif isinstance(row, list):
+        for item in row:
+            out.extend(_row_ids(item))
+    return list(dict.fromkeys(out))
 
 
 class ToolError(Exception):
@@ -44,6 +66,14 @@ class ServiceArgs(_Args):
     service: str = Field(max_length=100)
 
 
+class RankArgs(_Args):
+    limit: int = Field(default=10, ge=1, le=20)
+    metric_prefix: str | None = Field(default=None, max_length=50)
+class CompareArgs(_Args):
+    component: str = Field(max_length=200)
+    metric: str | None = Field(default=None, max_length=50)
+class NeighborArgs(_Args):
+    component: str = Field(max_length=200)
 @dataclass
 class ToolResult:
     data: Any
@@ -70,14 +100,27 @@ def _ts(value: str | None, name: str) -> str | None:
 
 
 class ToolRegistry:
-    def __init__(self, incident_id: str, repo: EvidenceRepository | None = None, allowlist: list[str] | None = None):
+    def __init__(self, incident_id: str, repo: EvidenceRepository | None = None, allowlist: list[str] | None = None,
+                 graph_loader: Callable[[str], dict | None] | None = None):
         self.incident_id = incident_id
         self.repo = repo or SqliteEvidenceRepository()
+        self._graph_loader = graph_loader
         self._tools: dict[str, tuple[str, type[_Args], Callable[[Any], ToolResult]]] = {
             "search_evidence": ("Search this incident's evidence by text, service, level and time range. Returns at most 50 rows.", SearchArgs, self._search),
             "get_evidence": ("Fetch one evidence record of this incident by id.", GetArgs, self._get),
             "list_services": ("List services in this incident with event and error counts.", NoArgs, self._list_services),
             "service_summary": ("Summarize one service's events: level counts, time span, severe evidence ids.", ServiceArgs, self._summary),
+            "rank_metric_changes": (
+                "For metric evidence: rank every component's metric series (3+ points) by the size of change between a baseline and the incident window, "
+                "up or down. " + WINDOW_RULE + " Sorted by size of change, then earliest onset. Optional metric_prefix (e.g. 'latency') and limit (max 20). "
+                "Returns rows with component, metric, onset, baseline, peak, ratio, direction and the evidence ids of the points used. "
+                "It describes how numbers moved; it does not say what caused them.", RankArgs, self._rank),
+            "compare_windows": (
+                "For metric evidence: baseline versus incident-window values of one component's metrics (optional metric name or prefix), "
+                "with the evidence id of every point shown. Same rule as rank_metric_changes. Changes are not causes.", CompareArgs, self._compare),
+            "component_neighbors": (
+                "Components directly connected to one component in the public component graph: upstream (recorded edge into it) and downstream "
+                "(recorded edge out of it). Observed structure only, not a cause. Fails if this incident has no component graph.", NeighborArgs, self._neighbors),
         }
         if allowlist is not None:
             self._tools = {k: v for k, v in self._tools.items() if k in allowlist}
@@ -106,7 +149,9 @@ class ToolRegistry:
         if len(canonical_json(result.data)) > MAX_RESULT_CHARS and isinstance(result.data, dict) and "rows" in result.data:
             while result.data["rows"] and len(canonical_json(result.data)) > MAX_RESULT_CHARS:
                 result.data["rows"].pop()
-            result.evidence_ids = [row["id"] for row in result.data["rows"]]
+            result.evidence_ids = list(dict.fromkeys(i for row in result.data["rows"] for i in _row_ids(row)))
+            if "count" in result.data:
+                result.data["count"] = len(result.data["rows"])
             result.truncated = True
         return result
 
@@ -130,3 +175,59 @@ class ToolRegistry:
             raise ToolError(f"No events for service '{a.service}' in this incident")
         # Ids listed here were not read, so they do not count as retrieved evidence for citation purposes.
         return ToolResult(summary, [])
+    def _series(self) -> dict:
+        points = getattr(self.repo, "metric_points", None)
+        if points is None:
+            raise ToolError("This evidence source cannot provide metric series")
+        return build_series(points(self.incident_id))
+    def _rank(self, a: RankArgs) -> ToolResult:
+        series = self._series()
+        prefix = (a.metric_prefix or "").lower()
+        analysed = [analyse_series(c, m, pts) for (c, m), pts in series.items() if m.lower().startswith(prefix)]
+        analysed = [x for x in analysed if x is not None]
+        changed = sorted((x for x in analysed if x.changed), key=rank_key)
+        rows = [change_row(x) for x in changed[:a.limit]]
+        data = {"rule": WINDOW_RULE, "series_compared": len(analysed), "series_changed": len(changed),
+                "count": len(rows), "rows": rows}
+        if not series:
+            data["note"] = "This incident has no metric evidence."
+        return ToolResult(data, list(dict.fromkeys(i for r in rows for i in _row_ids(r))))
+    def _compare(self, a: CompareArgs) -> ToolResult:
+        series = {k: v for k, v in self._series().items() if k[0] == a.component}
+        if not series:
+            raise ToolError(f"No metric evidence for component '{a.component}' in this incident")
+        prefix = (a.metric or "").lower()
+        keys = sorted(k for k in series if k[1].lower().startswith(prefix))
+        if not keys:
+            raise ToolError(f"Component '{a.component}' has no metric starting with '{a.metric}'")
+        rows, truncated = [], len(keys) > MAX_COMPARE_SERIES
+        for comp, metric in keys[:MAX_COMPARE_SERIES]:
+            pts = sorted(series[(comp, metric)], key=lambda p: (p.ts, p.id))
+            res = analyse_series(comp, metric, pts)
+            shown = pts[:MAX_COMPARE_POINTS]
+            truncated = truncated or len(pts) > len(shown)
+            row: dict = {"component": comp, "metric": metric, "points": len(pts),
+                         "values": [{"evidence_id": p.id, "timestamp": p.ts, "value": float(f"{p.value:.6g}")} for p in shown]}
+            if res is None:
+                row.update(changed=None, note="fewer than 3 usable points or all zero; no comparison")
+            else:
+                row.update(change_row(res))
+                row["changed"] = res.changed
+                row["points"] = len(pts)
+            rows.append(row)
+        return ToolResult({"rule": WINDOW_RULE, "count": len(rows), "rows": rows}, list(dict.fromkeys(i for r in rows for i in _row_ids(r))), truncated)
+    def _neighbors(self, a: NeighborArgs) -> ToolResult:
+        if self._graph_loader is not None:
+            graph = self._graph_loader(self.incident_id)
+        else:
+            from ..component_graph import load_incident_graph
+            graph = load_incident_graph(self.incident_id)
+        if not graph:
+            raise ToolError("This incident has no component graph")
+        if a.component not in graph["nodes"]:
+            raise ToolError(f"Component '{a.component}' is not in this incident's component graph")
+        upstream = sorted({s for s, d in graph["edges"] if d == a.component})
+        downstream = sorted({d for s, d in graph["edges"] if s == a.component})
+        data = {"component": a.component, "upstream": upstream[:MAX_NEIGHBORS], "downstream": downstream[:MAX_NEIGHBORS],
+                "note": STRUCTURE_NOTE}
+        return ToolResult(data, [], len(upstream) > MAX_NEIGHBORS or len(downstream) > MAX_NEIGHBORS)

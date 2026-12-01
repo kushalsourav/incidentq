@@ -45,7 +45,8 @@ def test_registry_has_no_path_or_incident_parameters(client):
     for schema in reg().schemas():
         props = set(schema["parameters"].get("properties", {}))
         assert not props & {"path", "file", "filename", "incident_id", "command", "cmd"}, schema["name"]
-    assert set(reg().names()) == {"search_evidence", "get_evidence", "list_services", "service_summary"}
+    assert set(reg().names()) == {"search_evidence", "get_evidence", "list_services", "service_summary",
+                                  "rank_metric_changes", "compare_windows", "component_neighbors"}  # no allowlist: every tool; a version's allowlist narrows it
 
 
 def test_get_evidence_cannot_cross_incidents(client, upload_unlabeled, evidence_ids):

@@ -8,6 +8,7 @@ from typing import Protocol
 from .store import connect
 
 MAX_ROWS = 50
+MAX_METRIC_POINTS = 20000
 SEVERE = ("ERROR", "CRITICAL", "FATAL")
 _COLUMNS = "id, ts_utc, timestamp, service, level, message, kind, source_alias, source_line"
 
@@ -18,6 +19,7 @@ class EvidenceRepository(Protocol):
     def get(self, incident_id: str, evidence_id: str) -> dict | None: ...
     def list_services(self, incident_id: str) -> list[dict]: ...
     def service_summary(self, incident_id: str, service: str) -> dict | None: ...
+    def metric_points(self, incident_id: str) -> list[dict]: ...
 
 
 def _view(row) -> dict:
@@ -78,3 +80,27 @@ class SqliteEvidenceRepository:
         return {"service": service, "events": len(rows), "levels": dict(sorted(by_level.items())),
                 "first_timestamp": min(stamps) if stamps else None, "last_timestamp": max(stamps) if stamps else None,
                 "severe_evidence_ids": severe_ids}
+    def metric_points(self, incident_id):
+        """Every metric-kind row of this incident as {id, ts, service, metric, value}, capped at MAX_METRIC_POINTS.
+        Used by the deterministic metric tools. The value is read from the stored attributes, falling back to the message `name=value`."""
+        import json
+        with connect() as conn:
+            rows = conn.execute("SELECT id, ts_utc, service, message, attributes FROM evidence WHERE incident_id = ? AND kind = 'metric' "
+                                "ORDER BY COALESCE(ts_utc, ''), source_line LIMIT ?", (incident_id, MAX_METRIC_POINTS)).fetchall()
+        out = []
+        for r in rows:
+            try:
+                attrs = json.loads(r["attributes"] or "{}")
+            except ValueError:
+                attrs = {}
+            name, value = attrs.get("metric"), attrs.get("value")
+            if (not name or value is None) and "=" in r["message"]:
+                head, _, tail = r["message"].partition("=")
+                name = name or head
+                try:
+                    value = float(tail)
+                except ValueError:
+                    value = None
+            if name and value is not None:
+                out.append({"id": r["id"], "ts": r["ts_utc"], "service": r["service"], "metric": str(name), "value": value})
+        return out
