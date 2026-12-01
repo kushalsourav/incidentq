@@ -17,7 +17,7 @@ Open placeholders:
 Underneath, the product finds infrastructure failures, diagnoses them with citable evidence, tests the diagnosis, and feeds failures back into Kiro as reviewed improvements and regression tests.
 
 ## 1a. Runtime architecture
-LangGraph is the orchestrator: one graph, checkpointed in SQLite (`backend/app/orchestrator/`). Reasoning steps are tool-using **agents**. Everything that decides is plain **code**. A **person** has the last word.
+LangGraph orchestrates the loop: one graph, checkpointed in SQLite (`backend/app/orchestrator/`). The investigator is IncidentIQ's own tool-calling agent. The improver is a LangChain `create_agent` agent with middleware. Everything that decides is plain **code**, and a **person** has the last word.
 
 ```
 ingest [code] -> detect [code] -> investigate [AGENT] -> judge [code] -> passed? end
@@ -31,7 +31,7 @@ ingest [code] -> detect [code] -> investigate [AGENT] -> judge [code] -> passed?
 | Detector | code | Fixed rules over the growing stream. |
 | Investigator agent | agent | The existing tool-calling runner (`app/investigator/runner.py`), wrapped as a node unchanged, so v1 to v5 results stay comparable. Built-in read-only tools plus the version's declarative tool specs. |
 | Referee | code | The deterministic evaluator (1.2.0). |
-| Improver agent | agent | A LangGraph `create_react_agent` with ten tools: list failures and read traces and evaluations of **development** cases, read the parent version, list primitives, dry-run a tool spec, write a draft into its own sandbox folder, run the validator, finish. At most 25 steps and 20 model calls. It cannot benchmark, gate or activate. |
+| Improver agent | agent | A LangChain `create_agent` agent (`langchain.agents`) with eleven tools: a digest of failures and traces and evaluations of **development** cases, the parent version, the primitives, a dry run of a tool spec, read and write of a draft in its own sandbox folder (a pre-filled copy of the parent, so it always loads), the validator, finish. Middleware: nudge after an empty model reply (twice at most), a reminder to write the draft, limits of 20 model calls and 25 tool calls, and plain-code shortening of old tool results (no extra model request). Every middleware action is an event on the Live screen. It cannot benchmark, gate or activate. |
 | Validator | code | Schema, only built-in tools or valid specs, limits inside fixed bounds, no label text, case id or incident title, a filled-in change spec, and a real difference from the parent. |
 | Benchmark | code | Parent and candidate on the same cases: development first, then held out. A finished parent benchmark with the same model, files and case set is reused. |
 | Gate | code | No regression on dev or held-out, at least one improvement, held-out must have run. It can only ask for approval. |

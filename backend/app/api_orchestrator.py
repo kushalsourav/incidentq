@@ -22,6 +22,8 @@ class ReplayIn(_In):
     dataset: str = Field(default="petshop", max_length=20)
     issue: str | None = Field(default=None, max_length=200)
     speed: float = Field(default=1.0, ge=1.0, le=120.0)
+    investigator_version: str | None = Field(default=None, max_length=40)
+    full_loop: bool = True
 
 
 class RunIn(_In):
@@ -30,6 +32,8 @@ class RunIn(_In):
     replay: ReplayIn | None = None
     proposal_id: str | None = Field(default=None, max_length=64)
     heldout_petshop_cases: int = Field(default=0, ge=0, le=16)
+    investigator_version: str | None = Field(default=None, max_length=40)
+    full_loop: bool = True
 
 
 class DecisionIn(_In):
@@ -69,7 +73,7 @@ def start_run(body: RunIn):
             rep = replay.start(body.replay.dataset, body.replay.issue, body.replay.speed)
             incident_id, replay_id = rep["incident_id"], rep["id"]
         try:
-            run = service.start(body.mode, incident_id=incident_id, replay_id=replay_id, proposal_id=body.proposal_id, options={"heldout_petshop_cases": body.heldout_petshop_cases})
+            run = service.start(body.mode, incident_id=incident_id, replay_id=replay_id, proposal_id=body.proposal_id, options={"heldout_petshop_cases": body.heldout_petshop_cases, "full_loop": body.full_loop}, investigator_version=body.investigator_version)
         except Exception:
             if rep:
                 replay.request_stop(rep["id"])
@@ -175,7 +179,37 @@ def live_replay(rid: str):
 @router.post("/api/live/replays", status_code=202)
 def start_live(body: ReplayIn):
     """Starts a replay and an orchestrator run in live mode on it."""
-    return start_run(RunIn(mode="live", replay=body))
+    return start_run(RunIn(mode="live", replay=body, investigator_version=body.investigator_version, full_loop=body.full_loop))
+
+
+@router.get("/api/orchestrator/budget")
+def budget(version: str | None = Query(default=None, max_length=40), heldout_petshop_cases: int = Query(default=0, ge=0, le=16)):
+    """Free-model requests left today and what one full loop could need, so the screen can disable the loop when the budget is too low."""
+    from .investigator import model_policy as mp
+    from .investigator.provider import ProviderUnavailable, get_provider
+    from .orchestrator import graph as g
+    from .improvement import benchmark
+    v = version or versions.active_version()
+    try:
+        provider = get_provider()
+    except ProviderUnavailable as exc:
+        text = "No investigator model is set up on this machine." if "INCIDENTIQ_" in str(exc) else str(exc)[:200]
+        return {"available": False, "reason": text, "version": v}
+    try:
+        est = g.estimate_loop(v, provider, {"heldout_petshop_cases": heldout_petshop_cases})
+    except versions.VersionError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    reserve = benchmark.reserve_requests()
+    if not mp.is_remote_free(provider):
+        return {"available": True, "limited": False, "version": v, "model_id": provider.model_id, "estimate": est, "reserve": reserve, "remaining": None, "sufficient_for_loop": True, "sufficient_for_investigation": True}
+    cap = provider.capacity() if hasattr(provider, "capacity") else {"available": False}
+    if not cap.get("available"):
+        return {"available": False, "reason": "The daily request count could not be read.", "version": v, "estimate": est}
+    free = cap["free_model_daily_requests"]
+    remaining = free["remaining"]
+    return {"available": True, "limited": True, "version": v, "model_id": provider.model_id, "estimate": est, "reserve": reserve, "remaining": remaining, "limit": free.get("limit"),
+            "sufficient_for_loop": remaining >= est["total"] + reserve, "sufficient_for_investigation": remaining >= est["investigation_only"] + reserve,
+            "resets_at": "00:00 UTC"}
 
 
 @router.post("/api/live/replays/{rid}/stop")

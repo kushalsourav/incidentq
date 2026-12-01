@@ -6,7 +6,7 @@ import { Icon } from '@/components/ui/icons'
 import { Anatomy } from './Anatomy'
 
 const TRUST: { icon: string; title: string; text: string; tone: string }[] = [
-  { icon: 'psychology', title: 'The agents propose', text: 'The investigator agent reads evidence with read-only tools and writes an answer. The improver agent studies development failures and drafts the next version as JSON and text. Neither can act on anything outside its own record or folder.', tone: 'bg-tertiary-container text-on-tertiary-container' },
+  { icon: 'psychology', title: 'The agents propose', text: 'The investigator is IncidentIQ\u2019s own tool-calling agent: it reads evidence with read-only tools and writes an answer. The improver is a LangChain agent with middleware: it studies development failures and drafts the next version as JSON and text. LangGraph runs the loop around them. Neither can act on anything outside its own record or folder.', tone: 'bg-tertiary-container text-on-tertiary-container' },
   { icon: 'gavel', title: 'The rule-based parts decide', text: 'The detector, the referee, the validator and the gate are plain code. The same inputs give the same result. They never ask a model whether something is true.', tone: 'bg-primary-container text-on-primary-container' },
   { icon: 'how_to_reg', title: 'A person has the last word', text: 'The gate can only ask for approval. A person approves or rejects, and an agent can never activate a version.', tone: 'bg-secondary-container text-on-secondary-container' },
   { icon: 'database', title: 'The data is the ground', text: 'Public datasets, hand-written training cases and imported logs. Known causes are kept away from the agents and shown only to the referee.', tone: 'bg-surface-container-highest text-on-surface' },

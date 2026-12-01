@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { API, api, postJson } from './api'
+import { describeCall } from './replay'
 
 export type OrchEvent = { id: number; at: string; kind: string; node: string | null; data: Record<string, any> }
 export type OrchRun = {
@@ -19,9 +20,14 @@ export type Replay = NonNullable<OrchRun['replay']>
 
 export const listRuns = () => api<{ items: OrchRun[] }>('/api/orchestrator/runs').then(r => r.items)
 export const getRun = (id: string) => api<OrchRun>(`/api/orchestrator/runs/${encodeURIComponent(id)}`)
-export const startLive = (speed: number, issue?: string) => postJson<OrchRun>('/api/live/replays', { dataset: 'petshop', speed, ...(issue ? { issue } : {}) })
+export const startLive = (speed: number, opts: { issue?: string; version?: string; fullLoop: boolean }) => postJson<OrchRun>('/api/live/replays', { dataset: 'petshop', speed, full_loop: opts.fullLoop, ...(opts.issue ? { issue: opts.issue } : {}), ...(opts.version ? { investigator_version: opts.version } : {}) })
 export const startImprove = (proposalId: string) => postJson<OrchRun>(`/api/proposals/${encodeURIComponent(proposalId)}/improve-with-agent`, {})
 export const decide = (id: string, approve: boolean, reason: string) => postJson<OrchRun>(`/api/orchestrator/runs/${encodeURIComponent(id)}/${approve ? 'approve' : 'reject'}`, { reason })
+export type Budget = {
+  available: boolean; reason?: string; limited?: boolean; version: string; model_id?: string; remaining: number | null; limit?: number; reserve?: number
+  estimate?: { parts: Record<string, number>; total: number; investigation_only: number }; sufficient_for_loop?: boolean; sufficient_for_investigation?: boolean; resets_at?: string
+}
+export const getBudget = (version?: string) => api<Budget>(`/api/orchestrator/budget${version ? `?version=${encodeURIComponent(version)}` : ''}`)
 export const stopReplay = (id: string) => postJson<Replay>(`/api/live/replays/${encodeURIComponent(id)}/stop`, {})
 
 /** Subscribes to a run's events. `paced` replays stored events with their original timing (for a finished run). Reconnects from the last event id. */
@@ -86,6 +92,22 @@ export const PARTS: Part[] = [
   { id: 'approval', title: 'Human approval', icon: 'how_to_reg', kind: 'human', nodes: ['await_approval', 'human_rejected'], what: 'A person approves or rejects. Agents cannot activate anything.' },
   { id: 'activate', title: 'Activate', icon: 'rocket_launch', kind: 'rules', nodes: ['activate'], what: 'The approved version becomes active. Loaded from disk, no redeploy.' },
 ]
+/** Why the improver agent ended, in plain words. */
+export const STOP_WORDS: Record<string, string> = {
+  finished: 'Finished with a valid draft', model_returned_nothing: 'Stopped: the model kept returning nothing', model_call_limit: 'Stopped: it used all its model calls', tool_call_limit: 'Stopped: it used all its tool calls',
+  model_budget: 'Stopped: the daily model budget ran out', error: 'Stopped: an error', stopped_without_finishing: 'Stopped before it finished a draft',
+}
+/** How a run ended, in plain words, for badges. */
+export const OUTCOME_BADGE: Record<string, string> = {
+  passed: 'Passed, nothing to improve', no_anomaly: 'Nothing to investigate', budget: 'Stopped: daily model budget', draft_rejected: 'Draft rejected', gate_blocked: 'Blocked by the gate', human_rejected: 'Rejected by a person',
+  activated: 'New version activated', failed: 'Stopped: error', replay_only: 'Replay only',
+}
+const IMPROVER_TOOL_SENTENCE: Record<string, (a: Record<string, unknown>) => string> = {
+  list_failures: () => 'Looked at how the current version failed on development cases.', get_run_trace: () => 'Read the steps of one failing run.', get_evaluation: () => 'Read the referee\u2019s checks for one run.',
+  get_evidence: () => 'Read one evidence row.', read_version: a => `Read version ${String(a.version ?? '')}.`, read_draft: () => 'Read the draft.', list_primitives: () => 'Looked at the lookups a tool spec may use.',
+  dry_run_tool_spec: () => 'Tried a tool spec on a development case.', write_draft: () => 'Wrote files into the draft.', validate_draft: () => 'Asked the validator to check the draft.', finish: () => 'Finished with a summary.',
+}
+const parseArgs = (v: unknown): Record<string, unknown> => { if (v && typeof v === 'object') return v as Record<string, unknown>; try { const o = JSON.parse(String(v)); return o && typeof o === 'object' ? o : {} } catch { return {} } }
 export const partOfNode = (node: string | null): Part | undefined => PARTS.find(p => node && p.nodes.includes(node))
 
 export type PartView = { state: PartState; line: string; feed: { text: string; kind: 'tool' | 'thought' | 'note' }[] }
@@ -107,19 +129,22 @@ export function derive(events: OrchEvent[]): Record<PartId, PartView> {
       case 'replay_started': out.ingest.line = `${d.points_total} points to stream`; break
       case 'points_ingested': out.ingest.state = out.ingest.state === 'done' ? 'done' : 'running'; out.ingest.line = `${d.points_ingested} of ${d.points_total} points in`; break
       case 'detection_ran': out.detect.line = d.anomalies ? plural(d.anomalies, 'anomaly', 'anomalies') + ' so far' : 'Nothing unusual yet'; break
-      case 'anomaly_detected': out.detect.line = `Fired: ${d.summary}`; out.ingest.state = 'done'; break
+      case 'anomaly_detected': out.detect.line = d.source === 'dataset_alarm' ? `An alarm from the dataset arrived: ${d.summary}` : `A rule fired: ${d.summary}`; out.ingest.state = 'done'; break
       case 'agent_started': { const p = d.agent === 'investigator' ? out.investigate : out.improve; p.state = 'running'; p.line = d.agent === 'investigator' ? `${d.version} is investigating` : `Drafting ${d.planned} from ${d.parent}`; break }
       case 'agent_step': {
         const p = d.agent === 'investigator' ? out.investigate : out.improve
-        if (d.tool && d.model_call === undefined && d.result === undefined) p.feed.push({ kind: 'tool', text: d.args && d.args !== '{}' ? `${d.tool} ${d.args}` : String(d.tool) })
+        if (d.middleware) p.feed.push({ kind: 'note', text: String(d.sentence) })
+        else if (d.agent === 'investigator' && d.tool) p.feed.push({ kind: 'tool', text: describeCall(String(d.tool), (d.arguments as Record<string, unknown>) ?? {}, (d.result as Record<string, unknown>) ?? null, d.error ? String(d.error) : null) })
+        else if (d.agent === 'improver' && d.tool && d.result === undefined && d.model_call === undefined) p.feed.push({ kind: 'tool', text: (IMPROVER_TOOL_SENTENCE[String(d.tool)] ?? (() => `Used ${String(d.tool)}.`))(parseArgs(d.args)) })
         else if (d.thought) p.feed.push({ kind: 'thought', text: String(d.thought) })
         if (p.feed.length > 40) p.feed.shift()
         break
       }
       case 'agent_finished': {
         const p = d.agent === 'investigator' ? out.investigate : out.improve
-        p.state = d.status === 'succeeded' || d.finished || d.valid ? 'done' : (d.agent === 'investigator' ? 'failed' : 'failed')
-        p.line = d.agent === 'investigator' ? (d.answer_status === 'diagnosed' ? 'Named a cause' : d.answer_status === 'insufficient_evidence' ? 'Said there is not enough evidence' : `Ended: ${d.failure_reason ?? d.status}`) : (d.valid ? 'Draft is valid' : 'No valid draft')
+        p.state = d.status === 'succeeded' || d.finished || d.valid ? 'done' : 'failed'
+        p.line = d.agent === 'investigator' ? (d.answer_status === 'diagnosed' ? 'Named a cause' : d.answer_status === 'insufficient_evidence' ? 'Said there is not enough evidence' : `Ended without an answer: ${String(d.failure_reason ?? d.status).replace(/_/g, ' ')}`)
+          : (STOP_WORDS[String(d.stopped_because)] ?? (d.valid ? 'Draft is valid' : 'No valid draft'))
         break
       }
       case 'judge_result': out.judge.line = d.scored ? `${d.passed ? 'Passed' : 'Did not pass'}${d.score != null ? `, score ${Math.round(d.score)}` : ''}` : 'Nothing to score'; break
@@ -132,6 +157,11 @@ export function derive(events: OrchEvent[]): Record<PartId, PartView> {
       case 'awaiting_approval': out.approval.state = 'waiting'; out.approval.line = 'Waiting for a person'; break
       case 'approval_recorded': out.approval.line = d.approved ? 'Approved' : 'Rejected'; break
       case 'activated': out.activate.state = 'done'; out.activate.line = `${d.version} is active`; break
+      case 'run_finished': {
+        const failed = d.outcome === 'failed'
+        for (const p of PARTS) if (out[p.id].state === 'running') out[p.id].state = failed ? 'failed' : 'done'  // a finished run leaves no spinner behind
+        break
+      }
       default: break
     }
   }

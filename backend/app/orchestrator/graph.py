@@ -18,7 +18,9 @@ from langgraph.types import interrupt
 from .. import runs_store as rs
 from ..agents.improver_agent import ImproverContext, run_improver
 from ..agents.investigator_agent import run_investigator
+from ..detection.config import load_detection_config
 from ..detection.service import run_detection
+from ..store import get_evidence
 from ..evaluation import service as evaluation_service
 from ..improvement import benchmark, compare as cmp, proposals, versions
 from ..investigator import model_policy as mp
@@ -56,6 +58,17 @@ class State(TypedDict, total=False):
     outcome: str
     halt: bool
     error: str | None
+    technical: str | None
+
+
+PLAIN_ERRORS = {
+    "ingest": "The data stream stopped because of an internal error.", "detect": "The detector stopped because of an internal error.",
+    "investigate": "The investigator stopped because of an internal error.", "judge": "The referee stopped because of an internal error.",
+    "improve": "The improver stopped because of an internal error.", "validate": "The validator stopped because of an internal error.",
+    "write_version": "Saving the new version stopped because of an internal error.", "benchmark_dev": "The benchmark stopped because of an internal error.",
+    "benchmark_heldout": "The benchmark stopped because of an internal error.", "gate": "The gate stopped because of an internal error.",
+    "await_approval": "The approval step stopped because of an internal error.", "activate": "Activating the version stopped because of an internal error.",
+}
 
 
 class Halt(Exception):
@@ -84,16 +97,17 @@ def node(name: str):
                 raise  # an interrupt (waiting for approval) is not an error
             except Halt as h:
                 emit("node_finished", name, ok=False, outcome=h.outcome, message=h.message, seconds=round(time.monotonic() - started, 1))
-                return {"halt": True, "outcome": h.outcome, "error": h.message}
+                return {"halt": True, "outcome": h.outcome, "error": h.message, "technical": None}
             except ProviderUnavailable as exc:
                 text = "No investigator model is set up on this machine." if "INCIDENTIQ_" in str(exc) else f"The investigator model is not available: {str(exc)[:200]}"
-                emit("failed", name, message=text)
-                emit("node_finished", name, ok=False, outcome="failed", seconds=round(time.monotonic() - started, 1))
-                return {"halt": True, "outcome": "failed", "error": text}
+                emit("failed", name, message=text, technical=str(exc)[:300])
+                emit("node_finished", name, ok=False, outcome="failed", message=text, seconds=round(time.monotonic() - started, 1))
+                return {"halt": True, "outcome": "failed", "error": text, "technical": str(exc)[:300]}
             except Exception as exc:  # noqa: BLE001 - recorded as an event, never swallowed silently
-                emit("failed", name, message=f"{type(exc).__name__}: {str(exc)[:300]}")
-                emit("node_finished", name, ok=False, outcome="failed", seconds=round(time.monotonic() - started, 1))
-                return {"halt": True, "outcome": "failed", "error": f"{type(exc).__name__}: {str(exc)[:300]}"}
+                plain, technical = PLAIN_ERRORS.get(name, "A step stopped because of an internal error."), f"{type(exc).__name__}: {str(exc)[:300]}"
+                emit("failed", name, message=plain, technical=technical)
+                emit("node_finished", name, ok=False, outcome="failed", message=plain, seconds=round(time.monotonic() - started, 1))
+                return {"halt": True, "outcome": "failed", "error": plain, "technical": technical}
             summary = update.pop("_summary", {}) or {}
             emit("node_finished", name, **{**summary, "ok": True, "seconds": round(time.monotonic() - started, 1)})
             store.update_run(state["run_id"], state={**{k: v for k, v in state.items() if k not in ("options",)}, **update})
@@ -150,41 +164,71 @@ def ingest(state: State) -> dict:
     return {"_summary": {"streaming": False}}
 
 
+STREAM_DETECTION_VERSION = "v2"  # v1 plus a scale-free rule for short metric series (5-minute data); v1 itself is unchanged
+ALARM_PREFIX = "Observed symptom"
+
+
+def _is_alarm(anomaly: dict) -> bool:
+    ids = anomaly.get("evidence_ids") or []
+    row = get_evidence(ids[0]) if ids else None
+    return bool(row and (row.get("message") or "").startswith(ALARM_PREFIX))
+
+
+def _primary_anomaly(anomalies: list[dict]) -> tuple[dict, str, str | None]:
+    """Which finding to report, and whether a rule on the data or the dataset's own alarm row raised it. A metric rule on the alarm's component wins; then the alarm; then the highest score."""
+    alarms = [a for a in anomalies if _is_alarm(a)]
+    alarm = alarms[0] if alarms else None
+    if alarm is not None:
+        comps = {a.get("service") for a in alarms}
+        rule = [a for a in anomalies if a["rule_id"] == "metric_shift" and a.get("service") in comps]
+        if rule:
+            return sorted(rule, key=lambda a: -float(a.get("score") or 0))[0], "rule", alarm.get("window_start")
+        return alarm, "dataset_alarm", alarm.get("window_start")
+    return sorted(anomalies, key=lambda a: -float(a.get("score") or 0))[0], "rule", None
+
+
 @node("detect")
 def detect(state: State) -> dict:
-    """Detector rules on the growing stream. Stops the stream when something fires, so the investigator reads exactly what had arrived."""
+    """Detector rules, run after every batch of the stream inside the streaming thread (lock-step). The first finding stops the stream, so the investigator reads exactly what had arrived."""
     from ..live import replay
     emit = _emitter(state)
     incident_id, rid = state["incident_id"], state.get("replay_id")
-    last_at, seen_points = -1, 0
-    while True:
-        row = replay.get(rid) if rid else None
-        ingested = row["points_ingested"] if row else 0
-        done = (row is None) or row["status"] in ("finished", "stopped", "failed")
-        if row and ingested != seen_points:
-            seen_points = ingested
-            emit("points_ingested", "ingest", replay_id=rid, points_ingested=ingested, points_total=row["points_total"], status=row["status"])
-        if done or ingested - last_at >= DETECT_EVERY_POINTS or last_at < 0:
-            if ingested > 0 or row is None:
-                last_at = ingested
-                det = run_detection(incident_id, actor="orchestrator")
-                anomalies = [a for a in det["result"]["anomalies"] if a["category"] != "change"]
-                emit("detection_ran", "detect", points_ingested=ingested, anomalies=len(anomalies), detection_run_id=det["id"])
-                if anomalies:
-                    top = sorted(anomalies, key=lambda a: -float(a.get("score") or 0))[0]
-                    if rid:
-                        replay.request_stop(rid)
-                        for _ in range(40):  # let the stream settle, so the investigator reads exactly what is stored
-                            if (replay.get(rid) or {}).get("status") != "running":
-                                break
-                            time.sleep(0.1)
-                    emit("anomaly_detected", "detect", anomalies=len(anomalies), summary=top["summary"][:200], service=top.get("service"), category=top["category"],
-                         window_start=top.get("window_start"), window_end=top.get("window_end"), evidence_ids=top.get("evidence_ids", [])[:6],
-                         note="A rule fired. It says something changed, not why.")
-                    return {"_summary": {"anomalies": len(anomalies)}}
-        if done:
-            raise Halt("no_anomaly", "The stream ended and the detector rules found nothing to investigate.")
-        time.sleep(DETECT_POLL_S)
+    found: dict = {}
+    mark = {"last": -DETECT_EVERY_POINTS}
+
+    def check(ingested: int, last_batch: bool) -> bool:
+        if not last_batch and ingested - mark["last"] < DETECT_EVERY_POINTS:
+            return False
+        mark["last"] = ingested
+        det = run_detection(incident_id, load_detection_config(STREAM_DETECTION_VERSION), actor="orchestrator")
+        anomalies = [a for a in det["result"]["anomalies"] if a["category"] != "change"]
+        emit("detection_ran", "detect", points_ingested=ingested, anomalies=len(anomalies), detection_run_id=det["id"])
+        if anomalies:
+            top, source, alarm_at = _primary_anomaly(anomalies)
+            found.update(top=top, source=source, alarm_at=alarm_at, count=len(anomalies), paused=ingested)
+            return True
+        return False
+
+    if not rid:  # an existing incident, nothing streams: one detection run
+        check(0, True)
+    else:
+        replay.register_hook(rid, check)
+        seen = -1
+        while True:
+            row = replay.get(rid) or {}
+            if row.get("points_ingested") != seen:
+                seen = row.get("points_ingested", 0)
+                emit("points_ingested", "ingest", replay_id=rid, points_ingested=seen, points_total=row.get("points_total"), status=row.get("status"))
+            if found or row.get("status") in ("finished", "stopped", "failed"):
+                break
+            time.sleep(0.25)
+    if not found:
+        raise Halt("no_anomaly", "The stream ended and the detector rules found nothing to investigate.")
+    top = found["top"]
+    emit("anomaly_detected", "detect", anomalies=found["count"], summary=top["summary"][:200], service=top.get("service"), category=top["category"], source=found["source"],
+         rule_id=top.get("rule_id"), alarm_at=found["alarm_at"], window_start=top.get("window_start"), window_end=top.get("window_end"), evidence_ids=top.get("evidence_ids", [])[:6],
+         paused_at_points=found["paused"], note="This says something changed, not why. The stream is paused here: the investigator sees only what had arrived.")
+    return {"_summary": {"anomalies": found["count"]}}
 
 
 @node("investigate")
@@ -219,7 +263,15 @@ def judge(state: State) -> dict:
 def after_judge(state: State) -> str:
     if state.get("halt"):
         return END
-    return "improve" if not state.get("passed") else "finish_passed"
+    if state.get("passed"):
+        return "finish_passed"
+    return "improve" if (state.get("options") or {}).get("full_loop", True) else "skip_improve"
+
+
+@node("skip_improve")
+def skip_improve(state: State) -> dict:
+    _emitter(state)("improvement_skipped", "judge", note="The answer did not pass, but this run was started without the improvement loop.")
+    return {"outcome": "replay_only", "_summary": {"outcome": "replay_only"}}
 
 
 @node("finish_passed")
@@ -237,9 +289,10 @@ def improve(state: State) -> dict:
     planned = state.get("planned_version") or versions.next_version_name()
     draft = validator.draft_dir(state["run_id"])
     _budget_check(provider, 20, "the improver agent")
-    draft.mkdir(parents=True, exist_ok=True)
+    if validator.prefill_draft(draft, parent_version=parent, planned_version=planned):
+        emit("draft_prefilled", "improve", parent=parent, planned=planned, note="The draft starts as a copy of the parent version, so it always loads.")
     task = (f"The current investigator version is {parent}. Write the next version as {planned}. "
-            "Look at the development failures with list_failures, then follow your instructions.")
+            "A draft is already in place as a copy of it. Look at the development failures with list_failures, then follow your instructions.")
     if state.get("proposal_id"):
         p = proposals.get(state["proposal_id"])
         if p:
@@ -414,6 +467,8 @@ def gate(state: State) -> dict:
                 if r not in reasons:
                     reasons.append(f"{part} {key}: {r}")
     notes: list[str] = []
+    if parent != versions.active_version():
+        reasons.append(f"{parent} is not the active version ({versions.active_version()}); a promotion must beat the version in use. Make {parent} active first, or reject.")
     if not bms.get("heldout"):
         reasons.append("held-out cases were not run, so promotion cannot be allowed")
     elif "petshop/heldout" not in bms["heldout"]:
@@ -485,7 +540,7 @@ def route_start(state: State) -> str:
 
 def build_graph(checkpointer) -> Any:
     g = StateGraph(State)
-    for name, fn in [("ingest", ingest), ("detect", detect), ("investigate", investigate), ("judge", judge), ("finish_passed", finish_passed), ("improve", improve),
+    for name, fn in [("ingest", ingest), ("detect", detect), ("investigate", investigate), ("judge", judge), ("skip_improve", skip_improve), ("finish_passed", finish_passed), ("improve", improve),
                      ("validate", validate), ("draft_rejected", draft_rejected), ("write_version", write_version), ("benchmark_dev", benchmark_dev),
                      ("benchmark_heldout", benchmark_heldout), ("gate", gate), ("await_approval", await_approval), ("human_rejected", human_rejected), ("activate", activate)]:
         g.add_node(name, fn)
@@ -493,8 +548,9 @@ def build_graph(checkpointer) -> Any:
     g.add_conditional_edges("ingest", _route("ingest", "detect"), {"detect": "detect", END: END})
     g.add_conditional_edges("detect", _route("detect", "investigate"), {"investigate": "investigate", END: END})
     g.add_conditional_edges("investigate", _route("investigate", "judge"), {"judge": "judge", END: END})
-    g.add_conditional_edges("judge", after_judge, {"improve": "improve", "finish_passed": "finish_passed", END: END})
+    g.add_conditional_edges("judge", after_judge, {"improve": "improve", "finish_passed": "finish_passed", "skip_improve": "skip_improve", END: END})
     g.add_edge("finish_passed", END)
+    g.add_edge("skip_improve", END)
     g.add_conditional_edges("improve", _route("improve", "validate"), {"validate": "validate", END: END})
     g.add_conditional_edges("validate", after_validate, {"write_version": "write_version", "improve": "improve", "draft_rejected": "draft_rejected", END: END})
     g.add_edge("draft_rejected", END)
@@ -506,3 +562,25 @@ def build_graph(checkpointer) -> Any:
     g.add_edge("human_rejected", END)
     g.add_edge("activate", END)
     return g.compile(checkpointer=checkpointer)
+
+
+# ------------------------------------------------------------------ budget
+def plans(options: dict | None = None) -> tuple[list, list]:
+    n = int((options or {}).get("heldout_petshop_cases") or 0)
+    return DEV_PLAN, HELDOUT_PLAN + ([("petshop", "heldout", n)] if n > 0 else [])
+
+
+def estimate_loop(version: str, provider, options: dict | None = None) -> dict:
+    """Worst-case free-model requests of one full loop: one investigation, the improver agent, and the candidate's benchmarks (the parent's are free when a saved result is reusable).
+    The candidate is assumed to have the parent's step limit."""
+    steps = versions.config_for(version).limits.max_steps
+    dev, held = plans(options)
+    bench = parent_bench = 0
+    for suite, split, cap in dev + held:
+        cases = len(_expected_cases(suite, split, cap))
+        bench += cases * steps
+        if _find_reusable(version, suite, split, provider, cap) is None:
+            parent_bench += cases * steps
+    from ..agents.improver_agent import MAX_MODEL_CALLS
+    parts = {"investigation": steps, "improver": MAX_MODEL_CALLS, "candidate_benchmarks": bench, "parent_benchmarks_not_saved": parent_bench}
+    return {"parts": parts, "total": sum(parts.values()), "investigation_only": steps}

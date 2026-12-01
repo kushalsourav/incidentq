@@ -50,7 +50,7 @@ def _finish(run_id: str, result: dict | None) -> None:
     outcome = values.get("outcome") or ("failed" if values.get("halt") else "completed")
     status = "failed" if outcome == "failed" else "completed"
     store.update_run(run_id, status=status, error=values.get("error"), state={k: v for k, v in values.items() if k != "options"})
-    emit("run_finished", None, outcome=outcome, status=status, message=values.get("error"))
+    emit("run_finished", None, outcome=outcome, status=status, message=values.get("error"), technical=values.get("technical"))
 
 
 def _worker(run_id: str, payload) -> None:
@@ -58,12 +58,14 @@ def _worker(run_id: str, payload) -> None:
         graph().invoke(payload, {"configurable": {"thread_id": run_id}, "recursion_limit": 60})
         _finish(run_id, None)
     except Exception as exc:  # noqa: BLE001
-        Emitter(run_id)("failed", None, message=f"{type(exc).__name__}: {str(exc)[:300]}")
-        store.update_run(run_id, status="failed", error=f"{type(exc).__name__}: {str(exc)[:300]}")
-        Emitter(run_id)("run_finished", None, outcome="failed", status="failed", message=str(exc)[:300])
+        technical = f"{type(exc).__name__}: {str(exc)[:300]}"
+        plain = "The run stopped because of an internal error."
+        Emitter(run_id)("failed", None, message=plain, technical=technical)
+        store.update_run(run_id, status="failed", error=plain)
+        Emitter(run_id)("run_finished", None, outcome="failed", status="failed", message=plain, technical=technical)
 
 
-def start(mode: str, *, incident_id: str | None = None, replay_id: str | None = None, proposal_id: str | None = None, options: dict | None = None) -> dict:
+def start(mode: str, *, incident_id: str | None = None, replay_id: str | None = None, proposal_id: str | None = None, options: dict | None = None, investigator_version: str | None = None) -> dict:
     if mode not in ("live", "improve_only"):
         raise OrchestratorError("invalid", "mode must be live or improve_only")
     if mode == "live" and not incident_id:
@@ -71,6 +73,11 @@ def start(mode: str, *, incident_id: str | None = None, replay_id: str | None = 
     if store.running_run() or any(r["status"] == "awaiting_approval" for r in store.list_runs(20)):
         raise OrchestratorError("conflict", "Another orchestrator run is active or waiting for approval. Finish or reject it first.")
     active = versions.active_version()
+    if investigator_version and investigator_version != active:
+        info = versions.get_version(investigator_version)
+        if info is None or not info["valid"]:
+            raise OrchestratorError("invalid", f"Version {investigator_version} cannot be used")
+        active = investigator_version  # the version under test; promotion is still judged against the version actually in use
     run = store.create_run(mode, incident_id=incident_id, active_version=active, proposal_id=proposal_id, replay_id=replay_id, options=options)
     Emitter(run["id"])("run_started", None, mode=mode, active_version=active, incident_id=incident_id, replay_id=replay_id, proposal_id=proposal_id)
     payload = {"run_id": run["id"], "mode": mode, "incident_id": incident_id, "replay_id": replay_id, "proposal_id": proposal_id, "active_version": active, "attempt": 0, "options": options or {}}

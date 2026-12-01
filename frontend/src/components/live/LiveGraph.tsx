@@ -27,9 +27,9 @@ function PartCard({ part, view, onOpen }: { part: Part; view: PartView; onOpen?:
     <span className="flex items-center gap-1 text-label-s opacity-80"><i className={cx('inline-block size-2 rounded-full', k.dot)} />{k.label}</span>
     <span className="relative min-h-8 break-words text-label-m">
       <AnimatePresence mode="wait" initial={false}><motion.span key={view.line || part.what} className={cx('block', !view.line && 'opacity-70')} initial={reduce ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={reduce ? undefined : { opacity: 0 }} transition={{ duration: dur.short4, ease: ease.standard }}>{view.line || part.what}</motion.span></AnimatePresence></span>
-    {feed.length > 0 && <ul className="m-0 mt-1 list-none space-y-0.5 border-t border-current/20 p-0 pt-1 font-mono text-label-s" aria-label={`${part.title} activity`}>
+    {feed.length > 0 && <ul className="m-0 mt-1 list-none space-y-0.5 border-t border-current/20 p-0 pt-1 text-label-s" aria-label={`${part.title} activity`}>
       <AnimatePresence initial={false}>{feed.map((f, i) => <motion.li key={`${view.feed.length - feed.length + i}-${f.text}`} initial={reduce ? false : { opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: dur.short4 }}
-        className="flex min-w-0 gap-1 truncate"><span aria-hidden>{f.kind === 'tool' ? '›' : '“'}</span><span className="truncate" title={f.text}>{f.text}</span></motion.li>)}</AnimatePresence></ul>}
+        className="flex min-w-0 gap-1 truncate"><span aria-hidden>{f.kind === 'tool' ? '›' : f.kind === 'note' ? '•' : '“'}</span><span className="truncate" title={f.text}>{f.text}</span></motion.li>)}</AnimatePresence></ul>}
   </motion.button>
 }
 

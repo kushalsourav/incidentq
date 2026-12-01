@@ -1,0 +1,96 @@
+{
+  "version": "v2",
+  "severe_levels": [
+    "ERROR",
+    "CRITICAL",
+    "FATAL"
+  ],
+  "warn_levels": [
+    "WARN",
+    "WARNING"
+  ],
+  "correlation_window_seconds": 120,
+  "max_evidence_ids_per_anomaly": 20,
+  "error_burst": {
+    "window_seconds": 300,
+    "min_errors_incident": 3,
+    "min_errors_service": 2
+  },
+  "error_rate_baseline": {
+    "bucket_seconds": 60,
+    "baseline_min_buckets": 10,
+    "history_buckets": 60,
+    "max_buckets": 2880,
+    "min_count": 3,
+    "z": 3.5,
+    "min_spread": 1.0
+  },
+  "repeated_error": {
+    "min_repeats": 3
+  },
+  "patterns": {
+    "timeout": {
+      "regex": "time(?:d)?[ -]?out|deadline exceeded",
+      "category": "latency",
+      "severity": "medium",
+      "levels": "problem"
+    },
+    "resource_exhaustion": {
+      "regex": "out of memory|\\boom\\b|oomkill|memory (?:exhaust|pressure|limit)|no space left|disk (?:full|usage)|too many open files|pool[^.]*?(?:exhaust|occupied|saturat|timeout)|(?:cpu|memory|disk)[^.]{0,20}(?:9\\d|100)%",
+      "category": "resource",
+      "severity": "high",
+      "levels": "problem"
+    },
+    "dependency_failure": {
+      "regex": "connection refused|connection reset|unavailable|unreachable|upstream[^.]*(?:fail|5\\d\\d|error)|downstream|\\b50[234]\\b",
+      "category": "dependency",
+      "severity": "medium",
+      "levels": "problem"
+    },
+    "crash_restart": {
+      "regex": "crash|segfault|panic|fatal|restart(?:ed|ing)|killed|exited with",
+      "category": "stability",
+      "severity": "high",
+      "levels": "problem"
+    },
+    "auth_tls": {
+      "regex": "certificate|\\btls\\b|\\bssl\\b|handshake|unauthori[sz]ed|forbidden|authentication failed|permission denied|token expired",
+      "category": "security",
+      "severity": "medium",
+      "levels": "problem"
+    },
+    "latency": {
+      "regex": "latency|slow (?:request|response|quer)|took \\d+ ?ms|\\bp9[59]\\b",
+      "category": "latency",
+      "severity": "low",
+      "levels": "problem"
+    },
+    "deployment": {
+      "regex": "deploy(?:ed|ment)?\\b|rollout|rolled? ?back|rollback|release v?\\d|config(?:uration)? (?:change|update|reload)",
+      "category": "change",
+      "severity": "low",
+      "levels": "any"
+    }
+  },
+  "metrics": {
+    "thresholds": {
+      "cpu_pct": 90,
+      "memory_pct": 90,
+      "disk_pct": 90,
+      "error_rate_pct": 5,
+      "connections_used_pct": 90,
+      "latency_ms": 1000
+    },
+    "baseline_min_points": 8,
+    "history_points": 120,
+    "z": 4.0,
+    "min_spread": 0.5,
+    "min_abs_delta": 1.0
+  },
+  "metric_shift": {
+    "min_points": 2,
+    "baseline_points": 1,
+    "factor": 2.0,
+    "min_points_over": 1
+  }
+}

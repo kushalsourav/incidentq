@@ -27,9 +27,9 @@ const nice = (n: number) => Math.abs(n) >= 1000 ? n.toLocaleString('en-US', { ma
  * Full-width signal chart. The line draws left to right, the anomaly window fades in as a band, and a pin drops on `pin`.
  * `secondary` is drawn under the main line (for example all events under the errors).
  */
-export function PulseChart({ main, secondary, band, pin, height = 220, mainLabel, secondaryLabel, mainColor = palette.proof, delay = 0 }: {
+export function PulseChart({ main, secondary, band, pin, height = 220, mainLabel, secondaryLabel, mainColor = palette.proof, delay = 0, dots = false }: {
   main: Pt[]; secondary?: Pt[]; band?: { from: number; to: number } | null; pin?: { t: number; label: string } | null
-  height?: number; mainLabel: string; secondaryLabel?: string; mainColor?: string; delay?: number
+  height?: number; mainLabel: string; secondaryLabel?: string; mainColor?: string; delay?: number; /** Mark every reading with a dot (sparse data). */ dots?: boolean
 }) {
   const { ref, width } = useElementWidth<HTMLDivElement>()
   const reduce = useReducedMotion()
@@ -59,11 +59,12 @@ export function PulseChart({ main, secondary, band, pin, height = 220, mainLabel
       {secPts.length > 1 && <DrawLine d={pathOf(secPts)} stroke={palette.claim} strokeWidth={2} delay={delay} duration={dur.long4} />}
       {mainPts.length > 1 && <>
         <motion.path d={`${pathOf(mainPts)} L${mainPts[mainPts.length - 1][0]},${base} L${mainPts[0][0]},${base} Z`} fill={`url(#${gid})`} initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: delay + 0.5, duration: dur.long4 }} />
-        <DrawLine d={pathOf(mainPts)} stroke={mainColor} strokeWidth={2} delay={delay} duration={dur.long4} /></>}
+        <DrawLine d={pathOf(mainPts)} stroke={mainColor} strokeWidth={2} delay={delay} duration={dur.long4} />
+        {dots && mainPts.map(([px, py], i) => <circle key={i} cx={px} cy={py} r={3.5} fill={mainColor} stroke={palette.bg} strokeWidth={1.5} />)}</>}
       {pin && <motion.g initial={reduce ? false : { y: -40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: dur.medium3, ease: ease.emphasized, delay: delay + 0.7 }}>
         <line x1={pinX} x2={pinX} y1={padT - 6} y2={base} stroke={palette.proof} strokeDasharray="3 3" />
         <circle cx={pinX} cy={padT - 10} r={6} fill={palette.proof} /><circle cx={pinX} cy={padT - 10} r={2.2} fill={palette.bg} />
-        <text x={pinX + 10} y={padT - 6} className="fill-primary text-label-m">{pin.label}</text></motion.g>}
+        <text x={pinX > width * 0.6 ? pinX - 10 : pinX + 10} y={padT - 6} textAnchor={pinX > width * 0.6 ? "end" : "start"} className="fill-primary text-label-m">{pin.label}</text></motion.g>}
     </svg>
     <div className="mt-2 flex flex-wrap gap-2"><Chip icon={<i className="inline-block h-0.5 w-3" style={{ background: mainColor }} />}>{mainLabel}</Chip>
       {secondaryLabel && <Chip icon={<i className="inline-block h-0.5 w-3" style={{ background: palette.claim }} />}>{secondaryLabel}</Chip>}</div>

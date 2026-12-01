@@ -8,7 +8,7 @@ import { prettyComponent } from '@/lib/cases'
 
 const isLatency = (m: string) => /^latency/i.test(m)
 /** The incoming metric, filling in as points arrive. The anomaly band appears when a detector rule fires. */
-export function IncomingChart({ incidentId, streaming, band }: { incidentId: string | null; streaming: boolean; band: { from: number; to: number } | null }) {
+export function IncomingChart({ incidentId, streaming, band, pausedAt }: { incidentId: string | null; streaming: boolean; band: { from: number; to: number } | null; pausedAt: number | null }) {
   const [series, setSeries] = useState<{ label: string; points: Pt[] } | null>(null)
   useEffect(() => {
     setSeries(null)
@@ -27,8 +27,12 @@ export function IncomingChart({ incidentId, streaming, band }: { incidentId: str
   }, [incidentId, streaming])
   if (!incidentId) return <div className="grid h-[220px] place-items-center rounded-md border border-dashed border-outline-variant text-body-m text-on-surface-variant">Start a replay and the metric fills in here.</div>
   if (!series || series.points.length < 2) return <div className="grid h-[220px] place-items-center rounded-md border border-dashed border-outline-variant text-body-m text-on-surface-variant"><span className="inline-flex items-center gap-2"><Icon name="progress_activity" className="animate-spin motion-reduce:animate-none" />Waiting for the first points</span></div>
+  const gaps = series.points.slice(1).map((p, i) => p.t - series.points[i].t).sort((a, b) => a - b)
+  const minutes = gaps.length ? Math.round(gaps[Math.floor(gaps.length / 2)] / 60_000) : null
+  const lastAt = series.points[series.points.length - 1].t
   return <div className="space-y-2">
     <div className="flex flex-wrap items-center gap-2"><Chip icon={<Icon name="sensors" size={16} />}>Real AWS data (public PetShop dataset)</Chip><span className="text-label-m text-on-surface-variant">Streamed from a saved file, not a live system.</span></div>
-    <PulseChart main={series.points} band={band} height={220} mainLabel={series.label} />
+    <PulseChart main={series.points} band={band} height={230} mainLabel={series.label} dots pin={pausedAt ? { t: Math.min(Math.max(pausedAt, series.points[0].t), lastAt), label: 'Stream paused here' } : null} />
+    {minutes ? <p className="m-0 text-label-m text-on-surface-variant">Each dot is one reading, {minutes} minutes apart.{pausedAt ? ' The investigator sees only what had arrived by the pause.' : ''}</p> : null}
   </div>
 }

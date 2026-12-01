@@ -16,6 +16,18 @@ from ..store import connect, get_incident
 MIN_SPEED, MAX_SPEED = 1.0, 120.0
 LOG_ROWS_PER_SECOND = 40.0
 _threads: dict[str, threading.Thread] = {}
+_hooks: dict[str, "object"] = {}
+_ready: dict[str, threading.Event] = {}
+READY_WAIT_S = 30.0
+
+
+def register_hook(rid: str, hook) -> None:
+    """The detector registers a function that runs after every batch inside the streaming thread, so streaming and detection stay in step. It returns True to stop the stream
+    (a finding), and registering also lets a waiting stream begin."""
+    _hooks[rid] = hook
+    ev = _ready.get(rid)
+    if ev is not None:
+        ev.set()
 
 
 class ReplayError(Exception):
@@ -113,6 +125,7 @@ def start(dataset: str, issue: str | None, speed: float) -> dict:
         conn.execute("UPDATE incidents SET event_count=(SELECT COUNT(*) FROM evidence WHERE incident_id=?) WHERE id=?", (new_id, new_id))
         conn.execute("INSERT INTO live_replays (id, created_at, dataset, source_incident_id, incident_id, speed, status, points_total, points_ingested) VALUES (?,?,?,?,?,?,?,?,?)",
                      (rid, _now(), dataset, source["id"], new_id, speed, "running", len(points), 0))
+    _ready[rid] = threading.Event()
     t = threading.Thread(target=_stream, args=(rid, new_id, points, aliases, speed, dataset), daemon=True)
     _threads[rid] = t
     t.start()
@@ -131,6 +144,7 @@ def _seconds(ts: str | None) -> float | None:
 def _stream(rid: str, incident_id: str, points: list[dict], aliases: dict[str, str], speed: float, dataset: str) -> None:
     try:
         t0 = next((s for s in (_seconds(p["ts_utc"]) for p in points) if s is not None), None)
+        _ready[rid].wait(READY_WAIT_S)  # a run that never reaches the detector must not hang the stream forever
         started = time.monotonic()
         i = 0
         total = len(points)
@@ -159,6 +173,10 @@ def _stream(rid: str, incident_id: str, points: list[dict], aliases: dict[str, s
                 conn.execute("UPDATE incidents SET event_count=(SELECT COUNT(*) FROM evidence WHERE incident_id=?) WHERE id=?", (incident_id, incident_id))
                 conn.execute("UPDATE live_replays SET points_ingested=? WHERE id=?", (j, rid))
             i = j
+            hook = _hooks.get(rid)
+            if hook is not None and hook(j, i >= total):  # lock-step: the detector sees exactly what has arrived, and can stop the stream on a finding
+                _update(rid, status="stopped")
+                return
         _update(rid, status="finished")
     except Exception as exc:  # noqa: BLE001 - recorded on the replay
         _update(rid, status="failed", error=f"{type(exc).__name__}: {str(exc)[:300]}")

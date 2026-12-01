@@ -103,6 +103,11 @@ function describe(tool: string, args: Record<string, unknown>, result: Record<st
   }
 }
 
+/** One tool call as a plain sentence, the same words the replay notebook uses. */
+export function describeCall(tool: string, args: Record<string, unknown>, result: Record<string, unknown> | null, error: string | null): string {
+  const rows = (Array.isArray(result?.rows) ? result?.rows : []) as ToolRow[]
+  return describe(tool, args, result ?? {}, rows, error).line
+}
 export function buildReplay(run: Run | null, steps: Step[]): Replay {
   const ordered = [...steps].sort((a, b) => a.ordinal - b.ordinal)
   const out: ReplayStep[] = []

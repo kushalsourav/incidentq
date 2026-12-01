@@ -116,8 +116,8 @@ def validate_draft(base: Path, *, planned_version: str, parent_version: str) -> 
     # change spec
     sections = versions.parse_change_spec(spec_text)
     for s in REQUIRED_SPEC_SECTIONS:
-        if len(sections.get(s, "")) < 15:
-            errors.append(f"CHANGE_SPEC.md needs a filled-in '## {s}' section")
+        if len(sections.get(s, "")) < 15 or TEMPLATE_MARK in sections.get(s, ""):
+            errors.append(f"CHANGE_SPEC.md needs a filled-in '## {s}' section (the template text must be replaced)")
     # it must actually change something
     try:
         parent = versions.config_for(parent_version)
@@ -127,6 +127,38 @@ def validate_draft(base: Path, *, planned_version: str, parent_version: str) -> 
     except versions.VersionError:
         errors.append(f"parent version {parent_version} cannot be loaded")
     return errors
+
+
+TEMPLATE_MARK = "TODO"
+CHANGE_SPEC_TEMPLATE = """## Problem
+TODO: describe the failure pattern you saw across development cases.
+## Change
+TODO: describe what you changed and why.
+## Expected effect
+TODO: what you expect to improve. Say it is an expectation, not a result.
+## Risks
+TODO: what could get worse.
+"""
+
+
+def prefill_draft(base: Path, *, parent_version: str, planned_version: str) -> bool:
+    """Starts a draft as a copy of the parent version, so it always loads and the agent only edits. Returns False when a draft is already there."""
+    if base.is_dir() and any(base.iterdir()):
+        return False
+    from ..investigator.config import version_dir
+    src, name = version_dir(parent_version, versions.config_dir())
+    raw = json.loads((src / name).read_text(encoding="utf-8"))
+    prompt = (src / raw["system_prompt_file"]).read_text(encoding="utf-8")
+    base.mkdir(parents=True, exist_ok=True)
+    for rel in raw.get("tool_specs") or []:  # a generated parent: keep its tool specs
+        target = base / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text((src / rel).read_text(encoding="utf-8"), encoding="utf-8")
+    raw["version"], raw["system_prompt_file"] = planned_version, "system.md"
+    (base / "investigator.json").write_text(json.dumps(raw, indent=2) + "\n", encoding="utf-8")
+    (base / "system.md").write_text(prompt, encoding="utf-8")
+    (base / "CHANGE_SPEC.md").write_text(CHANGE_SPEC_TEMPLATE, encoding="utf-8")
+    return True
 
 
 def finalize_change_spec(base: Path, *, parent_version: str, run_id: str) -> None:

@@ -13,9 +13,10 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
-from langchain_core.messages import HumanMessage
+from langchain.agents import create_agent
+from langchain.agents.middleware import AgentMiddleware, AgentState, ModelCallLimitMiddleware, ToolCallLimitMiddleware, hook_config
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import StructuredTool
-from langgraph.prebuilt import create_react_agent
 from .. import runs_store as rs
 from ..evaluation import service as evaluation_service
 from ..improvement import benchmark, compare as cmp, proposals, versions
@@ -26,8 +27,12 @@ from ..store import get_evidence, get_incident
 from .llm import ModelBudgetExceeded, ProviderChatModel
 
 Emit = Callable[..., int]
-MAX_AGENT_STEPS = 25
+MAX_TOOL_CALLS = 25
 MAX_MODEL_CALLS = 20
+MAX_EMPTY_NUDGES = 2
+REMIND_AFTER_TOOL_CALLS = 4
+KEEP_FULL_TOOL_RESULTS = 3
+CONDENSED_CHARS = 360
 MAX_DRAFT_WRITE_BYTES = 30000
 
 SYSTEM_PROMPT = """You are the Improver agent of an incident-investigation system. Your job: write the NEXT version of the investigator agent so that it fails less often on the failure patterns you can observe.
@@ -37,9 +42,10 @@ How to work:
 2. Call get_run_trace and get_evaluation on one or two failing runs to see what the investigator did and which check failed. Use get_evidence to look at rows it cited or missed.
 3. Call read_version for the parent version and list_primitives to see which tool primitives exist.
 4. Decide on a SMALL change. Prefer, in this order: a clearer instruction in system.md, an adjusted limit, a new declarative tool spec that makes a repeated, useful lookup one call. Do not rewrite the whole prompt. Do not copy case ids, titles, component names of one case, or any expected answer into the files: the instructions must be general.
-5. Write the draft with write_draft (files: investigator.json, system.md, CHANGE_SPEC.md and optional tools/<name>.json). investigator.json must be a copy of the parent's config with "version" set to the planned version, "system_prompt_file": "system.md", and, if you add tool specs, "tool_specs": ["tools/<name>.json", ...]. Built-in tool names in "tools" must come from the parent's list. A tool spec is JSON over the primitives only; it is never executed as code.
+5. A draft already exists: it is a copy of the parent version, so it always loads. Call read_draft to see it, then change it with write_draft (files: investigator.json, system.md, CHANGE_SPEC.md and optional tools/<name>.json). In investigator.json keep "version" as it is; if you add tool specs, list them in "tool_specs": ["tools/<name>.json", ...]. Built-in tool names in "tools" must come from the parent's list. A tool spec is JSON over the primitives only; it is never executed as code. Fill in every heading of CHANGE_SPEC.md; leaving the template text is rejected.
 6. For each tool spec call dry_run_tool_spec on a development case and read the output. Then call validate_draft. Fix every error it lists and validate again.
 7. When validate_draft returns no errors, call finish with a one-paragraph summary.
+Work quickly: list_failures already gives a digest, so call get_run_trace at most twice. If you have not written the draft after a few steps, write it.
 
 CHANGE_SPEC.md must have the headings: ## Problem, ## Change, ## Expected effect, ## Risks. Write plain sentences about the failure pattern, what you changed, what you expect and what could go wrong. Do not claim the change works: it will be measured by a benchmark you cannot see.
 You cannot benchmark, promote or activate anything. Stop when the draft is valid."""
@@ -56,6 +62,9 @@ class ImproverContext:
     summary: str = ""
     validated: list[str] | None = None
     writes: int = 0
+    stopped_because: str | None = None
+    nudges: int = 0
+    reminded_at: int = -10
     notes: list[str] = field(default_factory=list)
 
 
@@ -108,9 +117,16 @@ def build_tools(ctx: ImproverContext) -> list[StructuredTool]:
             return json.dumps(result, ensure_ascii=False, default=str)[:12000]
         return run
 
+    def _passes(ev: dict | None, run: dict) -> bool:
+        if not run.get("answer") or not ev:
+            return False
+        codes = {f["code"] for f in ev.get("failures", [])}
+        by = {m["id"]: m["status"] for m in ev.get("metrics", [])}
+        return not (codes & cmp.CRITICAL) and (by.get("root_cause_accuracy") == "pass" or by.get("insufficient_evidence_handling") == "pass")
+
     def list_failures() -> dict:
-        """Failures of the parent version on development cases: failure codes and metric results only."""
-        cases = []
+        """A digest of how the parent version failed on development cases: failure codes, its last tool calls, why it stopped, citation errors."""
+        failing, passing = [], 0
         for inc in dev_incident_ids():
             runs = [r for r in rs.list_runs(inc) if r["agent_config_version"] == ctx.parent_version and r["status"] in ("succeeded", "failed", "limit_reached", "timed_out")]
             if not runs:
@@ -118,15 +134,21 @@ def build_tools(ctx: ImproverContext) -> list[StructuredTool]:
             run = runs[0]
             evs = evaluation_service.list_evaluations(run["id"])
             ev = evs[0] if evs else None
-            cases.append({"incident_id": inc, "run_id": run["id"], "run_status": run["status"], "failure_reason": run.get("failure_reason"),
-                          "evaluation_id": ev["id"] if ev else None, "score": (ev or {}).get("overall_score"),
-                          "failures": [{"code": f["code"], "message": f.get("message", "")[:160]} for f in (ev or {}).get("failures", [])],
-                          "metrics": [{"id": m["id"], "status": m["status"]} for m in (ev or {}).get("metrics", [])]})
-        return {"parent_version": ctx.parent_version, "dev_cases": cases, "held_out_aggregate": heldout_pass_counts(ctx.parent_version),
-                "note": "Held-out results are shown only as pass counts."}
+            if _passes(ev, run):
+                passing += 1
+                continue
+            steps = [s for s in rs.list_steps(run["id"]) if s["kind"] == "tool_call"]
+            failing.append({"incident_id": inc, "run_id": run["id"], "evaluation_id": ev["id"] if ev else None, "stopped": run.get("failure_reason") or run["status"],
+                            "answer": (run.get("answer") or {}).get("status"), "score": (ev or {}).get("overall_score"),
+                            "failure_codes": sorted({f["code"] for f in (ev or {}).get("failures", [])}),
+                            "failed_checks": [m["id"] for m in (ev or {}).get("metrics", []) if m["status"] == "fail"],
+                            "last_tool_calls": [{"tool": s["tool_name"], "args": _short(s["arguments_json"] or "", 80), "error": _short(s["error"] or "", 80) or None} for s in steps[-5:]],
+                            "tool_calls_total": len(steps), "citation_errors": len(run.get("citation_errors") or [])})
+        return {"parent_version": ctx.parent_version, "failing_dev_cases": failing, "passing_dev_cases": passing, "held_out_aggregate": heldout_pass_counts(ctx.parent_version),
+                "note": "Held-out results are shown only as pass counts. Use get_run_trace on at most two failing runs."}
 
     def get_run_trace(run_id: str) -> dict:
-        """The steps of one development run: tool calls with short arguments and results, and the final answer."""
+        """The last 12 steps of one development run: tool calls with short arguments and results, and the final answer."""
         run = rs.get_run(run_id)
         if not run:
             return {"error": "unknown run"}
@@ -134,14 +156,14 @@ def build_tools(ctx: ImproverContext) -> list[StructuredTool]:
         if refused:
             return {"error": refused}
         steps = []
-        for s in rs.list_steps(run_id):
-            item = {"n": s["ordinal"], "kind": s["kind"], "tool": s["tool_name"], "args": _short(s["arguments_json"] or "", 120), "result": _short(s["result_json"] or "", 260),
-                    "evidence_ids": (s["returned_evidence_ids"] or [])[:6], "error": s["error"]}
+        for s in [s for s in rs.list_steps(run_id) if s["kind"] != "model_turn"]:
+            item = {"n": s["ordinal"], "kind": s["kind"], "tool": s["tool_name"], "args": _short(s["arguments_json"] or "", 100), "result": _short(s["result_json"] or "", 200),
+                    "evidence_ids": (s["returned_evidence_ids"] or [])[:4], "error": _short(s["error"] or "", 120) or None}
             steps.append({k: v for k, v in item.items() if v})
         a = run.get("answer") or {}
-        return {"run_id": run_id, "status": run["status"], "failure_reason": run.get("failure_reason"), "steps": steps[:30],
-                "answer": {"status": a.get("status"), "summary": _short(a.get("summary") or "", 300), "root_cause": _short(a.get("root_cause") or "", 300), "claims": [_short(c.get("text"), 160) for c in a.get("claims", [])][:6]},
-                "citation_errors": run.get("citation_errors", [])[:6]}
+        return {"run_id": run_id, "status": run["status"], "failure_reason": run.get("failure_reason"), "steps_total": len(steps), "last_steps": steps[-12:],
+                "answer": {"status": a.get("status"), "summary": _short(a.get("summary") or "", 240), "root_cause": _short(a.get("root_cause") or "", 240), "claims": [_short(c.get("text"), 120) for c in a.get("claims", [])][:5]},
+                "citation_errors": run.get("citation_errors", [])[:4]}
 
     def get_evaluation(evaluation_id: str) -> dict:
         """The judge's metric results for a development run, without any label text."""
@@ -191,6 +213,15 @@ def build_tools(ctx: ImproverContext) -> list[StructuredTool]:
             return {"ok": False, "stage": "run", "error": str(exc)}
         return {"ok": True, "output": res.data, "truncated": res.truncated}
 
+    def read_draft() -> dict:
+        """The files in the draft folder now. The draft starts as a copy of the parent version."""
+        out = {}
+        if ctx.draft.is_dir():
+            for f in sorted(ctx.draft.rglob("*")):
+                if f.is_file():
+                    out[f.relative_to(ctx.draft).as_posix()] = f.read_text(encoding="utf-8")[:6000]
+        return {"files": out}
+
     def write_draft(files: dict[str, str]) -> dict:
         """Write files into the draft folder. Allowed names: investigator.json, system.md, CHANGE_SPEC.md, tools/<name>.json."""
         if not isinstance(files, dict) or not files:
@@ -233,7 +264,7 @@ def build_tools(ctx: ImproverContext) -> list[StructuredTool]:
         return {"accepted": True}
 
     spec = [(list_failures, "list_failures"), (get_run_trace, "get_run_trace"), (get_evaluation, "get_evaluation"), (get_evidence_row, "get_evidence"),
-            (read_version, "read_version"), (list_primitives, "list_primitives"), (dry_run_tool_spec, "dry_run_tool_spec"), (write_draft, "write_draft"),
+            (read_version, "read_version"), (read_draft, "read_draft"), (list_primitives, "list_primitives"), (dry_run_tool_spec, "dry_run_tool_spec"), (write_draft, "write_draft"),
             (validate_draft, "validate_draft"), (finish, "finish")]
     return [StructuredTool.from_function(func=logged(name, fn), name=name, description=(fn.__doc__ or name).strip(), args_schema=_schema_of(fn, name)) for fn, name in spec]
 
@@ -249,24 +280,113 @@ def _schema_of(fn: Callable[..., Any], name: str):
     return create_model(f"{name}_args", **fields)
 
 
+# ------------------------------------------------------------------ middleware
+def _note(ctx: ImproverContext, sentence: str, **data: Any) -> None:
+    """Every middleware action is an event the Live screen shows as a plain sentence."""
+    ctx.emit("agent_step", "improve", agent="improver", middleware=True, sentence=sentence, **data)
+
+
+class NudgeWhenEmpty(AgentMiddleware):
+    """After a model call: if the model returned no text and no tool call, ask it to continue instead of ending the run silently."""
+    def __init__(self, ctx: ImproverContext):
+        super().__init__()
+        self.ctx = ctx
+
+    @hook_config(can_jump_to=["model"])
+    def after_model(self, state: AgentState, runtime) -> dict[str, Any] | None:
+        last = state["messages"][-1] if state["messages"] else None
+        if not isinstance(last, AIMessage) or last.tool_calls or (str(last.content or "").strip()):
+            return None
+        if self.ctx.finished:
+            return None
+        if self.ctx.nudges >= MAX_EMPTY_NUDGES:
+            self.ctx.stopped_because = "model_returned_nothing"
+            _note(self.ctx, "The model returned nothing again, so the agent stopped.")
+            return None
+        self.ctx.nudges += 1
+        _note(self.ctx, f"Nudged the agent to continue after an empty reply ({self.ctx.nudges} of {MAX_EMPTY_NUDGES}).")
+        return {"messages": [HumanMessage(content="Continue: call a tool. When ready, call write_draft, then validate_draft, then finish.")], "jump_to": "model"}
+
+
+class WriteDraftReminder(AgentMiddleware):
+    """Before a model call: after several tool calls without a draft written, remind the agent to write it."""
+    def __init__(self, ctx: ImproverContext):
+        super().__init__()
+        self.ctx = ctx
+
+    def before_model(self, state: AgentState, runtime) -> dict[str, Any] | None:
+        calls = sum(1 for m in state["messages"] if isinstance(m, ToolMessage))
+        if self.ctx.writes > 0 or calls < REMIND_AFTER_TOOL_CALLS or calls - self.ctx.reminded_at < 3:
+            return None
+        self.ctx.reminded_at = calls
+        _note(self.ctx, f"Reminded the agent to write its draft after {calls} tool calls without one.")
+        return {"messages": [HumanMessage(content="Write your draft now with write_draft, then validate_draft.")]}
+
+
+class CondenseToolResults(AgentMiddleware):
+    """Before a model call: shorten all but the latest tool results. Plain code, no model call, so it costs no free-model requests."""
+    def __init__(self, ctx: ImproverContext):
+        super().__init__()
+        self.ctx = ctx
+        self.done: set[str] = set()
+
+    def before_model(self, state: AgentState, runtime) -> dict[str, Any] | None:
+        tools = [m for m in state["messages"] if isinstance(m, ToolMessage)]
+        old = tools[:-KEEP_FULL_TOOL_RESULTS] if len(tools) > KEEP_FULL_TOOL_RESULTS else []
+        changed = []
+        for m in old:
+            text = str(m.content)
+            if len(text) > CONDENSED_CHARS and m.id and m.id not in self.done:
+                self.done.add(m.id)
+                changed.append(ToolMessage(content=text[:CONDENSED_CHARS] + " ... [older result shortened]", tool_call_id=m.tool_call_id, name=m.name, id=m.id))
+        if not changed:
+            return None
+        _note(self.ctx, f"Shortened {len(changed)} older tool result{'s' if len(changed) != 1 else ''} to keep the next request small.")
+        return {"messages": changed}
+
+
+STOP_WORDS = {"model_call_limit": "Model call limits exceeded", "tool_call_limit": "Tool call limit"}
+
+
+def stop_reason(ctx: ImproverContext, messages: list, error: str | None) -> str:
+    """One plain code for why the agent ended."""
+    if ctx.finished:
+        return "finished"
+    if ctx.stopped_because:
+        return ctx.stopped_because
+    if error:
+        return "model_budget" if error.startswith("model budget") else "error"
+    last = str(messages[-1].content) if messages else ""
+    for code, needle in STOP_WORDS.items():
+        if needle.lower() in last.lower():
+            return code
+    return "stopped_without_finishing"
+
+
 def run_improver(ctx: ImproverContext, provider, task_text: str) -> dict:
-    """Runs the agent to completion. Returns {finished, valid, errors, model_calls, summary}."""
+    """Runs the agent to completion. Returns {finished, valid, errors, model_calls, summary, stopped_because}."""
     budget = {"n": 0}
 
     def on_call(n: int, response) -> None:
         ctx.emit("agent_step", "improve", agent="improver", model_call=n, thought=_short(response.content or "", 200) if response.content else None,
                  tool_requested=response.tool_call.name if response.tool_call else None)
 
-    model = ProviderChatModel(provider=provider, max_calls=MAX_MODEL_CALLS, temperature=0.2, max_tokens=3500, budget=budget, on_call=on_call)
-    agent = create_react_agent(model, build_tools(ctx), prompt=SYSTEM_PROMPT)
-    ctx.emit("agent_started", "improve", agent="improver", parent=ctx.parent_version, planned=ctx.planned_version, max_steps=MAX_AGENT_STEPS, max_model_calls=MAX_MODEL_CALLS)
-    error = None
+    model = ProviderChatModel(provider=provider, max_calls=MAX_MODEL_CALLS + 4, temperature=0.2, max_tokens=3500, budget=budget, on_call=on_call)  # hard cap above the middleware's
+    middleware = [ModelCallLimitMiddleware(run_limit=MAX_MODEL_CALLS, exit_behavior="end"), ToolCallLimitMiddleware(run_limit=MAX_TOOL_CALLS, exit_behavior="end"),
+                  CondenseToolResults(ctx), WriteDraftReminder(ctx), NudgeWhenEmpty(ctx)]
+    agent = create_agent(model, build_tools(ctx), system_prompt=SYSTEM_PROMPT, middleware=middleware)
+    ctx.emit("agent_started", "improve", agent="improver", parent=ctx.parent_version, planned=ctx.planned_version, max_tool_calls=MAX_TOOL_CALLS, max_model_calls=MAX_MODEL_CALLS)
+    error, messages = None, []
     try:
-        agent.invoke({"messages": [HumanMessage(content=task_text)]}, {"recursion_limit": MAX_AGENT_STEPS * 2 + 1})
+        out = agent.invoke({"messages": [HumanMessage(content=task_text)]}, {"recursion_limit": (MAX_MODEL_CALLS + MAX_TOOL_CALLS) * 2 + 10})
+        messages = out.get("messages", [])
     except ModelBudgetExceeded as exc:
         error = f"model budget: {exc}"
-    except Exception as exc:  # noqa: BLE001 - e.g. recursion limit, provider error; the draft on disk is still checked below
+    except Exception as exc:  # noqa: BLE001 - e.g. recursion limit or provider error; the draft on disk is still checked below
         error = f"{type(exc).__name__}: {str(exc)[:200]}"
+    why = stop_reason(ctx, messages, error)
+    if why in ("model_call_limit", "tool_call_limit"):
+        _note(ctx, "The agent reached its limit of %s and stopped." % ("model calls" if why == "model_call_limit" else "tool calls"))
     errors = validator.validate_draft(ctx.draft, planned_version=ctx.planned_version, parent_version=ctx.parent_version)
-    ctx.emit("agent_finished", "improve", agent="improver", finished=ctx.finished, valid=not errors, errors=errors[:6], model_calls=budget["n"], stopped_because=error, summary=ctx.summary)
-    return {"finished": ctx.finished, "valid": not errors, "errors": errors, "model_calls": budget["n"], "summary": ctx.summary, "stopped_because": error}
+    ctx.emit("agent_finished", "improve", agent="improver", finished=ctx.finished, valid=not errors, errors=errors[:6], model_calls=budget["n"], stopped_because=why, technical=error, summary=ctx.summary)
+    return {"finished": ctx.finished, "valid": not errors, "errors": errors, "model_calls": budget["n"], "summary": ctx.summary, "stopped_because": why, "technical": error}

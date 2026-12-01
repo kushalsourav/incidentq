@@ -27,7 +27,10 @@ def describe_step(step: dict) -> dict | None:
     kind = step["kind"]
     if kind == "tool_call":
         args = json.loads(step["arguments_json"]) if step.get("arguments_json") else {}
-        out = {"step": step["ordinal"], "tool": step["tool_name"], "args": _short(args, 100), "evidence": len(step.get("returned_evidence_ids") or [])}
+        out = {"step": step["ordinal"], "tool": step["tool_name"], "args": _short(args, 100), "arguments": args if len(json.dumps(args)) <= 600 else {}, "evidence": len(step.get("returned_evidence_ids") or [])}
+        raw = step.get("result_json") or ""
+        if raw and len(raw) <= 6000:  # small results travel whole, so the screen can say what the call found
+            out["result"] = json.loads(raw)
         if step.get("error"):
             out["error"] = _short(step["error"], 120)
         return out

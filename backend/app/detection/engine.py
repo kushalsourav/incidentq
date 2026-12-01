@@ -250,6 +250,31 @@ def _rule_metrics(b: _Builder, metrics: list[_Ev], skipped: list[dict]) -> None:
                 flagged = []
 
 
+def _rule_metric_shift(b: _Builder, metrics: list[_Ev]) -> None:
+    """Scale-free rule for short metric series (for example 5-minute data): a point that differs from the series' own early median by a factor.
+    Enabled only when the detection config has a `metric_shift` block, so v1 results are unchanged."""
+    c = b.cfg.raw.get("metric_shift")
+    if not c:
+        return
+    need, k, factor = int(c["min_points"]), int(c["baseline_points"]), float(c["factor"])
+    for (service, name), points in sorted(_metric_series(metrics).items()):
+        timed = [p for p in points if p[0].t is not None]
+        if len(timed) < need:
+            continue
+        scale = max(abs(v) for _, v in timed)
+        if scale == 0:
+            continue
+        floor = max(scale * 0.01, 1e-12)
+        base = sorted(v for _, v in timed[:k])[len(timed[:k]) // 2]
+        eff = lambda x: max(abs(x), floor)  # noqa: E731 - a zero never divides
+        flagged = [(e, v, max(eff(v) / eff(base), eff(base) / eff(v))) for e, v in timed[k:] if max(eff(v) / eff(base), eff(base) / eff(v)) >= factor]
+        if len(flagged) < int(c.get("min_points_over", 1)):
+            continue
+        peak = max(flagged, key=lambda f: f[2])
+        direction = "rose" if peak[1] >= base else "fell"
+        b.add(rule_id="metric_shift", category="resource", severity="high" if peak[2] >= 2 * factor else "medium", service=service, events=[f[0] for f in flagged], score=peak[2], basis="baseline",
+              summary=f"{name} {direction} {'more than 50x' if peak[2] > 50 else format(peak[2], '.1f') + 'x'} against its own early level in {service}",
+              details={"metric": name, "baseline": round(base, 6), "peak": round(peak[1], 6), "factor": round(peak[2], 3), "points": len(flagged), "baseline_points": k})
 # ---------------- correlation ----------------
 
 def _correlate(b: _Builder, by_id: dict[str, _Ev]) -> tuple[list[dict], list[str]]:
@@ -346,6 +371,7 @@ def detect(rows: list[dict], cfg: DetectionConfig) -> dict:
     _rule_repeated_error(b, severe)
     _rule_patterns(b, logs)
     _rule_metrics(b, metrics, skipped)
+    _rule_metric_shift(b, metrics)
     b.items.sort(key=lambda a: (a["window_start"] or "~", a["rule_id"], a["service"] or "", a["id"]))
     groups, uncorrelated = _correlate(b, by_id)
     return {
