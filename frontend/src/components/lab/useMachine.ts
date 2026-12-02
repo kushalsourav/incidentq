@@ -45,7 +45,7 @@ export function useIdleLabels(shared: Shared): Record<NodeId, string> {
       evidence: 'Log lines and metrics',
       judge: reliability?.evaluated ? `${plural(reliability.evaluated, 'run')} judged` : 'Plain code, no AI',
       verdict: reliability?.verified ? `${reliability.verified} checked against a known cause` : 'Proven, wrong, declined',
-      repair: 'Proven causes only, simulated',
+      repair: 'Agent + rules, simulated',
       improver: shared.runs.length ? plural(shared.runs.length, 'run') + ' so far' : 'No run yet',
       validator: v ? (v.items.some(i => i.author === 'improver agent') ? plural(v.items.filter(i => i.author === 'improver agent').length, 'draft') + ' kept' : 'Checks every draft') : 'Checks every draft',
       benchmark: shared.benchmarks.length ? `${plural(done, 'finished benchmark')}` : 'No benchmarks yet',

@@ -8,7 +8,7 @@ import { prettyComponent } from '@/lib/cases'
 
 const isLatency = (m: string) => /^latency/i.test(m)
 /** The incoming metric, filling in as points arrive. The anomaly band appears when a detector rule fires. */
-export function IncomingChart({ incidentId, streaming, band, pausedAt, focus }: { incidentId: string | null; streaming: boolean; band: { from: number; to: number } | null; pausedAt: number | null; focus?: { service: string; metric: string } | null }) {
+export function IncomingChart({ incidentId, streaming, band, pausedAt, focus, note }: { note?: string | null; incidentId: string | null; streaming: boolean; band: { from: number; to: number } | null; pausedAt: number | null; focus?: { service: string; metric: string } | null }) {
   const [series, setSeries] = useState<{ label: string; points: Pt[] } | null>(null)
   useEffect(() => {
     setSeries(null)
@@ -37,5 +37,6 @@ export function IncomingChart({ incidentId, streaming, band, pausedAt, focus }: 
     <div className="flex flex-wrap items-center gap-2"><Chip icon={<Icon name="sensors" size={16} />}>Real AWS data (public PetShop dataset)</Chip><span className="text-label-m text-on-surface-variant">Streamed from a saved file, not a live system.</span></div>
     <PulseChart main={series.points} band={band} height={230} mainLabel={series.label} dots pin={pausedAt ? { t: Math.min(Math.max(pausedAt, series.points[0].t), lastAt), label: 'Stream paused here' } : null} />
     {minutes ? <p className="m-0 text-label-m text-on-surface-variant">Each dot is one reading, {minutes} minutes apart.{pausedAt ? ' The investigator sees only what had arrived by the pause.' : ''}</p> : null}
+    {note && <p className="m-0 text-label-m text-on-surface-variant">{note}</p>}
   </div>
 }

@@ -11,7 +11,7 @@ import { Icon } from '@/components/ui/icons'
 import type { AgentVersions, Benchmark, Comparison, Proposal } from '@/lib/api'
 import { api, postJson } from '@/lib/api'
 import { judgeFetch } from '@/lib/judgeCode'
-import { guardPreview, guardReason, headline, latestByVersion, meanScore, moves, movesSentence, pctRight, rightCount, SECTIONS, tileOutcome, versionOrder, type Section } from '@/lib/benchmarks'
+import { guardPreview, guardReason, headline, latestByVersion, meanScore, moves, movesSentence, pctRight, rightCount, SECTIONS, totalCount, tileOutcome, versionOrder, type Section } from '@/lib/benchmarks'
 import { cachedGet, clearCaseCache, listTitle } from '@/lib/cases'
 import { moveOf, type Move, type Outcome, type OutcomeKind } from '@/lib/outcome'
 import { dur, ease, palette, series } from '@/lib/theme'
@@ -176,7 +176,7 @@ export function BenchmarkBoard() {
       const base = d.versions[0], cand = d.versions[d.versions.length - 1], b = d.bench.get(base), c = d.bench.get(cand)
       if (!b || !c) continue
       const label = d.section.id === 'petshop' ? 'Real AWS cases solved' : d.section.id === 'heldout' ? 'Held-out training cases solved' : 'Development cases solved'
-      return `${label}: ${base} ${rightCount(b)}/${b.cases.length} → ${cand} ${rightCount(c)}/${c.cases.length}`
+      return `${label}: ${base} ${rightCount(b)}/${totalCount(b)} → ${cand} ${rightCount(c)}/${totalCount(c)}`
     }
     return null
   }, [state.data])

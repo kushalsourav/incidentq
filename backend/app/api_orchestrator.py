@@ -22,6 +22,7 @@ class _In(BaseModel):
 
 class ReplayIn(_In):
     dataset: str = Field(default="petshop", max_length=20)
+    scenario: str | None = Field(default=None, max_length=40, pattern=r"^[a-z0-9_]+$")  # PetShop traffic scenario; with no issue, "surprise me" picks inside it
     issue: str | None = Field(default=None, max_length=200)
     speed: float = Field(default=1.0, ge=1.0, le=120.0)
     investigator_version: str | None = Field(default=None, max_length=40)
@@ -89,7 +90,7 @@ def _start_run(body: RunIn):
         rep = None
         incident_id, replay_id = body.incident_id, None
         if body.replay is not None:
-            rep = replay.start(body.replay.dataset, body.replay.issue, body.replay.speed)
+            rep = replay.start(body.replay.dataset, body.replay.issue, body.replay.speed, body.replay.scenario)
             incident_id, replay_id = rep["incident_id"], rep["id"]
         try:
             run = service.start(body.mode, incident_id=incident_id, replay_id=replay_id, proposal_id=body.proposal_id, options={"heldout_petshop_cases": body.heldout_petshop_cases, "full_loop": body.full_loop, "investigate_anyway": body.investigate_anyway, "suggest_only": body.suggest_only, "model": body.model}, investigator_version=body.investigator_version)
@@ -179,8 +180,9 @@ def improve_from_proposal(pid: str):
 
 # ---------------------------------------------------------------- live replays
 @router.get("/api/live/candidates")
-def live_candidates(dataset: str = Query(default="petshop", max_length=20)):
-    items = [{"id": c["id"], "title": c["title"], "events": c["event_count"]} for c in replay.source_candidates(dataset)]
+def live_candidates(dataset: str = Query(default="petshop", max_length=20), scenario: str | None = Query(default=None, max_length=40, pattern=r"^[a-z0-9_]+$")):
+    from .dataset_catalog import scenario_of
+    items = [{"id": c["id"], "title": c["title"], "events": c["event_count"], "scenario": scenario_of(c["provenance"])} for c in replay.source_candidates(dataset, scenario)]
     used = {r["source_incident_id"] for r in replay.list_replays(500)}
     return {"dataset": dataset, "items": [{**i, "replayed": i["id"] in used} for i in items]}
 
@@ -276,12 +278,16 @@ def incident_repair_plan(incident_id: str, run_id: str | None = Query(default=No
         at = row["ts_utc"] if row and row["ts_utc"] else None
     plan = planner.plan_repair(incident_id, ev, at=at)
     explanation = None
+    saved_plan = None  # a plan the repair agent proposed in a saved run (rules checked it then); shown as it was
     for r in store.list_runs(50):
         if r.get("incident_id") == incident_id:
             for e in reversed(store.events_after(r["id"], 0, 500)):
-                if e["kind"] == "repair_explained":
+                if e["kind"] == "repair_explained" and explanation is None:
                     explanation = {**e["data"], "run_id": r["id"]}
-                    break
-        if explanation:
+                if e["kind"] == "repair_planned" and saved_plan is None and (e["data"].get("plan") or {}).get("source") == "agent":
+                    saved_plan = e["data"]["plan"]
+        if explanation or saved_plan:
             break
+    if saved_plan:
+        plan = saved_plan
     return {"run_id": run["id"] if run else None, "run_version": run["agent_config_version"] if run else None, "at": at, "plan": plan, "explanation": explanation}

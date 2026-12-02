@@ -232,8 +232,15 @@ CREATE TABLE official_reports (incident_id TEXT PRIMARY KEY REFERENCES incidents
 MIGRATION_011 = """
 ALTER TABLE investigation_runs ADD COLUMN answered_by_json TEXT NOT NULL DEFAULT '[]';
 """
+MIGRATION_012 = """
+CREATE TABLE shifts (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, status TEXT NOT NULL, incidents INTEGER NOT NULL, speed REAL NOT NULL,
+  champion_start TEXT, champion_end TEXT, current_run_id TEXT, options_json TEXT NOT NULL DEFAULT '{}', state_json TEXT NOT NULL DEFAULT '{}', summary TEXT, error TEXT);
+CREATE INDEX idx_shifts ON shifts(created_at DESC);
+CREATE TABLE shift_events (id INTEGER PRIMARY KEY AUTOINCREMENT, shift_id TEXT NOT NULL, at TEXT NOT NULL, kind TEXT NOT NULL, data_json TEXT NOT NULL);
+CREATE INDEX idx_shift_events ON shift_events(shift_id, id);
+"""
 MIGRATIONS: list[tuple[int, str]] = [(1, MIGRATION_001), (2, MIGRATION_002), (3, MIGRATION_003), (4, MIGRATION_004), (5, MIGRATION_005), (6, MIGRATION_006),
-                                     (7, MIGRATION_007), (8, MIGRATION_008), (9, MIGRATION_009), (10, MIGRATION_010), (11, MIGRATION_011)]
+                                     (7, MIGRATION_007), (8, MIGRATION_008), (9, MIGRATION_009), (10, MIGRATION_010), (11, MIGRATION_011), (12, MIGRATION_012)]
 
 
 def initialize() -> None:

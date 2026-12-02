@@ -57,7 +57,21 @@ export function fmtValue(metric: string, v: number): string {
     default: return Number.isInteger(v) ? String(v) : v.toFixed(2)
   }
 }
-export const fmtRatio = (r: number) => `${r >= 10 ? Math.round(r) : r.toFixed(1).replace(/\.0$/, '')}×`
+/** Two significant figures: 3.7, 12, 120. */
+export function sig2(x: number): number {
+  if (!Number.isFinite(x) || x === 0) return 0
+  return Number(x.toPrecision(2))  // toPrecision, not a multiply, so 1.4 stays 1.4 and never prints as 1.4000000000000001
+}
+/** A ratio to two significant figures ("3.7×", "12×"). A ratio near zero is words, never "0×". */
+export const fmtRatio = (r: number) => (r < 0.05 ? 'almost zero' : `${String(sig2(r))}×`)
+/** How a series moved, in plain words: "rose 3.7×", "fell by 57%", "dropped to almost zero (−100%)". */
+export function fmtChange(ratio: number, dir: 'up' | 'down' | string): string {
+  if (dir === 'down' || ratio < 1) {
+    if (ratio < 0.05) return 'dropped to almost zero (−100%)'
+    return `fell by ${Math.round((1 - ratio) * 100)}%`
+  }
+  return `rose ${fmtRatio(ratio)}`
+}
 
 /** The series the dataset's alert is about: `<component> <metric> <statistic>`, e.g. "PetSite latency Average". */
 export function symptomSeries(ts: TimeSeries | null, node: string, metric: string, agg: string): SeriesChange | null {

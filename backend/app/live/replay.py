@@ -68,43 +68,83 @@ def _stop_requested(rid: str) -> bool:
     return bool(row and row["stop_requested"])
 
 
-def source_candidates(dataset: str) -> list[dict]:
-    """Incidents of a dataset that can be replayed. PetShop: held-out issues only, so the replay is an unseen case."""
+DATASETS = ("petshop", "loghub", "controlled")
+def source_candidates(dataset: str, scenario: str | None = None) -> list[dict]:
+    """Incidents of a dataset that can be replayed. PetShop and the controlled cases: held-out ones only, so the replay is an unseen case.
+    `scenario` (PetShop traffic scenario, for example high_traffic) narrows the list."""
+    from ..dataset_catalog import scenario_of
     from ..evaluation import service as evaluation_service
     out = []
+    kind = "controlled-synthetic" if dataset == "controlled" else "public-dataset"
     with connect() as conn:
-        rows = conn.execute("SELECT id, title, provenance_json, event_count FROM incidents WHERE source_kind='public-dataset' ORDER BY id").fetchall()
+        rows = conn.execute("SELECT id, title, provenance_json, event_count FROM incidents WHERE source_kind=? ORDER BY id", (kind,)).fetchall()
     for r in rows:
         prov = json.loads(r["provenance_json"] or "{}")
-        if prov.get("replay_of") or prov.get("dataset") != dataset:
+        if prov.get("replay_of") or (dataset != "controlled" and prov.get("dataset") != dataset):
             continue
-        if dataset == "petshop" and not evaluation_service.is_heldout_incident(r["id"]):
+        if dataset in ("petshop", "controlled") and not evaluation_service.is_heldout_incident(r["id"]):
+            continue
+        if scenario and scenario_of(prov) != scenario:
             continue
         out.append({"id": r["id"], "title": r["title"], "event_count": r["event_count"], "provenance": prov})
     return out
-
-
-def _next_unreplayed(dataset: str) -> dict | None:
+def entry_service(source_incident_id: str) -> str | None:
+    """The user-facing service the page comes from, like an SLO alarm: the service of the case's own alert record (for PetShop, the dataset's symptom service of the scenario).
+    It is read from the alert row's service field, never from a label or a root cause. Cases with no alert record return None: any service may then page.
+    The alert row itself is never streamed."""
+    with connect() as conn:
+        row = conn.execute("SELECT service FROM evidence WHERE incident_id=? AND (kind='alert' OR message LIKE ?) ORDER BY COALESCE(ts_utc, '') LIMIT 1", (source_incident_id, f"{ALARM_PREFIX}%")).fetchone()
+    svc = row["service"] if row else None
+    return svc if svc and svc != "unknown" else None
+def required_series(source_incident_id: str) -> set[tuple[str, str]]:
+    """The metric series the investigator must have enough readings of before the stream pauses: the ones that are present from the first reading and that
+    will reach the number of readings its tools need. A series that only starts later, or that never has enough readings, does not hold the stream back."""
+    from ..evidence_repo import SqliteEvidenceRepository
+    from ..investigator.metric_analysis import MIN_POINTS
+    first: dict[tuple[str, str], str] = {}
+    total: dict[tuple[str, str], int] = {}
+    for p in SqliteEvidenceRepository().metric_points(source_incident_id):
+        if not p["ts"]:
+            continue
+        k = (p["service"], p["metric"])
+        total[k] = total.get(k, 0) + 1
+        if k not in first or p["ts"] < first[k]:
+            first[k] = p["ts"]
+    start = min(first.values(), default=None)
+    return {k for k, n in total.items() if n >= MIN_POINTS and first[k] == start}
+def has_enough_readings(incident_id: str, required: set[tuple[str, str]]) -> bool:
+    """True when every required series has at least the readings the investigator's metric tools need (they skip shorter series; MIN_POINTS comes from there, so the two cannot drift apart)."""
+    if not required:
+        return True
+    from ..evidence_repo import SqliteEvidenceRepository
+    from ..investigator.metric_analysis import MIN_POINTS
+    counts: dict[tuple[str, str], int] = {}
+    for p in SqliteEvidenceRepository().metric_points(incident_id):
+        k = (p["service"], p["metric"])
+        counts[k] = counts.get(k, 0) + 1
+    return all(counts.get(k, 0) >= MIN_POINTS for k in required)
+def _next_unreplayed(dataset: str, scenario: str | None = None) -> dict | None:
     used = {r["source_incident_id"] for r in list_replays(500)}
-    cands = source_candidates(dataset)
+    cands = source_candidates(dataset, scenario)
     fresh = [c for c in cands if c["id"] not in used]
     return (fresh or cands or [None])[0]
 
 
-def start(dataset: str, issue: str | None, speed: float) -> dict:
-    """Creates the new incident (structure rows only) and starts the streaming thread. Returns the replay row."""
-    if dataset not in ("petshop", "loghub"):
-        raise ReplayError("invalid", "dataset must be petshop or loghub")
+def start(dataset: str, issue: str | None, speed: float, scenario: str | None = None) -> dict:
+    """Creates the new incident (structure rows only) and starts the streaming thread. Returns the replay row.
+    With no `issue`, the next unseen case of the dataset (and scenario) that has not been replayed yet is used."""
+    if dataset not in DATASETS:
+        raise ReplayError("invalid", "dataset must be petshop, loghub or controlled")
     speed = max(MIN_SPEED, min(MAX_SPEED, float(speed or 1)))
     source = None
     if issue:
-        source = next((c for c in source_candidates(dataset) if c["id"] == issue), None)
+        source = next((c for c in source_candidates(dataset, scenario) if c["id"] == issue), None)
         if source is None:
             raise ReplayError("not_found", "That issue cannot be replayed")
     else:
-        source = _next_unreplayed(dataset)
+        source = _next_unreplayed(dataset, scenario)
     if source is None:
-        raise ReplayError("not_found", f"No {dataset} issue is imported, so there is nothing to replay. Import the dataset first.")
+        raise ReplayError("not_found", f"No unseen {dataset} case is imported" + (" for that scenario" if scenario else "") + ", so there is nothing to replay. Import the dataset first.")
     with connect() as conn:
         rows = [dict(r) for r in conn.execute("SELECT * FROM evidence WHERE incident_id=? ORDER BY source_file, source_line", (source["id"],))]
     static = [r for r in rows if r["kind"] == "structure"]  # the recorded dependencies: production systems have a service map
@@ -120,11 +160,14 @@ def start(dataset: str, issue: str | None, speed: float) -> dict:
     # Agents never read provenance, but the record still carries only what the screen needs: no split, no label note, no target.
     keep = ("dataset", "upstream", "commit", "path", "license", "citation", "authentic")
     prov = {**{k: v for k, v in source["provenance"].items() if k in keep}, "replay_of": source["id"], "live_replay": rid}
+    if dataset == "controlled":
+        prov["dataset"] = "controlled"
+    new_kind = "controlled-synthetic" if dataset == "controlled" else "public-dataset"
     first_ts = next((p["ts_utc"] for p in points if p["ts_utc"]), None)
     title = f"Incident started {first_ts[11:16]} UTC" if first_ts else "Incident started"  # neutral until a rule fires: no dataset name, issue, split or target metric
     with connect() as conn:
         conn.execute("INSERT INTO incidents (id, title, source_kind, status, severity, created_at, event_count, provenance_json) VALUES (?,?,?,?,?,?,?,?)",
-                     (new_id, title[:200], "public-dataset", "imported", "unknown", _now(), 0, json.dumps(prov, sort_keys=True)))
+                     (new_id, title[:200], new_kind, "imported", "unknown", _now(), 0, json.dumps(prov, sort_keys=True)))
         for r in static:
             conn.execute(_INSERT_EVIDENCE, _evidence_row(new_id, r, aliases[r["source_file"]]))
         conn.execute("UPDATE incidents SET event_count=(SELECT COUNT(*) FROM evidence WHERE incident_id=?) WHERE id=?", (new_id, new_id))

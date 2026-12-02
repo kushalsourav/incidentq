@@ -52,6 +52,7 @@ export function CasesHome() {
   const { incidents, loaded, connected, health, reload } = useApp()
   const { summaries, failed } = useCaseSummaries(incidents)
   const [tabPick, setTab] = useState<CaseKind | null>(null)
+  useEffect(() => { const t = new URLSearchParams(window.location.search).get('tab'); if (t === 'real' || t === 'training') setTab(t) }, [])  // the Start page links here with ?tab=real or ?tab=training
   const [q, setQ] = useState('')
   const [outcome, setOutcome] = useState('')
   const [service, setService] = useState('')

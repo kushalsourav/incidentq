@@ -42,6 +42,11 @@ export async function judgeFetch(input: RequestInfo | URL, init?: RequestInit): 
   const code = await askForJudgeCode(reason)
   return code ? fetch(input, withCode(init, code)) : first
 }
+/** For a button that starts something in judge mode: true when a saved code exists or the person has just entered one; false when they chose not to. */
+export async function ensureJudgeCode(): Promise<boolean> {
+  if (getJudgeCode()) return true
+  return !!(await askForJudgeCode('missing'))
+}
 /** Tests a code against the server without changing anything. true: accepted. false: refused. null: the server could not be asked. */
 export async function checkJudgeCode(code: string): Promise<boolean | null> {
   try {

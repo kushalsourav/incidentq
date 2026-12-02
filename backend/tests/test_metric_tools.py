@@ -196,7 +196,7 @@ def test_compare_windows_metric_filter_unchanged_and_short_series(incident):
     quiet = reg.execute("compare_windows", {"component": "quiet", "metric": "latency"}).data["rows"][0]
     assert quiet["changed"] is False and quiet["onset_evidence_id"] is None
     short = reg.execute("compare_windows", {"component": "short"}).data["rows"][0]
-    assert short["changed"] is None and "no comparison" in short["note"] and len(short["values"]) == 2
+    assert short["changed"] is None and "Not enough readings" in short["note"] and len(short["values"]) == 2
 
 
 def test_compare_windows_rejects_unknown_component_or_metric_and_extra_args(incident):

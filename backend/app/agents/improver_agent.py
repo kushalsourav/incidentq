@@ -66,8 +66,7 @@ class ImproverContext:
     nudges: int = 0
     reminded_at: int = -10
     notes: list[str] = field(default_factory=list)
-
-
+    cases: list[dict] = field(default_factory=list)  # a shift: the banked failures, as {incident_id, run_id, evaluation_id}. They may be read although their source is held out; evaluations stay sanitized.
 def _short(v: Any, n: int = 200) -> str:
     s = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=str)
     s = " ".join(s.split())
@@ -117,6 +116,9 @@ def build_tools(ctx: ImproverContext) -> list[StructuredTool]:
             return json.dumps(result, ensure_ascii=False, default=str)[:12000]
         return run
 
+    allowed = {c["incident_id"] for c in ctx.cases}
+    def refuse(incident_id: str) -> str | None:
+        return None if incident_id in allowed and get_incident(incident_id) is not None else _dev_only(incident_id)
     def _passes(ev: dict | None, run: dict) -> bool:
         if not run.get("answer") or not ev:
             return False
@@ -127,14 +129,14 @@ def build_tools(ctx: ImproverContext) -> list[StructuredTool]:
     def list_failures() -> dict:
         """A digest of how the parent version failed on development cases: failure codes, its last tool calls, why it stopped, citation errors."""
         failing, passing = [], 0
-        for inc in dev_incident_ids():
+        for inc in ([c["incident_id"] for c in ctx.cases] if ctx.cases else dev_incident_ids()):
             runs = [r for r in rs.list_runs(inc) if r["agent_config_version"] == ctx.parent_version and r["status"] in ("succeeded", "failed", "limit_reached", "timed_out")]
             if not runs:
                 continue
             run = runs[0]
             evs = evaluation_service.list_evaluations(run["id"])
             ev = evs[0] if evs else None
-            if _passes(ev, run):
+            if not ctx.cases and _passes(ev, run):
                 passing += 1
                 continue
             steps = [s for s in rs.list_steps(run["id"]) if s["kind"] == "tool_call"]
@@ -152,7 +154,7 @@ def build_tools(ctx: ImproverContext) -> list[StructuredTool]:
         run = rs.get_run(run_id)
         if not run:
             return {"error": "unknown run"}
-        refused = _dev_only(run["incident_id"])
+        refused = refuse(run["incident_id"])
         if refused:
             return {"error": refused}
         steps = []
@@ -170,7 +172,7 @@ def build_tools(ctx: ImproverContext) -> list[StructuredTool]:
         ev = evaluation_service.get_evaluation(evaluation_id)
         if not ev:
             return {"error": "unknown evaluation"}
-        refused = _dev_only(ev["incident_id"])
+        refused = refuse(ev["incident_id"])
         if refused:
             return {"error": refused}
         return {"evaluation_id": evaluation_id, "score": ev.get("overall_score"), "score_note": (ev.get("score") or {}).get("score_note"),
@@ -182,7 +184,7 @@ def build_tools(ctx: ImproverContext) -> list[StructuredTool]:
         row = get_evidence(evidence_id)
         if not row:
             return {"error": "unknown evidence id"}
-        refused = _dev_only(row["incident_id"])
+        refused = refuse(row["incident_id"])
         if refused:
             return {"error": refused}
         return {k: row.get(k) for k in ("id", "incident_id", "timestamp", "service", "level", "message", "kind")}
@@ -200,7 +202,7 @@ def build_tools(ctx: ImproverContext) -> list[StructuredTool]:
 
     def dry_run_tool_spec(spec: dict, incident_id: str, arguments: dict | None = None) -> dict:
         """Run a draft tool spec on a development case and see its output."""
-        refused = _dev_only(incident_id)
+        refused = refuse(incident_id)
         if refused:
             return {"error": refused}
         try:

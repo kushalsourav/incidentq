@@ -3,8 +3,8 @@
 - Reading stays open. Every request that is not GET, HEAD or OPTIONS (investigate, live replay, improve, repair approval, public outage import, upload,
   benchmarks, source syncs, ...) needs the code in the `X-Judge-Code` header. The check is one rule on the HTTP method, so a route added later is
   protected by default. The code is compared with hmac.compare_digest. With the mode on and no code configured, every such request is refused (503).
-- Daily limits shared by all judges: INCIDENTIQ_JUDGE_LOOPS_PER_DAY (default 8) and INCIDENTIQ_JUDGE_INVESTIGATIONS_PER_DAY (default 40), counted in memory per
-  UTC day. A restart starts the count again; the model providers' own limits and the local model budgets still apply.
+- Daily limits shared by all judges: INCIDENTIQ_JUDGE_LOOPS_PER_DAY (default 8), INCIDENTIQ_JUDGE_INVESTIGATIONS_PER_DAY (default 40) and
+  INCIDENTIQ_JUDGE_SHIFTS_PER_DAY (default 3, one shift is many incidents and one learning round), counted in memory per UTC day. A restart starts the count again; the model providers' own limits and the local model budgets still apply.
 - On every start the database is replaced by a copy of the demo snapshot, so a judge never sees the data of an earlier session. Runs a judge starts
   disappear at the next restart. The snapshot is never taken from, and the database is never placed in, backend/data.
 - The scheduler is off in judge mode (monitoring/scheduler.py), so nothing spends model quota on its own.
@@ -15,11 +15,14 @@ This is a shared secret in front of a demo, not user accounts. Keep the code out
 from __future__ import annotations
 import hmac
 import json
+import logging
 import os
+import re
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from fastapi import HTTPException
+log = logging.getLogger("incidentiq.judge")
 OFF_VALUES = {"", "off", "0", "false", "no"}
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 CODE_HEADER = "x-judge-code"
@@ -61,9 +64,10 @@ class JudgeCodeMiddleware:
 KINDS = {
     "loop": ("INCIDENTIQ_JUDGE_LOOPS_PER_DAY", 8, "improvement loops"),
     "investigation": ("INCIDENTIQ_JUDGE_INVESTIGATIONS_PER_DAY", 40, "investigations"),
+    "shift": ("INCIDENTIQ_JUDGE_SHIFTS_PER_DAY", 3, "shifts"),
 }
 _lock = threading.Lock()
-_used: dict = {"day": None, "loop": 0, "investigation": 0}
+_used: dict = {"day": None, "loop": 0, "investigation": 0, "shift": 0}
 def _today() -> str:
     return datetime.now(timezone.utc).date().isoformat()
 def limit(kind: str) -> int:
@@ -74,7 +78,7 @@ def limit(kind: str) -> int:
         return default
 def _roll() -> None:
     if _used["day"] != _today():
-        _used.update(day=_today(), loop=0, investigation=0)
+        _used.update(day=_today(), loop=0, investigation=0, shift=0)
 def reserve(kind: str) -> bool:
     """Counts one use of `kind` toward today's limit. Returns True when something was counted (False outside judge mode).
     Raises HTTP 429 with a plain message when the limit for today is reached. Call `refund` when the request then fails before any model call."""
@@ -97,12 +101,25 @@ def usage() -> dict:
         return {k: {"used": _used[k], "limit": limit(k)} for k in KINDS}
 def reset_usage() -> None:
     with _lock:
-        _used.update(day=None, loop=0, investigation=0)
+        _used.update(day=None, loop=0, investigation=0, shift=0)
 def status() -> dict:
     """What /health reports. No code, no secret."""
     if not enabled():
         return {"enabled": False}
     return {"enabled": True, "code_configured": bool(configured_code()), "usage": usage(), "note": SHARED_QUOTA_NOTE}
+def check_replayable() -> dict | None:
+    """Judge mode, at start-up: log how many unseen cases each dataset can replay, and refuse to start when PetShop has none. Live replay accepts only unseen
+    (held-out) issues and the featured tour case is one, so a snapshot built without them would start a server whose demo button fails. Build the snapshot
+    with `scripts/demo/build_snapshot.py --judge`. INCIDENTIQ_JUDGE_REQUIRE_PETSHOP=off skips the refusal (local trials only)."""
+    if not enabled():
+        return None
+    from .dataset_catalog import replayable_counts
+    counts = replayable_counts()
+    log.info("judge mode: unseen cases that can be replayed live: %s", ", ".join(f"{k} {v}" for k, v in counts.items()))
+    if counts.get("petshop", 0) == 0 and (os.environ.get("INCIDENTIQ_JUDGE_REQUIRE_PETSHOP") or "on").strip().lower() not in OFF_VALUES:
+        raise SnapshotError("Judge mode needs unseen PetShop issues in the demo snapshot, so live runs and the featured cases work. "
+                            "Build the snapshot with: python3 scripts/demo/build_snapshot.py --judge")
+    return counts
 # ---------------------------------------------------------------- seeding from the demo snapshot
 class SnapshotError(RuntimeError):
     """Judge mode cannot start safely: no usable snapshot, or the database location is not allowed."""
@@ -137,4 +154,25 @@ def seed_database() -> dict | None:
     shutil.copyfile(snapshot, temporary)
     temporary.chmod(0o600)
     os.replace(temporary, target)
-    return {"snapshot": snapshot.name, "bytes": target.stat().st_size}
+    champion = set_champion(target)
+    return {"snapshot": snapshot.name, "bytes": target.stat().st_size, "champion": champion}
+CHAMPION_PATTERN = re.compile(r"^v\d+$")
+def set_champion(target: Path) -> str | None:
+    """Every judge session starts a shift with the same champion: the investigator version named by INCIDENTIQ_JUDGE_CHAMPION (default v4), written into the fresh copy of the
+    snapshot. Nothing is written when that version does not exist, so a missing version cannot leave the server without a working investigator."""
+    import sqlite3
+    wanted = (os.environ.get("INCIDENTIQ_JUDGE_CHAMPION") or "v4").strip()
+    if not CHAMPION_PATTERN.match(wanted):
+        return None
+    from .improvement import versions
+    try:
+        known = {v["version"] for v in versions.discover() if v["valid"]}
+    except Exception:  # noqa: BLE001 - a version folder that cannot be read must not stop the server from starting
+        return None
+    if wanted not in known:
+        log.warning("judge mode: champion %s is not a valid investigator version, the snapshot's active version stays", wanted)
+        return None
+    with sqlite3.connect(target) as conn:
+        conn.execute("INSERT INTO app_settings (key, value, updated_at) VALUES ('active_agent_version', ?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+                     (wanted, datetime.now(timezone.utc).isoformat()))
+    return wanted

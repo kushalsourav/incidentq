@@ -6,7 +6,7 @@
 import type { Answer, Evidence, Run, Step } from './api'
 import { fmtClock, fmtDuration, plural } from './fmt'
 import { prettyComponent } from './cases'
-import { fmtRatio } from './symptom'
+import { fmtChange } from './symptom'
 
 export type ToolRow = { id: string; kind?: string; level?: string; message?: string; service?: string; source?: string; timestamp?: string | null }
 export type ReplayStep = {
@@ -22,6 +22,12 @@ export type ReplayStep = {
   resultCount: number | null
   /** rank_metric_changes: the components it ranked, biggest change first, with the evidence id of each peak. */
   ranked?: { component: string; metric: string; ratio: number; direction: string; onset: string | null; peakId: string | null }[]
+  /** The parsed result of the call, as stored. */
+  result: Record<string, unknown>
+  /** The model's own short reason for this call, when the run stored one (the text of the model turn before it). */
+  reason: string | null
+  /** Times (ms) of the evidence this call read, for the timeline. */
+  times: number[]
 }
 export type Replay = {
   steps: ReplayStep[]
@@ -40,6 +46,24 @@ export type Replay = {
 const parse = (s: string | null): Record<string, unknown> => { if (!s) return {}; try { const v = JSON.parse(s); return v && typeof v === 'object' ? v as Record<string, unknown> : {} } catch { return {} } }
 const durationMs = (s: Step) => (s.finished_at ? Date.parse(s.finished_at) - Date.parse(s.started_at) : NaN)
 const thoughtOf = (s: Step | undefined) => { if (!s || s.kind !== 'model_turn') return null; const d = durationMs(s); return Number.isFinite(d) && d > 0 ? d : null }
+/** The model's own words before a call, when it wrote any: the first sentence, at most 200 characters. Empty or JSON-looking text is no reason. */
+function reasonOf(s: Step | undefined): string | null {
+  if (!s || s.kind !== 'model_turn') return null
+  const text = String(parse(s.result_json).content ?? '').trim()
+  if (!text || /^[\[{]/.test(text)) return null
+  const first = text.split(/(?<=[.!?])\s/)[0] ?? text
+  return first.length > 200 ? first.slice(0, 199) + '…' : first
+}
+/** Every time a stored tool result mentions (rows, metric values, onsets and peaks), in ms. */
+function timesOf(result: Record<string, unknown>): number[] {
+  const out: number[] = []
+  const add = (v: unknown) => { if (typeof v === 'string') { const t = Date.parse(v); if (Number.isFinite(t)) out.push(t) } }
+  for (const r of (Array.isArray(result.rows) ? result.rows : []) as Record<string, unknown>[]) {
+    add(r.timestamp); add(r.onset); add(r.peak_at)
+    for (const v of (Array.isArray(r.values) ? r.values : []) as Record<string, unknown>[]) add(v.timestamp)
+  }
+  return out
+}
 const levelWord = (l?: string) => { const x = (l ?? '').toLowerCase(); return x === 'warn' ? 'warning' : x === 'info' ? 'info' : x || 'log' }
 
 /** Evidence ids cited by an answer, in the order the answer states them (root cause, claims, hypotheses). */
@@ -82,17 +106,17 @@ function describe(tool: string, args: Record<string, unknown>, result: Record<st
       const top = list[0]
       const n = typeof result.series_compared === 'number' ? result.series_compared : null
       const comp = typeof top?.component === 'string' ? top.component : null
-      if (!top || !comp) return { line: `Compared ${n ?? 'the'} metric series: none changed clearly.`, count: 0, services: [] }
+      if (!top || !comp) return { line: typeof result.note === 'string' && result.note ? result.note : `Compared ${n ?? 'the'} metric series: none changed clearly.`, count: 0, services: [] }
       const ratio = typeof top.ratio === 'number' ? top.ratio : null
       const when = typeof top.onset === 'string' ? ` from ${fmtClock(top.onset)}` : ''
-      return { line: `Compared ${n == null ? 'all' : n} metric series. Biggest change: ${prettyComponent(comp)} ${String(top.metric ?? '')} ${top.direction === 'down' ? 'fell' : 'rose'}${ratio ? ' ' + fmtRatio(ratio) : ''}${when}.`, count: list.length, services: [...new Set(list.slice(0, 5).map(r => String(r.component)))] }
+      return { line: `Compared ${n == null ? 'all' : n} metric series. Biggest change: ${prettyComponent(comp)} ${String(top.metric ?? '')} ${ratio ? fmtChange(ratio, String(top.direction ?? 'up')) : 'changed'}${when}.`, count: list.length, services: [...new Set(list.slice(0, 5).map(r => String(r.component)))] }
     }
     case 'compare_windows': {
       const list = (Array.isArray(result.rows) ? result.rows : []) as Record<string, unknown>[]
       const comp = typeof args.component === 'string' ? args.component : 'one component'
       const changed = list.filter(r => r.changed === true).sort((a, b) => Number(b.ratio ?? 0) - Number(a.ratio ?? 0))[0]
       const what = typeof args.metric === 'string' && args.metric ? ` ${args.metric}` : ''
-      return { line: `Compared ${prettyComponent(comp)}${what} before and during the incident: ${changed ? `${String(changed.metric)} ${changed.direction === 'down' ? 'fell' : 'rose'} ${fmtRatio(Number(changed.ratio))}.` : 'no clear change.'}`, count: list.length, services: [comp] }
+      return { line: `Compared ${prettyComponent(comp)}${what} before and during the incident: ${changed ? `${String(changed.metric)} ${fmtChange(Number(changed.ratio), String(changed.direction ?? 'up'))}.` : 'no clear change.'}`, count: list.length, services: [comp] }
     }
     case 'component_neighbors': {
       const comp = typeof args.component === 'string' ? args.component : 'one component'
@@ -122,7 +146,8 @@ export function buildReplay(run: Run | null, steps: Step[]): Replay {
     const ranked = s.tool_name === 'rank_metric_changes' && Array.isArray(result.rows)
       ? (result.rows as Record<string, unknown>[]).map(r => ({ component: String(r.component), metric: String(r.metric ?? ''), ratio: Number(r.ratio), direction: String(r.direction ?? 'up'), onset: typeof r.onset === 'string' ? r.onset : null, peakId: typeof r.peak_evidence_id === 'string' ? r.peak_evidence_id : null }))
       : undefined
-    out.push({ index: out.length, ordinal: s.ordinal, tool: s.tool_name, args, line: d.line, thoughtMs: thoughtOf(ordered[i - 1]), readIds, rows: rows.filter(r => r && typeof r.id === 'string'), services: d.services, error: s.error, resultCount: d.count, ranked })
+    out.push({ index: out.length, ordinal: s.ordinal, tool: s.tool_name, args, line: d.line, thoughtMs: thoughtOf(ordered[i - 1]), readIds, rows: rows.filter(r => r && typeof r.id === 'string'), services: d.services, error: s.error, resultCount: d.count, ranked,
+      result, reason: reasonOf(ordered[i - 1]), times: timesOf(result) })
   })
   const last = ordered[ordered.length - 1]
   const closing = last && last.kind === 'model_turn' ? { ordinal: last.ordinal, thoughtMs: thoughtOf(last) } : null

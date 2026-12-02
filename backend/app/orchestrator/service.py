@@ -72,6 +72,10 @@ def start(mode: str, *, incident_id: str | None = None, replay_id: str | None = 
         raise OrchestratorError("invalid", "live mode needs an incident or a replay")
     if store.running_run() or any(r["status"] == "awaiting_approval" for r in store.list_runs(20)):
         raise OrchestratorError("conflict", "Another orchestrator run is active or waiting for approval. Finish or reject it first.")
+    if not (options or {}).get("shift"):
+        from ..shift import store as shift_store
+        if shift_store.active_shift():
+            raise OrchestratorError("conflict", "A shift is running. Stop it or let it finish first.")
     active = versions.active_version()
     if investigator_version and investigator_version != active:
         info = versions.get_version(investigator_version)

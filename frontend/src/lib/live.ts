@@ -21,7 +21,7 @@ export type Replay = NonNullable<OrchRun['replay']>
 
 export const listRuns = () => api<{ items: OrchRun[] }>('/api/orchestrator/runs').then(r => r.items)
 export const getRun = (id: string) => api<OrchRun>(`/api/orchestrator/runs/${encodeURIComponent(id)}`)
-export const startLive = (speed: number, opts: { issue?: string; version?: string; fullLoop: boolean; model?: string }) => postJson<OrchRun>('/api/live/replays', { dataset: 'petshop', speed, full_loop: opts.fullLoop, ...(opts.model && opts.model !== 'auto' ? { model: opts.model } : {}), ...(opts.issue ? { issue: opts.issue } : {}), ...(opts.version ? { investigator_version: opts.version } : {}) })
+export const startLive = (speed: number, opts: { issue?: string; version?: string; fullLoop: boolean; model?: string; dataset?: string; scenario?: string }) => postJson<OrchRun>('/api/live/replays', { dataset: opts.dataset ?? 'petshop', ...(opts.scenario ? { scenario: opts.scenario } : {}), speed, full_loop: opts.fullLoop, ...(opts.model && opts.model !== 'auto' ? { model: opts.model } : {}), ...(opts.issue ? { issue: opts.issue } : {}), ...(opts.version ? { investigator_version: opts.version } : {}) })
 export const startImprove = (proposalId: string) => postJson<OrchRun>(`/api/proposals/${encodeURIComponent(proposalId)}/improve-with-agent`, {})
 export const decide = (id: string, approve: boolean, reason: string) => postJson<OrchRun>(`/api/orchestrator/runs/${encodeURIComponent(id)}/${approve ? 'approve' : 'reject'}`, { reason })
 export type Budget = {
@@ -71,7 +71,7 @@ export function useRunStream(runId: string | null, paced: number | null) {
   return { events, ended }
 }
 const KINDS = ['run_started', 'node_started', 'node_finished', 'replay_started', 'points_ingested', 'detection_ran', 'detection_skipped', 'anomaly_detected', 'agent_started', 'agent_step', 'agent_finished', 'judge_result', 'health_changed', 'repair_planned', 'repair_explained', 'repair_gate_result', 'repair_awaiting_approval', 'repair_approval_recorded', 'repair_simulated',
-  'validation_result', 'draft_rejected', 'draft_ready', 'benchmark_progress', 'benchmark_compared', 'gate_result', 'awaiting_approval', 'approval_recorded', 'rejected', 'activated', 'failed', 'run_finished']
+  'validation_result', 'draft_rejected', 'draft_ready', 'benchmark_progress', 'benchmark_compared', 'gate_result', 'awaiting_approval', 'approval_recorded', 'rejected', 'activated', 'failed', 'run_finished', 'other_changes', 'stream_paused', 'recovery_checked', 'repair_left_for_person', 'champion_rerun', 'gate_retry', 'improver_stopped']
 
 /** The run record, refreshed while it is running. */
 export function useRun(runId: string | null, refreshKey: number) {
@@ -91,7 +91,7 @@ export const PARTS: Part[] = [
   { id: 'detect', title: 'Detector', icon: 'radar', kind: 'rules', nodes: ['detect'], what: 'Fixed rules over the growing stream. No AI.' },
   { id: 'investigate', title: 'Investigator agent', icon: 'psychology', kind: 'agent', nodes: ['investigate'], what: 'A language-model agent with read-only evidence tools.' },
   { id: 'judge', title: 'Referee', icon: 'gavel', kind: 'rules', nodes: ['judge', 'finish_passed'], what: 'Plain code that tests every claim. No AI.' },
-  { id: 'repair', title: 'Repair', icon: 'build', kind: 'rules', nodes: ['repair_plan', 'repair_explain', 'repair_gate', 'repair_approval', 'repair_simulate', 'after_repair'], what: 'Rules pick the cheapest action that can be undone, for a proven cause only. An agent explains it. Risky ones need a person. Simulated.' },
+  { id: 'repair', title: 'Repair', icon: 'build', kind: 'agent', nodes: ['repair_plan', 'repair_explain', 'repair_gate', 'repair_approval', 'repair_simulate', 'after_repair'], what: 'Agent + rules: for a proven cause only, an agent proposes up to 3 actions with read-only tools. Plain rules check each one. Risky ones need a person. Nothing is run.' },
   { id: 'improve', title: 'Improver agent', icon: 'build_circle', kind: 'agent', nodes: ['improve'], what: 'A language-model agent that drafts the next investigator version.' },
   { id: 'validate', title: 'Validator', icon: 'rule', kind: 'rules', nodes: ['validate', 'draft_rejected', 'write_version'], what: 'Checks the draft: shape, safe tools, no leaked labels. No AI.' },
   { id: 'benchmark', title: 'Benchmark', icon: 'leaderboard', kind: 'rules', nodes: ['benchmark_dev', 'benchmark_heldout'], what: 'Parent and candidate on the same cases, development first, then held out.' },
@@ -106,7 +106,7 @@ export const STOP_WORDS: Record<string, string> = {
 }
 /** How a run ended, in plain words, for badges. */
 export const OUTCOME_BADGE: Record<string, string> = {
-  passed: 'Passed, nothing to improve', no_anomaly: 'Nothing to investigate', budget: 'Stopped: daily model budget', draft_rejected: 'Draft rejected', gate_blocked: 'Blocked by the gate', human_rejected: 'Rejected by a person',
+  passed: 'Passed, nothing to improve', no_anomaly: 'Nothing to investigate', budget: 'Stopped: daily model budget', draft_rejected: 'Draft rejected', improver_error: 'Improver stopped with an error', gate_blocked: 'Blocked by the gate', human_rejected: 'Rejected by a person',
   activated: 'New version activated', failed: 'Stopped: error', replay_only: 'Replay only',
 }
 const IMPROVER_TOOL_SENTENCE: Record<string, (a: Record<string, unknown>) => string> = {
@@ -136,7 +136,9 @@ export function derive(events: OrchEvent[]): Record<PartId, PartView> {
       case 'replay_started': out.ingest.line = `${d.points_total} points to stream`; break
       case 'points_ingested': out.ingest.state = out.ingest.state === 'done' ? 'done' : 'running'; out.ingest.line = `${d.points_ingested} of ${d.points_total} points in`; break
       case 'detection_ran': out.detect.line = d.anomalies ? plural(d.anomalies, 'anomaly', 'anomalies') + ' so far' : 'Nothing unusual yet'; break
-      case 'anomaly_detected': out.detect.line = d.source === 'dataset_alarm' ? `An alarm from the dataset arrived: ${d.summary}` : `A rule fired: ${d.summary}`; out.ingest.state = 'done'; break
+      case 'anomaly_detected': out.detect.line = `The alert: ${d.summary}`; out.ingest.state = 'done'; break
+      case 'other_changes': out.detect.feed.push({ kind: 'note', text: `Also changed at the same time (context, not the alert): ${(d.items as { service: string }[]).slice(0, 5).map(i => String(i.service).replace(/_AWS::.*$/, '').replace(/[_-]+/g, ' ')).join(', ')}.` }); break
+      case 'stream_paused': out.detect.feed.push({ kind: 'note', text: String(d.note) }); break
       case 'agent_started': { const p = d.agent === 'investigator' ? out.investigate : out.improve; p.state = 'running'; p.line = d.agent === 'investigator' ? `${d.version} is investigating` : `Drafting ${d.planned} from ${d.parent}`; break }
       case 'agent_step': {
         const p = d.agent === 'investigator' ? out.investigate : out.improve
@@ -161,6 +163,11 @@ export function derive(events: OrchEvent[]): Record<PartId, PartView> {
       case 'repair_awaiting_approval': out.repair.state = 'waiting'; out.repair.line = 'Waiting for a person'; break
       case 'repair_approval_recorded': out.repair.line = d.approved ? 'Approved by a person' : 'Rejected by a person'; break
       case 'repair_simulated': out.repair.state = 'done'; out.repair.line = String(d.sentence); break
+      case 'recovery_checked': out.repair.feed.push({ kind: 'note', text: 'Recovery check written, not measured: a replay cannot react to a repair.' }); break
+      case 'repair_left_for_person': out.repair.state = 'done'; out.repair.line = 'Needs a person: left as a proposal'; break
+      case 'champion_rerun': out.benchmark.feed.push({ kind: 'note', text: `${d.version} is measured again: ${d.reason}.` }); break
+      case 'gate_retry': out.gate.feed.push({ kind: 'note', text: 'Blocked once: the improver tries again with the reasons.' }); break
+      case 'improver_stopped': out.improve.state = 'failed'; out.improve.line = 'The improver stopped with an error'; break
       case 'validation_result': out.validate.line = d.ok ? 'Draft is valid' : `${plural((d.errors ?? []).length, 'problem')} found`; break
       case 'draft_ready': out.validate.state = 'done'; out.validate.line = `${d.version} written, not active`; break
       case 'draft_rejected': out.validate.state = 'failed'; out.validate.line = 'Draft rejected after two tries'; break

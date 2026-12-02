@@ -60,6 +60,10 @@ class State(TypedDict, total=False):
     gate: dict
     approval: dict
     outcome: str
+    failure_cases: list
+    gate_attempt: int
+    gate_feedback: list
+    improver_failed: bool
     halt: bool
     error: str | None
     technical: str | None
@@ -173,10 +177,20 @@ def ingest(state: State) -> dict:
     return {"_summary": {"streaming": False}}
 
 
-STREAM_DETECTION_VERSION = "v2"  # v1 plus a scale-free rule for short metric series (5-minute data); v1 itself is unchanged
+STREAM_DETECTION_VERSION = "v3"  # v2 pages only when a change holds for 2 readings (so a page needs 3 readings of the series); v1 and v2 themselves are unchanged
 ALARM_PREFIX = "Observed symptom"
-
-
+def _service_name(service: str | None) -> str:
+    import re
+    return re.sub(r"[_-]+", " ", re.sub(r"_(?:AWS::[A-Za-z:]+|client|remote)$", "", service or "the service")).strip() or "the service"
+def _neutral_alert(top: dict, entry: str | None) -> str:
+    """The page in neutral words: where it fired, what went abnormal, and when. No dataset, split, issue id, target or root cause, and never "dataset target"."""
+    d = top.get("details") or {}
+    metric = str(d.get("metric") or "")
+    word = "latency" if metric.lower().startswith(("latency", "duration")) else "errors" if metric.lower().startswith("error") else "availability" if ("availab" in metric.lower() or "success" in metric.lower()) else metric.split(".")[0]
+    at = top.get("window_start")
+    if metric and word:
+        return f"{_service_name(top.get('service') or entry)} {word} went abnormal" + (f" at {str(at)[11:16]} UTC" if at else "")
+    return str(top.get("summary") or "Something went abnormal").replace("Observed symptom (dataset target):", "Alert:").replace("(dataset target)", "")[:200]
 def _is_alarm(anomaly: dict) -> bool:
     ids = anomaly.get("evidence_ids") or []
     row = get_evidence(ids[0]) if ids else None
@@ -206,11 +220,19 @@ def detect(state: State) -> dict:
     emit = _emitter(state)
     incident_id, rid = state["incident_id"], state.get("replay_id")
     found: dict = {}
+    src_row = replay.get(rid) if rid else None
+    entry = replay.entry_service(src_row["source_incident_id"] if src_row else incident_id)  # the page comes from the user-facing service, like an SLO alarm
+    required = replay.required_series(src_row["source_incident_id"]) if src_row else set()
     mark = {"last": -DETECT_EVERY_POINTS}
     prev_status: dict[str, str] = {}
     prev_status_sent = {"done": False, "n": 0}
 
     def check(ingested: int, last_batch: bool) -> bool:
+        if found:  # already paged: keep streaming until every series has enough readings for the investigator's metric tools, then pause
+            if replay.has_enough_readings(incident_id, required) or last_batch:
+                found["paused"] = ingested
+                return True
+            return False
         if not last_batch and ingested - mark["last"] < DETECT_EVERY_POINTS:
             return False
         mark["last"] = ingested
@@ -226,10 +248,13 @@ def detect(state: State) -> dict:
             emit("health_changed", "detect", at=snap["services"][0]["at"] if snap["services"] else None, counts=snap["counts"], first_to_change=snap["first_to_change"], changed_together=snap["changed_together"],
                  services=[{k: s[k] for k in ("service", "status", "metric", "value", "baseline", "ratio", "first_changed_at")} for s in (changed if prev_status_sent["n"] else snap["services"])][:60])
             prev_status_sent["n"] += 1
-        if anomalies:
-            top, source, alarm_at = _primary_anomaly(anomalies)
-            found.update(top=top, source=source, alarm_at=alarm_at, count=len(anomalies), paused=ingested)
-            return True
+        paging = [a for a in anomalies if entry is None or a.get("service") == entry]
+        if not paging and not rid:
+            paging = anomalies  # a stored incident with no change on its entry service: look at what changed
+        if paging:
+            top, source, alarm_at = _primary_anomaly(paging)
+            found.update(top=top, source=source, alarm_at=alarm_at, count=len(paging), paused=ingested, others=[a for a in anomalies if a not in paging])
+            return bool(replay.has_enough_readings(incident_id, required) or last_batch)
         return False
 
     if not rid:  # an existing incident, nothing streams: one detection run
@@ -242,7 +267,7 @@ def detect(state: State) -> dict:
             if row.get("points_ingested") != seen:
                 seen = row.get("points_ingested", 0)
                 emit("points_ingested", "ingest", replay_id=rid, points_ingested=seen, points_total=row.get("points_total"), status=row.get("status"))
-            if found or row.get("status") in ("finished", "stopped", "failed"):
+            if row.get("status") in ("finished", "stopped", "failed"):  # after a page the stream goes on until the readings are enough, then it stops itself
                 break
             time.sleep(0.25)
     if not found and not rid and (state.get("options") or {}).get("investigate_anyway"):
@@ -251,11 +276,30 @@ def detect(state: State) -> dict:
     if not found:
         raise Halt("no_anomaly", "The stream ended and the detector rules found nothing to investigate.")
     top = found["top"]
-    with connect() as conn:  # the incident is named by the detector's own words from now on
-        conn.execute("UPDATE incidents SET title=? WHERE id=?", (top["summary"][:200], incident_id))
-    emit("anomaly_detected", "detect", details=top.get("details"), detected_at=top.get("window_end"), anomalies=found["count"], summary=top["summary"][:200], service=top.get("service"), category=top["category"], source=found["source"],
+    alert_text = _neutral_alert(top, entry)
+    with connect() as conn:  # the incident is named by the page, in neutral words, from now on
+        conn.execute("UPDATE incidents SET title=? WHERE id=?", (alert_text[:200], incident_id))
+        row = conn.execute("SELECT provenance_json FROM incidents WHERE id=?", (incident_id,)).fetchone()
+        prov = json.loads((row["provenance_json"] if row else None) or "{}")
+        d = top.get("details") or {}
+        if d.get("metric"):  # which series was paged, so the cards and the case page can draw it
+            prov["page"] = {"service": top.get("service"), "metric": d.get("metric"), "at": top.get("window_start")}
+            conn.execute("UPDATE incidents SET provenance_json=? WHERE id=?", (json.dumps(prov, sort_keys=True), incident_id))
+    emit("anomaly_detected", "detect", details=top.get("details"), detected_at=top.get("window_end"), anomalies=found["count"], summary=alert_text, service=top.get("service"), category=top["category"], source=found["source"],
          rule_id=top.get("rule_id"), alarm_at=found["alarm_at"], window_start=top.get("window_start"), window_end=top.get("window_end"), evidence_ids=top.get("evidence_ids", [])[:6],
          paused_at_points=found["paused"], note="This says something changed, not why. The stream is paused here: the investigator sees only what had arrived.")
+    others = sorted(found.get("others") or [], key=lambda a: -float(a.get("score") or 0))[:8]
+    if others:
+        emit("other_changes", "detect", items=[{"service": a.get("service"), "metric": (a.get("details") or {}).get("metric"), "factor": (a.get("details") or {}).get("factor"), "direction": (a.get("details") or {}).get("direction")} for a in others],
+             note="Other components changed at the same time. They are context, not the page.")
+    if rid and top.get("window_start"):
+        with connect() as conn:
+            times = sorted({r["ts_utc"] for r in conn.execute("SELECT ts_utc FROM evidence WHERE incident_id=? AND kind='metric' AND ts_utc IS NOT NULL", (incident_id,))})
+        after = len([t for t in times if t > top["window_start"]])
+        if times and after > 0:
+            from ..investigator.metric_analysis import MIN_POINTS
+            emit("stream_paused", "detect", alert_at=top["window_start"], paused_at=times[-1], readings_after=after, readings_needed=MIN_POINTS,
+                 note=f"Paused {after} reading{'s' if after != 1 else ''} after the alert so the investigator has {MIN_POINTS} readings to compare.")
     return {"_summary": {"anomalies": found["count"]}}
 
 
@@ -304,15 +348,33 @@ def repair_plan(state: State) -> dict:
     emit = _emitter(state)
     ev = evaluation_service.get_evaluation(state["evaluation_id"], withhold_heldout_outcomes=False) if state.get("evaluation_id") else None
     plan = planner.plan_repair(state["incident_id"], ev)
+    plan["source"] = "rules"
+    if plan["proven"]:
+        # An agent proposes, plain rules check. If it cannot run (no model, budget out) or hands in nothing usable, today's fixed list is the plan, and the plan says so.
+        from ..repair import agent as repair_agent_v2
+        provider = _soft_provider(repair_agent_v2.MAX_MODEL_CALLS, state, "the repair agent")
+        if provider is None:
+            plan["fallback_note"] = "The repair agent could not run (no model is set up, or the model budget is out), so the fixed list of actions was used."
+        else:
+            verdict = f"The referee proved the cause is in {plan['component']}."
+            try:
+                result = repair_agent_v2.propose(plan, ev, verdict, provider, emit)
+            except Exception as exc:  # noqa: BLE001 - a repair suggestion must never stop the run
+                result = {"ok": False, "checked": [], "model_calls": 0, "error": f"{type(exc).__name__}: {str(exc)[:160]}", "read": 0}
+            if result["ok"]:
+                plan = repair_agent_v2.assemble(plan, result)
+            else:
+                plan["fallback_note"] = "The repair agent did not hand in a usable proposal, so the fixed list of actions was used."
+                plan["fallback_error"] = result.get("error")
     emit("repair_planned", "repair_plan", plan=plan)
-    return {"repair": plan, "_summary": {"proven": plan["proven"], "action": (plan.get("action") or {}).get("id")}}
+    return {"repair": plan, "_summary": {"proven": plan["proven"], "action": (plan.get("action") or {}).get("id"), "source": plan.get("source"), "model_calls": plan.get("model_calls", 0)}}
 
 
-def _soft_provider(needed: int, state=None):
+def _soft_provider(needed: int, state=None, what: str = "the repair explanation"):
     """A provider for an optional model step, or None when there is no model or too little budget (the step then uses its fixed template)."""
     try:
         provider = get_provider(choice=_choice(state))
-        _budget_check(provider, needed, "the repair explanation")
+        _budget_check(provider, needed, what)
         return provider
     except (ProviderUnavailable, Halt):
         return None
@@ -327,6 +389,11 @@ def repair_explain(state: State) -> dict:
     if not plan.get("action"):
         return {"repair_text": {}, "_summary": {"skipped": True}}
     verdict = f"The referee proved the cause is in {plan['component']}."
+    if plan.get("source") == "agent":  # the agent already gave its reason with the proposal; the runbook is the fixed outline
+        a = plan["action"]
+        text = {**repair_agent.template(plan), "justification": a["description"], "source": "agent", "model_calls": 0, "note": "Written by the repair agent with the proposal; checked by plain rules."}
+        emit("repair_explained", "repair_explain", **text)
+        return {"repair_text": text, "_summary": {"source": "agent", "model_calls": 0}}
     text = repair_agent.explain(plan, verdict, _soft_provider(repair_agent.MAX_MODEL_CALLS, state), emit)
     emit("repair_explained", "repair_explain", **text)
     return {"repair_text": text, "_summary": {"source": text.get("source"), "model_calls": text.get("model_calls")}}
@@ -336,7 +403,10 @@ def repair_explain(state: State) -> dict:
 def repair_gate(state: State) -> dict:
     plan = state["repair"]
     gate = plan["gate"]
-    _emitter(state)("repair_gate_result", "repair_gate", **gate, action=(plan.get("action") or {}).get("id"), note="The gate decides by rules. Only a proven cause, on its own component, with an action that can be undone, may be repaired.")
+    emit = _emitter(state)
+    emit("repair_gate_result", "repair_gate", **gate, action=(plan.get("action") or {}).get("id"), note="The gate decides by rules. Only a proven cause, on its own component, with an action that can be undone, may be repaired.")
+    if (state.get("options") or {}).get("shift") and gate["result"] == "needs_approval":
+        emit("repair_left_for_person", "repair_gate", reasons=gate["reasons"], note="A shift does not stop for a repair that needs a person. It stays a proposal, and nothing is simulated.")
     return {"_summary": {"result": gate["result"]}}
 
 
@@ -344,6 +414,8 @@ def after_repair_gate(state: State) -> str:
     if state.get("halt"):
         return END
     result = (state.get("repair") or {}).get("gate", {}).get("result")
+    if (state.get("options") or {}).get("shift") and result == "needs_approval":
+        return "after_repair"  # a shift has one human step, the promotion; a repair that needs a person stays a proposal
     if (state.get("options") or {}).get("suggest_only"):
         return "after_repair"  # a person's own case: the plan and the gate result are shown as a suggestion; nothing is simulated or asked
     return "repair_simulate" if result == "allowed" else "repair_approval" if result == "needs_approval" else "after_repair"
@@ -375,8 +447,12 @@ def repair_simulate(state: State) -> dict:
     from .store import now
     plan = state["repair"]
     a = plan["action"]
-    _emitter(state)("repair_simulated", "repair_simulate", sentence=f"Simulated: would {a['title'][0].lower() + a['title'][1:]} on {pretty(plan['component'])}.", action=a["id"], component=plan["component"],
+    sentence = (f"Simulated: would {a['title'][0].lower() + a['title'][1:]}." if plan.get("source") == "agent" else f"Simulated: would {a['title'][0].lower() + a['title'][1:]} on {pretty(plan['component'])}.")
+    _emitter(state)("repair_simulated", "repair_simulate", sentence=sentence, action=a["id"], component=plan["component"],
                     simulated_at=now(), success_checks=plan["success_checks"], label=plan["label"])
+    # The recovery check is written down, not measured: a replay cannot react to a repair, so the readings that follow in the dataset show what happened without one.
+    _emitter(state)("recovery_checked", "repair_simulate", checks=[{"service": c["service"], "metric": c["metric"], "text": c["text"], "status": "not_measured"} for c in plan["success_checks"]],
+                    note="Simulated. These are the checks a live system would run after the repair. A replay cannot react to a repair, so recovery was not measured.")
     return {"_summary": {"simulated": a["id"]}}
 
 
@@ -410,6 +486,12 @@ def improve(state: State) -> dict:
         emit("draft_prefilled", "improve", parent=parent, planned=planned, note="The draft starts as a copy of the parent version, so it always loads.")
     task = (f"The current investigator version is {parent}. Write the next version as {planned}. "
             "A draft is already in place as a copy of it. Look at the development failures with list_failures, then follow your instructions.")
+    cases = state.get("failure_cases") or (state.get("options") or {}).get("failure_cases") or []
+    if cases:
+        task += (f" This is a shift: the failures to learn from are {len(cases)} incident{'s' if len(cases) != 1 else ''} that the current version did not solve, banked together. list_failures shows them all."
+                 " Look for the pattern they share, and make one general change. Do not copy anything specific to one incident.")
+    if state.get("gate_feedback"):
+        task += " Your earlier candidate was blocked by the promotion gate for these reasons: " + "; ".join(state["gate_feedback"][:6]) + ". Draft a different, smaller or safer change that addresses them."
     if state.get("proposal_id"):
         p = proposals.get(state["proposal_id"])
         if p:
@@ -417,9 +499,16 @@ def improve(state: State) -> dict:
     errs = (state.get("validation") or {}).get("errors")
     if attempt > 1 and errs:
         task += " Your previous draft was rejected by the validator. Fix these errors: " + "; ".join(errs[:8])
-    ctx = ImproverContext(run_id=state["run_id"], parent_version=parent, planned_version=planned, draft=draft, emit=emit)
-    result = run_improver(ctx, provider, task)
-    return {"attempt": attempt, "planned_version": planned, "draft_path": str(draft), "improver": result, "_summary": {"attempt": attempt, "valid": result["valid"], "model_calls": result["model_calls"]}}
+    ctx = ImproverContext(run_id=state["run_id"], parent_version=parent, planned_version=planned, draft=draft, emit=emit, cases=list(cases))
+    try:
+        result = run_improver(ctx, provider, task)
+    except Exception as exc:  # noqa: BLE001 - the improver failing is a result of the round, not a crash of the run
+        result = {"finished": False, "valid": False, "errors": [], "model_calls": 0, "summary": "", "stopped_because": "error", "technical": f"{type(exc).__name__}: {str(exc)[:200]}"}
+    failed = result.get("stopped_because") in ("error", "model_budget")
+    if failed:
+        emit("improver_stopped", "improve", message="The improver stopped with an error.", technical=result.get("technical"), budget=result.get("stopped_because") == "model_budget",
+             note="The last valid draft is used if there is one. Otherwise the round ends.")
+    return {"attempt": attempt, "planned_version": planned, "draft_path": str(draft), "improver": result, "improver_failed": failed, "_summary": {"attempt": attempt, "valid": result["valid"], "model_calls": result["model_calls"]}}
 
 
 @node("validate")
@@ -436,13 +525,17 @@ def after_validate(state: State) -> str:
         return END
     if (state.get("validation") or {}).get("ok"):
         return "write_version"
+    if state.get("improver_failed"):
+        return "draft_rejected"  # the improver errored and left no valid draft: do not spend another attempt
     return "improve" if int(state.get("attempt") or 0) < MAX_IMPROVE_ATTEMPTS else "draft_rejected"
 
 
 @node("draft_rejected")
 def draft_rejected(state: State) -> dict:
-    _emitter(state)("draft_rejected", "validate", errors=(state.get("validation") or {}).get("errors", [])[:8])
-    return {"outcome": "draft_rejected", "_summary": {"outcome": "draft_rejected"}}
+    stopped = bool(state.get("improver_failed"))
+    _emitter(state)("draft_rejected", "validate", errors=(state.get("validation") or {}).get("errors", [])[:8], improver_stopped=stopped)
+    outcome = "improver_error" if stopped else "draft_rejected"
+    return {"outcome": outcome, "_summary": {"outcome": outcome}}
 
 
 @node("write_version")
@@ -472,21 +565,46 @@ def _expected_cases(suite: str, split: str | None, max_cases: int | None) -> lis
     return cases[:max_cases] if max_cases else cases
 
 
-def _find_reusable(version: str, suite: str, split: str | None, provider, max_cases: int | None) -> dict | None:
-    """A finished benchmark of the same version files, model and case set is reused, so the parent is not paid for twice."""
+def _scored_by_current_referee(bm: dict) -> bool:
+    """True when every scored case of a saved benchmark was judged by the referee and scoring rules in use now."""
+    from ..evaluation.scoring import EVALUATOR_VERSION, load_scoring_config
+    ids = [c["evaluation_id"] for c in bm["cases"] if c.get("evaluation_id")]
+    if not ids:
+        return True
+    digest = load_scoring_config().config_hash
+    with connect() as conn:
+        rows = conn.execute(f"SELECT evaluator_version, scoring_config_hash FROM evaluations WHERE id IN ({','.join('?' * len(ids))})", ids).fetchall()
+    return all(r["evaluator_version"] == EVALUATOR_VERSION and r["scoring_config_hash"] == digest for r in rows)
+def reuse_report(version: str, suite: str, split: str | None, provider, max_cases: int | None) -> tuple[dict | None, str | None]:
+    """A finished benchmark of the same version files, model, case set and referee is reused, so the parent is not paid for twice.
+    Returns (that benchmark, None), or (None, the plain reason a saved result cannot be used: none saved, another model, other cases, an older referee)."""
     cfg = versions.config_for(version)
     eff = proposals.effective_split(suite, split)
     want = set(_expected_cases(suite, eff, max_cases))
-    found = [b for b in benchmark.list_benchmarks() if b["agent_version"] == version and b["status"] == "completed" and b.get("suite") == suite and b.get("split") == eff
-             and b["model_id"] == provider.model_id and b["agent_config_hash"] == cfg.config_hash and {c["incident_id"] for c in b["cases"]} == want]
-    return sorted(found, key=lambda b: b["created_at"])[-1] if found else None
+    mine = [b for b in benchmark.list_benchmarks() if b["agent_version"] == version and b["status"] == "completed" and b.get("suite") == suite and b.get("split") == eff and b["agent_config_hash"] == cfg.config_hash]
+    if not mine:
+        return None, "no saved result"
+    same_model = [b for b in mine if b["model_id"] == provider.model_id]
+    if not same_model:
+        return None, "its saved result used a different model"
+    same_cases = [b for b in same_model if {c["incident_id"] for c in b["cases"]} == want]
+    if not same_cases:
+        return None, "its saved result covered different cases"
+    current = [b for b in same_cases if _scored_by_current_referee(b)]
+    if not current:
+        return None, "its saved result was scored by an older referee"
+    return sorted(current, key=lambda b: b["created_at"])[-1], None
+def _find_reusable(version: str, suite: str, split: str | None, provider, max_cases: int | None) -> dict | None:
+    return reuse_report(version, suite, split, provider, max_cases)[0]
 
 
 def _run_benchmark(version: str, suite: str, split: str, provider, emit: Emitter, label: str, show_cases: bool, max_cases: int | None) -> dict:
-    existing = _find_reusable(version, suite, split, provider, max_cases)
+    existing, why_not = reuse_report(version, suite, split, provider, max_cases)
     if existing:
         emit("benchmark_progress", label, version=version, suite=suite, split=split, done=len(existing["cases"]), total=len(existing["cases"]), reused=True, benchmark_id=existing["id"])
         return existing
+    if why_not and why_not != "no saved result":
+        emit("champion_rerun", label, version=version, suite=suite, split=split, reason=why_not, note=f"{version} is measured again on the same cases, so both versions are scored alike.")
     try:
         bm = benchmark.create(version, provider, suite=suite, split=split, max_cases=max_cases)
     except benchmark.BenchmarkError as exc:
@@ -547,7 +665,7 @@ HELDOUT_PLAN: list[tuple[str, str | None, int | None]] = [("controlled", "heldou
 
 @node("benchmark_dev")
 def benchmark_dev(state: State) -> dict:
-    res = _benchmark_pairs(state, DEV_PLAN, "dev")
+    res = _benchmark_pairs(state, plans(state.get("options"))[0], "dev")
     return {"benchmarks": {**(state.get("benchmarks") or {}), "dev": res}, "_summary": {"pairs": len(res)}}
 
 
@@ -562,7 +680,7 @@ def after_benchmark_dev(state: State) -> str:
 @node("benchmark_heldout")
 def benchmark_heldout(state: State) -> dict:
     n = int((state.get("options") or {}).get("heldout_petshop_cases") or 0)
-    res = _benchmark_pairs(state, HELDOUT_PLAN + ([("petshop", "heldout", n)] if n > 0 else []), "heldout")
+    res = _benchmark_pairs(state, plans(state.get("options"))[1], "heldout")
     return {"benchmarks": {**(state.get("benchmarks") or {}), "heldout": res}, "_summary": {"pairs": len(res)}}
 
 
@@ -606,7 +724,15 @@ def gate(state: State) -> dict:
 def after_gate(state: State) -> str:
     if state.get("halt"):
         return END
-    return "await_approval" if (state.get("gate") or {}).get("allowed") else END
+    if (state.get("gate") or {}).get("allowed"):
+        return "await_approval"
+    return "retry_improve" if (state.get("options") or {}).get("gate_retry") and int(state.get("gate_attempt") or 0) < 1 else END
+@node("retry_improve")
+def retry_improve(state: State) -> dict:
+    """One more draft, with the gate's reasons in front of the improver. The blocked candidate stays on disk, unused."""
+    reasons = list((state.get("gate") or {}).get("reasons") or [])[:8]
+    _emitter(state)("gate_retry", "gate", reasons=reasons, blocked=state.get("candidate_version"), note="The gate blocked the first candidate. The improver gets one more try with the gate's reasons.")
+    return {"gate_attempt": 1, "gate_feedback": reasons, "attempt": 0, "planned_version": None, "validation": {}, "candidate_version": None, "benchmarks": {}, "outcome": None, "_summary": {"retry": True}}
 
 
 @node("await_approval")
@@ -659,7 +785,7 @@ def build_graph(checkpointer) -> Any:
     g = StateGraph(State)
     for name, fn in [("ingest", ingest), ("detect", detect), ("investigate", investigate), ("judge", judge), ("repair_plan", repair_plan), ("repair_explain", repair_explain), ("repair_gate", repair_gate), ("repair_approval", repair_approval), ("repair_simulate", repair_simulate), ("after_repair", after_repair_node), ("skip_improve", skip_improve), ("finish_passed", finish_passed), ("improve", improve),
                      ("validate", validate), ("draft_rejected", draft_rejected), ("write_version", write_version), ("benchmark_dev", benchmark_dev),
-                     ("benchmark_heldout", benchmark_heldout), ("gate", gate), ("await_approval", await_approval), ("human_rejected", human_rejected), ("activate", activate)]:
+                     ("benchmark_heldout", benchmark_heldout), ("gate", gate), ("retry_improve", retry_improve), ("await_approval", await_approval), ("human_rejected", human_rejected), ("activate", activate)]:
         g.add_node(name, fn)
     g.add_conditional_edges(START, route_start, {"improve": "improve", "ingest": "ingest"})
     g.add_conditional_edges("ingest", _route("ingest", "detect"), {"detect": "detect", END: END})
@@ -680,7 +806,8 @@ def build_graph(checkpointer) -> Any:
     g.add_conditional_edges("write_version", _route("write_version", "benchmark_dev"), {"benchmark_dev": "benchmark_dev", END: END})
     g.add_conditional_edges("benchmark_dev", after_benchmark_dev, {"gate": "gate", "benchmark_heldout": "benchmark_heldout", END: END})
     g.add_conditional_edges("benchmark_heldout", _route("benchmark_heldout", "gate"), {"gate": "gate", END: END})
-    g.add_conditional_edges("gate", after_gate, {"await_approval": "await_approval", END: END})
+    g.add_conditional_edges("gate", after_gate, {"await_approval": "await_approval", "retry_improve": "retry_improve", END: END})
+    g.add_edge("retry_improve", "improve")
     g.add_conditional_edges("await_approval", after_approval, {"activate": "activate", "human_rejected": "human_rejected"})
     g.add_edge("human_rejected", END)
     g.add_edge("activate", END)
@@ -689,6 +816,11 @@ def build_graph(checkpointer) -> Any:
 
 # ------------------------------------------------------------------ budget
 def plans(options: dict | None = None) -> tuple[list, list]:
+    """The cases a loop is measured on: the fixed test set when a shift gives one, otherwise the usual development and held-out cases."""
+    fixed = (options or {}).get("test_set")
+    if fixed:
+        items = [(s, sp, cap) for s, sp, cap in fixed]
+        return [i for i in items if proposals.effective_split(i[0], i[1]) == "dev"], [i for i in items if proposals.effective_split(i[0], i[1]) == "heldout"]
     n = int((options or {}).get("heldout_petshop_cases") or 0)
     return DEV_PLAN, HELDOUT_PLAN + ([("petshop", "heldout", n)] if n > 0 else [])
 

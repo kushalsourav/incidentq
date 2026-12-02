@@ -4,7 +4,7 @@
  */
 import { api, type Evaluation, type Evidence, type Incident, type Run, type TimeSeries, type EvidencePage } from './api'
 import { classifyRun, type Outcome } from './outcome'
-import { symptomHeadline, symptomSeries } from './symptom'
+import { analyseSeries, symptomHeadline, symptomSeries } from './symptom'
 
 export type CaseKind = 'real' | 'training' | 'other'
 export const REAL_LABEL = 'Real AWS data (public PetShop dataset)'
@@ -24,7 +24,15 @@ export function caseVariant(i: Pick<Incident, 'provenance'>): string {
   return `${name[0].toUpperCase()}${name.slice(1)}${m[2] ? ' ' + m[2] : ''}, issue ${m[3]}`
 }
 /** Short case name for lists built from the stored title (no evidence lookup): "Latency spike on PetSite, High traffic 3, issue 2". */
+const pageWord = (metric: string) => (/^(latency|duration)/i.test(metric) ? 'latency' : /^error/i.test(metric) ? 'errors' : /availab|success/i.test(metric) ? 'availability' : metric.split('.')[0])
+/** "PetSite latency went abnormal at 12:20 UTC": the page of a streamed case, in neutral words. */
+export function pageTitle(page: { service: string; metric: string; at: string | null }): string {
+  return `${prettyComponent(page.service)} ${pageWord(page.metric)} went abnormal${page.at ? ` at ${page.at.slice(11, 16)} UTC` : ''}`
+}
 export function listTitle(i: Pick<Incident, 'title' | 'source_kind' | 'provenance'>): string {
+  if (i.provenance?.page) return pageTitle(i.provenance.page)
+  const raw = /^([\w.]+) (?:rose|fell) .* in (\S+)$/.exec(i.title)  // a streamed case saved before the page was recorded: the detector's own sentence, made neutral
+  if (raw && i.provenance?.live_replay) return `${prettyComponent(raw[2])} ${pageWord(raw[1])} went abnormal`
   const m = /:\s*(\S+)\s+(\w+)\s+anomaly$/i.exec(i.title)
   if (caseKind(i as Incident) !== 'real' || !m) return i.title
   const headline = METRIC_WORDS[m[2].toLowerCase()]?.[0] ?? `${m[2]} anomaly`
@@ -79,7 +87,35 @@ export function petshopSymptom(alertMessage: string | null | undefined): { text:
   return { text: `${headline} on ${prettyComponent(node)}`, node, metric: metric.toLowerCase(), agg }
 }
 /** "petsite_checkout" -> "petsite checkout"; keeps the component recognisable. */
-export const prettyComponent = (node: string) => node.replace(/[_-]+/g, ' ')
+const ROLE_WORDS: Record<string, string> = { 'ECS::Container': 'container', 'ECS::Fargate': 'ECS service', 'Lambda::Function': 'function', 'ApiGateway::Stage': 'API stage', 'SQS::Queue': 'queue', 'Database::SQL': 'database' }
+/** A PetShop component name split into what it is called and what kind of thing it is: "payforadoption_AWS::ECS::Container" is "payforadoption" and "container". */
+export function splitComponent(node: string): { base: string; role: string | null } {
+  let base = node, role: string | null = null
+  const aws = /_(?:AWS::)?([A-Za-z]+::[A-Za-z]+(?:::[A-Za-z]+)?)$/.exec(node)
+  const plain = /_(client|remote)$/.exec(node)
+  if (aws) { base = node.slice(0, aws.index); role = ROLE_WORDS[aws[1]] ?? aws[1].split('::').pop()!.toLowerCase() }
+  else if (plain) { base = node.slice(0, plain.index); role = plain[1] }
+  base = base.replace(/^https?:\/\//, '').split('/').pop() ?? base
+  if (/\.[a-z]{2,}/.test(base)) base = base.split('.')[0]  // a host name: keep its first label
+  return { base: base.replace(/[_-]+/g, ' ').trim() || node, role }
+}
+/** "payforadoption container", "PetSite", "petlistadoptions client": the name a person reads. */
+export const prettyComponent = (node: string) => { const { base, role } = splitComponent(node); return role && !base.toLowerCase().endsWith(role.toLowerCase()) ? `${base} ${role}` : base }
+/** Keeps both ends of a long name ("lambda step pri…Than55 function") so two long names stay different. */
+export function shortLabel(text: string, max: number): string {
+  if (text.length <= max) return text
+  const keep = Math.max(2, max - 1), head = Math.ceil(keep * 0.6)
+  return `${text.slice(0, head)}…${text.slice(text.length - (keep - head))}`
+}
+/** One label per component, at most `max` characters, never the same text for two components (widens the budget, then numbers the rest). The full name goes in a tooltip. */
+export function uniqueLabels(names: string[], max: number): Map<string, string> {
+  for (let budget = max; budget <= max + 14; budget += 2) {
+    const labels = names.map(n => shortLabel(prettyComponent(n), budget))
+    if (new Set(labels).size === labels.length) return new Map(names.map((n, i) => [n, labels[i]]))
+  }
+  const seen = new Map<string, number>()
+  return new Map(names.map(n => { const l = shortLabel(prettyComponent(n), max); const k = (seen.get(l) ?? 0) + 1; seen.set(l, k); return [n, k > 1 ? `${l} (${k})` : l] }))
+}
 
 const jsonCache = new Map<string, Promise<unknown>>()
 /** Small GET cache so cards, chapters and the rail share one request per URL during a visit. */
@@ -120,11 +156,13 @@ async function buildCaseSummary(incident: Incident): Promise<CaseSummary> {
     const ev = await cachedGet<Evaluation>(`/api/evaluations/${encodeURIComponent(picked.latest_evaluation.id)}`).catch(() => null)
     if (ev) evals[picked.id] = ev
   }
-  const ps = kind === 'real' ? petshopSymptom(alert?.message) : null
-  const series = ps ? symptomSeries(ts, ps.node, ps.metric, ps.agg) : null
-  const symptom = (ps ? symptomHeadline(ps.metric, series, prettyComponent(ps.node)) : null) ?? ps?.text ?? incident.title
+  const page = incident.provenance?.page
+  const pagedPoints = page && ts ? ts.metrics.find(m => m.service === page.service && m.metric === page.metric)?.points ?? null : null
+  const ps = kind === 'real' ? (page ? { text: pageTitle(page), node: page.service, metric: pageWord(page.metric), agg: '' } : petshopSymptom(alert?.message)) : null
+  const series = page ? (pagedPoints ? analyseSeries(page.service, page.metric, pagedPoints) : null) : ps ? symptomSeries(ts, ps.node, ps.metric, ps.agg) : null
+  const symptom = (ps ? symptomHeadline(ps.metric, series, prettyComponent(ps.node)) : null) ?? ps?.text ?? (page ? pageTitle(page) : incident.title)
   const all = servicesOf(ts)
-  const at = alert ? Date.parse(alert.ts_utc ?? alert.timestamp ?? '') : NaN
-  return { symptom, services: ps ? [ps.node] : all, componentCount: ps ? all.length : null, start: ts?.start ?? incident.created_at, signal: caseSignal(ts),
+  const at = alert ? Date.parse(alert.ts_utc ?? alert.timestamp ?? '') : page?.at ? Date.parse(page.at) : NaN
+  return { symptom, services: ps ? [ps.node] : all, componentCount: ps ? all.length : null, start: ts?.start ?? incident.created_at, signal: pagedPoints && pagedPoints.length >= 2 ? { values: [...pagedPoints].sort((a, b) => a.at.localeCompare(b.at)).map(p => p.value), label: `${prettyComponent(page!.service)} ${pageWord(page!.metric)}` } : caseSignal(ts),
     outcome: classifyRun(picked, picked ? evals[picked.id] ?? null : null), runs, evals, symptomAt: Number.isFinite(at) ? at : null, symptomNode: ps?.node ?? null, symptomMetric: ps?.metric ?? null, alertRow: alert ?? null }
 }

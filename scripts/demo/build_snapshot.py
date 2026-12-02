@@ -49,6 +49,10 @@ Exclusions
   * Dependents of an excluded incident are removed with it: evidence, incident_events, detection_runs,
     investigation_runs and their steps, citations and evaluations, improvement_proposals (and proposal_events) whose
     incident, run or evaluation is excluded, and benchmark_cases.
+  * --judge: the snapshot for JUDGE MODE. It implies --include-heldout. Live replay streams only held-out (unseen) issues and the tour case is one, so a
+    judge-mode server needs them; it refuses to start without unseen PetShop issues. Labels stay where only the referee reads them: the database holds no
+    label text, and judge mode hides held-out outcomes in every API response until the person asks to reveal a case's known answer. The public
+    read-only demo snapshot is built WITHOUT --judge.
   * Benchmarks: a benchmark_runs row with split `heldout` is excluded (with its cases) unless --include-heldout. A
     benchmark that has any case on an excluded incident is excluded as a whole (with its cases), so no benchmark is
     shown with a silently shortened case set. Runs of INCLUDED incidents stay even if their benchmark is excluded.
@@ -111,7 +115,7 @@ KEPT_TABLES = ("incidents", "evidence", "incident_events", "detection_runs", "in
                "benchmark_cases", "model_verifications", "agent_version_events", "schema_migrations", "app_settings",
                "sqlite_sequence")
 # orchestrator runs, events and live replays are emptied until a recorded run is chosen for the public demo (fail closed)
-EMPTIED_TABLES = ("sources", "source_syncs", "notifications", "orchestrator_runs", "orchestrator_events", "live_replays", "official_reports")
+EMPTIED_TABLES = ("sources", "source_syncs", "notifications", "orchestrator_runs", "orchestrator_events", "live_replays", "official_reports", "shifts", "shift_events")
 KNOWN_TABLES = frozenset(KEPT_TABLES) | frozenset(EMPTIED_TABLES)
 INCLUDED_SOURCE_KINDS = ("controlled-synthetic", "public-dataset")
 APP_SETTINGS_ALLOWED = {"active_agent_version": re.compile(r"^v\d+$")}
@@ -541,7 +545,7 @@ def _warnings(snapshot: Path, excluded_incidents: dict[str, str], dangling_befor
     return warnings
 
 
-def build(source: Path, out: Path, manifest_path: Path, include_heldout: bool, timestamp: str) -> dict:
+def build(source: Path, out: Path, manifest_path: Path, include_heldout: bool, timestamp: str, judge: bool = False) -> dict:
     validate_paths(source, out, manifest_path)
     source = source.resolve()
     src_sha_before = sha256_file(source)
@@ -646,7 +650,7 @@ def build(source: Path, out: Path, manifest_path: Path, include_heldout: bool, t
         "builder_version": BUILDER_VERSION,
         "generated_at_utc": timestamp,
         "sqlite_library_version": sqlite_version,
-        "options": {"include_heldout": include_heldout},
+        "options": {"include_heldout": include_heldout, "judge": judge},
         "source": {"file_name": source.name, "sha256": src_sha_after, "size_bytes": src_stat_after.st_size, "opened": "file:...?mode=ro&immutable=1 (backup API)"},
         "snapshot": {"file_name": out.name, "sha256": final_sha, "size_bytes": out.stat().st_size, "content_sha256": content_sha256(snap_digests),
                      "user_version": FIXED_USER_VERSION, "journal_mode": "delete"},
@@ -674,13 +678,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="snapshot path (default build/demo/incidentiq.demo.sqlite)")
     parser.add_argument("--manifest", type=Path, default=None, help="manifest path (default <out>.manifest.json)")
     parser.add_argument("--include-heldout", action="store_true", help="keep held-out incidents and benchmarks (default: excluded)")
+    parser.add_argument("--judge", action="store_true", help="build the snapshot for judge mode: keeps the held-out PetShop issues and held-out controlled cases (incidents and events), "
+                        "so live replay, \"Surprise me\" and the featured tour case work on the deployed server. Judge mode hides every label; the public read-only snapshot is built without this flag")
     parser.add_argument("--timestamp", default=None, help="manifest timestamp (epoch seconds or ISO 8601); default SOURCE_DATE_EPOCH, then now")
     args = parser.parse_args(argv)
     out = args.out
     manifest = args.manifest or out.with_name(out.stem + ".manifest.json")
     try:
         timestamp = resolve_timestamp(args.timestamp)
-        result = build(args.source, out, manifest, args.include_heldout, timestamp)
+        result = build(args.source, out, manifest, args.include_heldout or args.judge, timestamp, judge=args.judge)
     except BuildError as exc:
         print(str(exc), file=sys.stderr)
         return exc.code

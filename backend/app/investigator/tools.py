@@ -11,7 +11,7 @@ from typing import Any, Callable
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ..evidence_repo import EvidenceRepository, SqliteEvidenceRepository
 from ..ingestion import normalize_timestamp, redact
-from .metric_analysis import WINDOW_RULE, Point, analyse_series, build_series, change_row, rank_key
+from .metric_analysis import MIN_POINTS, WINDOW_RULE, Point, analyse_series, build_series, change_row, rank_key
 
 MAX_RESULT_CHARS = 24000
 MAX_COMPARE_SERIES = 20
@@ -206,6 +206,9 @@ class ToolRegistry:
                 "count": len(rows), "rows": rows}
         if not series:
             data["note"] = "This incident has no metric evidence."
+        elif not analysed:
+            have = max(len(pts) for pts in series.values())
+            data["note"] = f"Not enough readings yet: each series has {have}, {MIN_POINTS} are needed."
         return ToolResult(data, list(dict.fromkeys(i for r in rows for i in _row_ids(r))))
     def _compare(self, a: CompareArgs) -> ToolResult:
         series = {k: v for k, v in self._series().items() if k[0] == a.component}
@@ -224,7 +227,7 @@ class ToolRegistry:
             row: dict = {"component": comp, "metric": metric, "points": len(pts),
                          "values": [{"evidence_id": p.id, "timestamp": p.ts, "value": float(f"{p.value:.6g}")} for p in shown]}
             if res is None:
-                row.update(changed=None, note="fewer than 3 usable points or all zero; no comparison")
+                row.update(changed=None, note=(f"Not enough readings yet: this series has {len(pts)}, {MIN_POINTS} are needed." if len(pts) < MIN_POINTS else "all values are zero; no comparison"))
             else:
                 row.update(change_row(res))
                 row["changed"] = res.changed

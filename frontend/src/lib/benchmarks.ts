@@ -33,8 +33,10 @@ export const meanScore = (b: Benchmark | undefined): { mean: number | null; scor
 }
 const outcomes = (b: Benchmark | undefined) => new Map((b?.cases ?? []).map(c => [c.incident_id, classifyBenchmarkCase(c)] as [string, Outcome]))
 /** Cases that ended in a good outcome (proven, or correctly declined). */
-export const rightCount = (b: Benchmark | undefined) => [...outcomes(b).values()].filter(o => isGood(o.kind)).length
-export const pctRight = (b: Benchmark | undefined) => (b && b.cases.length ? (100 * rightCount(b)) / b.cases.length : null)
+/** Cases a version got right. The server's own counts win (they stay correct when a public instance withholds each held-out case's outcome); the per-case outcomes are the fallback. */
+export const rightCount = (b: Benchmark | undefined) => b?.counts ? b.counts.right : [...outcomes(b).values()].filter(o => isGood(o.kind)).length
+export const totalCount = (b: Benchmark | undefined) => b?.counts?.total ?? b?.cases.length ?? 0
+export const pctRight = (b: Benchmark | undefined) => (b && totalCount(b) ? (100 * rightCount(b)) / totalCount(b) : null)
 const ranOut = (b: Benchmark | undefined) => [...outcomes(b).values()].filter(o => o.kind === 'ranout').length
 /** True when any case in the benchmark can be right by declining, so "right answer" is the honest phrase rather than "right cause". */
 const hasDeclines = (b: Benchmark | undefined) => (b?.cases ?? []).some(c => c.insufficient_evidence_handling === 'pass' || c.insufficient_evidence_handling === 'fail')

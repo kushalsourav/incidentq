@@ -65,7 +65,8 @@ def list_datasets():
     with connect() as conn:
         counts = {r["k"]: r["n"] for r in conn.execute("SELECT substr(id, 1, instr(id, '_') - 1) AS k, COUNT(*) AS n FROM incidents WHERE source_kind='public-dataset' GROUP BY k")}
     ps, lh = dataset_root("petshop"), dataset_root("loghub")
-    return {"items": [
+    from .dataset_catalog import catalog
+    return {"catalog": catalog(), "items": [
         {"id": "petshop", "name": "Amazon PetShop RCA dataset", "upstream": petshop.UPSTREAM, "commit": petshop.COMMIT, "license": petshop.LICENSE, "citation": petshop.CITATION,
          "content": "Latency, request and availability metrics from 41 components; 68 injected performance issues with root-cause labels.",
          "labels": "Root-cause labels are used by the evaluator only.", "fetched": _fetch_record(ps), "available_issues": len(petshop.discover_issues(ps / "raw")) if (ps / "raw").exists() else 0,

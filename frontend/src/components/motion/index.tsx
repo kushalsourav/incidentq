@@ -1,10 +1,18 @@
 'use client'
 /** Shared motion primitives on Material 3 tokens: emphasized decelerate for entrances, short 50-200 ms, medium 250-400 ms, long 450-600 ms. All respect prefers-reduced-motion. */
-import { animate, motion, useInView, useMotionValue, useReducedMotion, useTransform, type HTMLMotionProps } from 'motion/react'
+import { animate, motion, useInView, useMotionValue, useReducedMotion as useSystemReducedMotion, useTransform, type HTMLMotionProps } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { dur, ease } from '@/lib/theme'
 
-export { AnimatePresence, LayoutGroup, motion, useInView, useReducedMotion, useScroll, useSpring, useTransform, useMotionValue, animate } from 'motion/react'
+export { AnimatePresence, LayoutGroup, motion, useInView, useScroll, useSpring, useTransform, useMotionValue, animate } from 'motion/react'
+/** True when the person asked for reduced motion. It is false on the server and on the first client render, and the real value is read after mount, so server and client
+ *  markup match (the initial animation styles no longer differ between them and React no longer warns about hydration). */
+export function useReducedMotion(): boolean {
+  const system = useSystemReducedMotion()
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => setMounted(true), [])
+  return mounted && !!system
+}
 
 
 /** Fade in and rise slightly. `story` uses the slower cinematic timing. */

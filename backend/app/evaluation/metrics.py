@@ -179,7 +179,8 @@ def evidence_support(run, label, incident_ids, retrieved, min_recall: float) -> 
 
 
 def unsupported_claim_rate(run, label, incident_ids, retrieved) -> tuple[dict, list[dict]]:
-    crit = "Share of claims (root cause, claims, supported hypotheses) that have at least one valid citation. All must be supported to pass."
+    crit = ("Share of claims (root cause, claims, supported hypotheses) that have at least one valid citation: an id in the incident that a tool returned in this run. "
+            "A recorded connection counts too: the component lookup returns the dataset's graph edges as evidence ids, so a claim about what is connected can cite the edge it looked up. All must be supported to pass.")
     answer = run["answer"]
     if answer is None:
         return metric("unsupported_claim_rate", NA, crit, details={"note": "Run produced no answer."}), []

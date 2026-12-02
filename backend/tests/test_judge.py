@@ -180,6 +180,7 @@ def test_every_start_replaces_the_database_with_the_snapshot(tmp_path, monkeypat
     make_db(target, "Left from the last session")
     Path(str(target) + "-wal").write_bytes(b"junk")
     judge_on(monkeypatch)
+    monkeypatch.setenv("INCIDENTIQ_JUDGE_REQUIRE_PETSHOP", "off")  # these snapshots are tiny: the start-up check for replayable PetShop cases has its own rule
     monkeypatch.setenv("INCIDENTIQ_DB_PATH", str(target))
     monkeypatch.setenv("INCIDENTIQ_DEMO_SNAPSHOT_FILE", str(snapshot))
     for _ in range(2):  # two starts in a row
@@ -194,6 +195,7 @@ def test_a_judges_upload_does_not_survive_a_restart(tmp_path, monkeypatch):
     snapshot, target = tmp_path / "snap.sqlite", tmp_path / "run" / "live.sqlite"
     make_db(snapshot, "Saved case")
     judge_on(monkeypatch)
+    monkeypatch.setenv("INCIDENTIQ_JUDGE_REQUIRE_PETSHOP", "off")
     monkeypatch.setenv("INCIDENTIQ_DB_PATH", str(target))
     monkeypatch.setenv("INCIDENTIQ_DEMO_SNAPSHOT_FILE", str(snapshot))
     with TestClient(app) as c:

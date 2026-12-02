@@ -1,196 +1,197 @@
 'use client'
-import { Flag, RotateCw } from '@/components/ui/icons'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { CountUp, motion, useInView, useReducedMotion } from '@/components/motion'
-import { Button, Chip, EmptyState, Select, Skeleton, Verdict } from '@/components/ui'
-import { useElementWidth } from '@/components/ui/Chart'
-import { buildXRayModel } from '@/components/xray/xrayModel'
-import type { AgentVersions, Evidence, EvidencePage, Run, Step } from '@/lib/api'
-import { versionOrder } from '@/lib/benchmarks'
-import { cachedGet, classifyRun, isGood, pickLatestRun } from '@/lib/cases'
-import { plural } from '@/lib/fmt'
-import { buildReplay, type Replay } from '@/lib/replay'
-import { dur, ease, palette } from '@/lib/theme'
+import Link from 'next/link'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useApp } from '@/components/AppProvider'
+import { motion, useInView, useReducedMotion } from '@/components/motion'
+import { Button, Card, Chip, EmptyState, LinearProgress, Select, Skeleton, Verdict } from '@/components/ui'
+import { Flag, Icon, RotateCw } from '@/components/ui/icons'
+import { api, postJson, type AgentVersion, type AgentVersions, type Benchmark, type Run, type Step } from '@/lib/api'
+import { latestByVersion, rightCount, totalCount, versionOrder } from '@/lib/benchmarks'
+import { cachedGet, classifyRun, pickLatestRun, type Outcome } from '@/lib/cases'
+import { fmtDate, plural } from '@/lib/fmt'
+import { foundOf, shortAction, splitPoint } from '@/lib/investigation'
+import { buildReplay, type Replay, type ReplayStep } from '@/lib/replay'
+import { dur, ease } from '@/lib/theme'
+import { whatChanged } from '@/lib/versionDiff'
 import { useCase } from './CaseContext'
-
-const TICK_MS = 1100
-const MAX_LANES = 8
-const GUTTER = 118
-
-type Lane = { run: Run; replay: Replay }
-type Ev = { id: string; service: string; ms: number }
-
-/** Burst of teal particles from a point. */
-function Burst({ x, y }: { x: number; y: number }) {
-  const reduce = useReducedMotion()
-  if (reduce) return null
-  return <g pointerEvents="none">{Array.from({ length: 16 }, (_, i) => { const a = (i / 16) * Math.PI * 2, d = 28 + (i % 3) * 12
-    return <motion.circle key={i} cx={x} cy={y} r={2.6} fill={i % 2 ? palette.proof : palette.claim} initial={{ opacity: 1, cx: x, cy: y }} animate={{ opacity: 0, cx: x + Math.cos(a) * d, cy: y + Math.sin(a) * d }} transition={{ duration: dur.long4, ease: ease.decelerate }} /> })}</g>
+const TICK_MS = 750
+type Lane = { version: string; run: Run; replay: Replay }
+const CARD_WORD: Record<string, string> = { proven: 'Proven', wrong: 'Wrong cause', ranout: 'Ran out of steps', guessing: 'Not proven', nocause: 'Not enough evidence', undetermined: 'Not enough evidence', declined: 'Correctly declined', unscored: 'Not scored', pending: 'Not investigated' }
+const evidenceRead = (r: Replay) => new Set(r.steps.flatMap(s => s.readIds)).size
+// ---------------------------------------------------------------- one version's result
+function ResultCard({ version, lane, outcome, model, winner, show }: { version: string; lane: Lane | null; outcome: Outcome | null; model: string | null; winner: boolean; show: boolean }) {
+  const { refresh, incident } = useCase()
+  const { health } = useApp()
+  const readOnly = !!health?.read_only
+  const available = health?.ai_investigator_available !== false
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [runId, setRunId] = useState<string | null>(null)
+  // a run started here is followed until it ends, then the case reloads so the card fills in
+  useEffect(() => {
+    if (!runId) return
+    let live = true
+    const t = window.setInterval(async () => {
+      try {
+        const r = await api<Run>(`/api/investigations/${encodeURIComponent(runId)}`)
+        if (live && ['succeeded', 'failed', 'timed_out', 'limit_reached', 'cancelled'].includes(r.status)) { setRunId(null); refresh() }
+      } catch { /* try again on the next tick */ }
+    }, 3000)
+    return () => { live = false; window.clearInterval(t) }
+  }, [runId, refresh])
+  const start = async () => {
+    setBusy(true); setError('')
+    try { const r = await postJson<Run>(`/api/incidents/${encodeURIComponent(incident.id)}/investigations`, { agent_version: version }); setRunId(r.id) }
+    catch (e) { setError(e instanceof Error ? e.message : String(e)) } finally { setBusy(false) }
+  }
+  if (!lane) return <Card variant="outlined" className="flex flex-col gap-3" aria-label={`${version}, no saved run`}>
+    <div className="flex items-center justify-between gap-2"><span className="text-title-l text-on-surface">{version}</span><Chip>No saved run</Chip></div>
+    <p className="m-0 text-body-m text-on-surface-variant">{version} has not investigated this case yet.</p>
+    {runId ? <div className="space-y-2"><LinearProgress indeterminate label={`Running ${version}`} /><p className="m-0 text-body-s text-on-surface-variant">Running {version} on this case. The card fills in when it finishes.</p></div>
+      : <div className="flex flex-col items-start gap-2"><Button variant="filled" onClick={start} disabled={busy || readOnly || !available} icon={<Icon name={busy ? 'progress_activity' : 'play_arrow'} size={18} className={busy ? 'animate-spin motion-reduce:animate-none' : ''} />}>Run {version} on this case</Button>
+        {(readOnly || !available) && <span className="text-body-s text-on-surface-variant">{readOnly ? 'This is a read-only demo, so nothing new can be started.' : 'No investigator model is set up, so nothing new can be started.'}</span>}</div>}
+    {error && <p role="alert" className="m-0 text-body-s text-error">{error}</p>}
+  </Card>
+  const o = outcome ?? classifyRun(lane.run, null)
+  const max = lane.run.limits?.max_steps
+  return <Card variant={winner && show ? 'elevated' : 'outlined'} className="flex flex-col gap-3" aria-label={`${version}, saved run`}>
+    <div className="flex items-center justify-between gap-2"><span className="text-title-l text-on-surface">{version}</span><span className="text-label-m text-on-surface-variant">{fmtDate(lane.run.created_at)}</span></div>
+    <div className="min-h-10">{show ? <Verdict kind={o.kind === 'pending' ? 'unscored' : o.kind} delay={0.05}>{o.kind === 'ranout' ? o.label : (CARD_WORD[o.kind] ?? o.label)}</Verdict> : <span className="text-body-m text-on-surface-variant">Racing…</span>}</div>
+    <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-body-m">
+      <dt className="text-on-surface-variant">Model</dt><dd className="m-0 truncate" title={model ?? undefined}>{model ?? lane.run.model_id}</dd>
+      {o.score != null && <><dt className="text-on-surface-variant">Referee&rsquo;s score</dt><dd className="m-0">{Math.round(o.score)}</dd></>}
+      <dt className="text-on-surface-variant">Steps used</dt><dd className="m-0">{lane.replay.steps.length}{max ? ` of ${max} allowed` : ''}</dd>
+      <dt className="text-on-surface-variant">Evidence read</dt><dd className="m-0">{plural(evidenceRead(lane.replay), 'piece')}</dd>
+    </dl>
+  </Card>
 }
-
-/** One mini stage: component names in a left gutter, evidence markers by time, a cursor that follows the active call. */
-function MiniStage({ replay, events, services, pos, done }: { replay: Replay; events: Ev[]; services: string[]; pos: number; done: boolean }) {
-  const { ref, width } = useElementWidth<HTMLDivElement>(420)
+// ---------------------------------------------------------------- the two runs, side by side
+const Cell = ({ step, ended, version }: { step: ReplayStep | undefined; ended: string; version: string }) => step
+  ? <div className="min-w-0"><div className="text-body-m text-on-surface">{shortAction(step)}</div><div className="text-body-s text-on-surface-variant">{foundOf(step).line}</div></div>
+  : <div className="text-body-s italic text-on-surface-variant">{version} {ended}</div>
+function SideBySide({ a, b, tick, show, ended }: { a: Lane; b: Lane; tick: number; show: boolean; ended: (l: Lane) => string }) {
   const reduce = useReducedMotion()
-  const evs = events.filter(e => services.includes(e.service))
-  const t0 = evs.length ? Math.min(...evs.map(e => e.ms)) : 0, t1 = evs.length ? Math.max(...evs.map(e => e.ms)) : 1, span = t1 - t0 || 1
-  const padR = 16, laneH = 32, h = Math.max(1, services.length) * laneH + 12
-  const x = (ms: number) => GUTTER + 10 + ((ms - t0) / span) * (width - GUTTER - 10 - padR)
-  const y = (svc: string) => 6 + services.indexOf(svc) * laneH + laneH / 2
-  const read = new Set<string>(); replay.steps.slice(0, pos).forEach(s => s.readIds.forEach(id => read.add(id)))
-  const cited = new Set(replay.cited)
-  const active = pos > 0 && !done ? replay.steps[pos - 1] : null
-  const byId = new Map(evs.map(e => [e.id, e]))
-  const tgt = active ? (active.readIds.map(id => byId.get(id)).find(Boolean) ?? null) : null
-  const laneSvc = active && active.services !== 'all' ? active.services.find(s => services.includes(s)) : undefined
-  const cur = tgt ? { x: x(tgt.ms), y: y(tgt.service) } : laneSvc ? { x: GUTTER + (width - GUTTER) / 2, y: y(laneSvc) } : { x: GUTTER + 14, y: 6 + laneH / 2 }
-  return <div ref={ref} className="w-full overflow-hidden rounded-sm bg-surface-container">
-    <svg width={width} height={h} role="img" aria-label="Mini stage of the replay">
-      {services.map((s, i) => <g key={s}><rect x={0} y={6 + i * laneH} width={width} height={laneH} fill={i % 2 ? palette.surface2 : palette.surface1} />
-        <text x={10} y={6 + i * laneH + laneH / 2 + 4} fontSize="12" fill={palette.fg2}>{s.length > 15 ? s.slice(0, 14) + '…' : s}</text></g>)}
-      <line x1={GUTTER} x2={GUTTER} y1={6} y2={h - 6} stroke={palette.hairline} />
-      {evs.map(e => { const on = read.has(e.id), isCited = done && cited.has(e.id), dim = done && on && !cited.has(e.id)
-        return <g key={e.id} transform={`translate(${x(e.ms)},${y(e.service)})`} opacity={dim ? 0.35 : 1}>
-          {on && <motion.circle r={11} fill={palette.proof} fillOpacity={0.16} stroke={palette.proof} strokeWidth={isCited ? 2.4 : 1.2} initial={reduce ? false : { scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 300, damping: 14 }} />}
-          <circle r={on ? 5 : 4} fill={on ? palette.proof : palette.outline} /></g> })}
-      {!done && <motion.g initial={false} animate={{ x: cur.x, y: cur.y }} transition={reduce ? { duration: 0 } : { type: 'spring', stiffness: 110, damping: 18 }}>
-        <circle r={13} fill={palette.claim} opacity={0.2} /><circle r={5.5} fill={palette.claim} /></motion.g>}
-    </svg>
+  const split = useMemo(() => splitPoint(a.replay.steps, b.replay.steps), [a, b])
+  const rows = Math.max(a.replay.steps.length, b.replay.steps.length)
+  const at = split.at
+  const shared = a.replay.steps.slice(0, split.same)
+  const list = at == null ? [] : Array.from({ length: rows - at }, (_, i) => at + i)
+  const visible = (i: number) => reduce || tick > i
+  const sameStory = at == null
+  return <div className="space-y-3">
+    {shared.length > 0 && <motion.div initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} className="rounded-md bg-surface-container px-4 py-3 text-body-m text-on-surface-variant">
+      <b className="font-medium text-on-surface">{sameStory ? 'Both versions did exactly the same thing here.' : `The first ${plural(shared.length, 'step')} were the same.`}</b> {shared.map(shortAction).join(' \u2192 ')}.</motion.div>}
+    {!sameStory && <div className="overflow-hidden rounded-md border border-outline-variant" role="table" aria-label="Where the two versions split">
+      <div role="row" className="grid grid-cols-2 border-b border-outline-variant bg-surface-container-high px-4 py-2 text-label-l text-on-surface"><span role="columnheader">{a.version}</span><span role="columnheader">{b.version}</span></div>
+      {list.map((i, n) => visible(n) && <motion.div role="row" key={i} initial={reduce ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: dur.medium2, ease: ease.decelerate }}
+        className={'grid grid-cols-2 gap-4 border-b border-outline-variant px-4 py-3 last:border-b-0 ' + (n === 0 ? 'bg-secondary-container/50' : '')}>
+        {n === 0 && <div className="col-span-2 -mb-2 flex items-center gap-1 text-label-m text-on-secondary-container"><Icon name="call_split" size={18} />Here they split</div>}
+        <div role="cell"><Cell step={a.replay.steps[i]} ended={ended(a)} version={a.version} /></div>
+        <div role="cell"><Cell step={b.replay.steps[i]} ended={ended(b)} version={b.version} /></div>
+      </motion.div>)}
+    </div>}
+    {show && <div className="grid grid-cols-2 gap-4" aria-label="How each version ended">{[a, b].map(l => <span key={l.version} className="text-label-m text-on-surface-variant">{l.version} ended: {l.replay.outcome === 'answered' ? 'wrote an answer' : l.replay.outcome === 'limit' ? 'ran out of steps' : 'stopped without an answer'}</span>)}</div>}
   </div>
 }
-
-function LaneCard({ lane, tick, maxSteps, events, services, label, winner, anyWinner, solo, allDone }: {
-  lane: Lane; tick: number; maxSteps: number; events: Ev[]; services: string[]; label: string; winner: boolean; anyWinner: boolean; solo: boolean; allDone: boolean
-}) {
-  const { evalByRun } = useCase()
-  const total = lane.replay.steps.length
-  const pos = Math.min(tick, total)
-  const done = tick >= total
-  const o = classifyRun(lane.run, evalByRun[lane.run.id] ?? null)
-  const { ref, width } = useElementWidth<HTMLDivElement>(420)
-  const answered = lane.replay.outcome === 'answered'
-  const words = answered ? `${o.label} in ${plural(total, 'step')}` : lane.replay.outcome === 'limit' ? `Ran out of steps at ${total}` : `Ended after ${plural(total, 'step')}`
-  const trackW = Math.max(100, width - 8), finishX = trackW - 6
-  const runnerX = Math.min(pos / Math.max(1, maxSteps), 1) * (finishX - 10) + 4
-  const crossed = done && winner
-  const dim = allDone && anyWinner && !winner
-  return <motion.div animate={{ opacity: dim ? 0.6 : 1 }} transition={{ duration: dur.long4, ease: ease.standard }} className={'relative min-w-0 overflow-hidden rounded-md border p-4 transition-colors duration-300 ' + (winner && done ? 'border-primary bg-primary-container/30' : 'border-outline-variant bg-surface')}>
-    <div className="mb-3 flex items-center justify-between gap-2"><span className="text-title-m text-on-surface">{label}</span>
-      <span className="font-mono text-label-m text-on-surface-variant">step <CountUp value={pos} duration={0.3} /> of {total}</span></div>
-    <MiniStage replay={lane.replay} events={events} services={services} pos={pos} done={done} />
-    <div ref={ref} className="mt-4">
-      <svg width={trackW} height={34} role="img" aria-label="Race track">
-        <line x1={4} x2={finishX} y1={20} y2={20} stroke={palette.hairline} strokeWidth={2} />
-        <line x1={finishX} x2={finishX} y1={6} y2={34} stroke={palette.proof} strokeWidth={2} strokeDasharray="3 3" />
-        <motion.circle r={7} cy={20} fill={crossed ? palette.proof : lane.replay.outcome === 'limit' && done ? palette.judge : palette.claim} animate={{ cx: crossed ? finishX : runnerX }} transition={{ duration: dur.long2, ease: ease.emphasized }} />
-        {crossed && <Burst x={finishX} y={20} />}
-      </svg>
-    </div>
-    {/* with a winner both lanes show what they ended with; with no winner a single banner below replaces the two stamps */}
-    <div className="mt-2 min-h-8">{done && (anyWinner || solo) && <Verdict kind={o.kind === 'pending' ? 'unscored' : o.kind} delay={0.1}>{words}</Verdict>}</div>
-  </motion.div>
-}
-
 export function VersionRace() {
-  const { incident, runs, summary, evalByRun } = useCase()
+  const { incident, runs, evalByRun } = useCase()
   const reduce = useReducedMotion()
   const root = useRef<HTMLDivElement>(null)
-  const inView = useInView(root, { once: true, amount: 0.4 })
-  const [catalog, setCatalog] = useState<string[]>([])
+  const inView = useInView(root, { once: true, amount: 0.3 })
+  const [catalog, setCatalog] = useState<AgentVersion[]>([])
+  const [benchmarks, setBenchmarks] = useState<Benchmark[]>([])
   const byVersion = useMemo(() => {
     const m = new Map<string, Run>()
     ;[...new Set(runs.map(r => r.agent_config_version))].forEach(v => { const pick = pickLatestRun(runs.filter(r => r.agent_config_version === v)); if (pick) m.set(v, pick) })
     return m
   }, [runs])
-  const have = useMemo(() => [...byVersion.keys()].sort(versionOrder), [byVersion])
-  const [a, setA] = useState<string>('')
-  const [b, setB] = useState<string>('')
-  const [lanes, setLanes] = useState<Lane[] | null>(null)
-  const [events, setEvents] = useState<Ev[]>([])
+  const versions = useMemo(() => [...new Set([...catalog.filter(v => v.valid).map(v => v.version), ...byVersion.keys()])].sort(versionOrder), [catalog, byVersion])
+  const [a, setA] = useState('')
+  const [b, setB] = useState('')
+  const [steps, setSteps] = useState<Record<string, Step[]>>({})
   const [error, setError] = useState('')
   const [tick, setTick] = useState(0)
   const [running, setRunning] = useState(false)
   const started = useRef(false)
-
-  useEffect(() => { cachedGet<AgentVersions>('/api/agent-versions').then(v => setCatalog(v.items.filter(i => i.valid).map(i => i.version))).catch(() => setCatalog([])) }, [])
+  useEffect(() => { cachedGet<AgentVersions>('/api/agent-versions').then(v => setCatalog(v.items)).catch(() => setCatalog([])) }, [])
+  useEffect(() => { cachedGet<{ items: Benchmark[] }>('/api/benchmarks').then(r => setBenchmarks(r.items)).catch(() => setBenchmarks([])) }, [])
+  // the default pair: the first version that has a saved run here against the newest one
   useEffect(() => {
-    if (!have.length) return
-    setA(cur => (have.includes(cur) ? cur : have[0])); setB(cur => (have.includes(cur) && cur !== have[0] ? cur : have.length > 1 ? have[have.length - 1] : ''))
-  }, [have])
-
-  const picks = useMemo(() => [a, b].filter((v, i, arr) => v && arr.indexOf(v) === i), [a, b])
+    const have = [...byVersion.keys()].sort(versionOrder)
+    if (!versions.length) return
+    setA(cur => (versions.includes(cur) ? cur : have[0] ?? versions[0]))
+    setB(cur => (versions.includes(cur) && cur ? cur : have.length > 1 ? have[have.length - 1] : versions.find(v => v !== (have[0] ?? versions[0])) ?? ''))
+  }, [versions, byVersion])
+  // steps of the picked runs
   useEffect(() => {
-    let cancelled = false
-    setLanes(null); setError('')
-    if (!picks.length) return
-    Promise.all(picks.map(async v => { const run = byVersion.get(v) as Run; const st = await cachedGet<{ items: Step[] }>(`/api/investigations/${encodeURIComponent(run.id)}/steps`); return { run, replay: buildReplay(run, st.items) } as Lane }))
-      .then(async ls => {
-        if (cancelled) return
-        let rows: Evidence[] = ls.flatMap(l => l.replay.stageRows)
-        if (incident.event_count <= 400) { const page = await cachedGet<EvidencePage>(`/api/incidents/${encodeURIComponent(incident.id)}/evidence?limit=500&order=time`).catch(() => null); if (page) rows = page.items }
-        else {
-          // large cases: the rows each version opened or cited (metric tools return ids only), plus the dataset's alert row
-          const have = new Set(rows.map(r => r.id))
-          const want = [...new Set(ls.flatMap(l => [...l.replay.cited, ...l.replay.firstRead.keys()]))].filter(id => !have.has(id)).slice(0, 80)
-          const got = await Promise.all(want.map(id => cachedGet<Evidence>(`/api/evidence/${encodeURIComponent(id)}`).catch(() => null)))
-          rows = [...rows, ...got.filter((x): x is Evidence => !!x), ...(summary.alertRow ? [summary.alertRow] : [])]
-        }
-        const model = buildXRayModel(rows)
-        if (!cancelled) { setEvents(model.events.filter(e => e.timeMs != null).map(e => ({ id: e.id, service: e.service, ms: e.timeMs as number }))); setLanes(ls) }
-      }).catch(e => { if (!cancelled) setError(e instanceof Error ? e.message : String(e)) })
-    return () => { cancelled = true }
-  }, [picks, byVersion, incident.id, incident.event_count, summary.alertRow])
-
-  // Lanes to draw: the symptom component, then the components either version opened, in the order they were first opened.
-  const services = useMemo(() => {
-    const present = new Set(events.map(e => e.service))
-    if (!lanes) return [] as string[]
-    const svcOf = new Map(events.map(e => [e.id, e.service]))
-    const order: string[] = []
-    const add = (s: string | undefined | null) => { if (s && present.has(s) && !order.includes(s)) order.push(s) }
-    add(summary.symptomNode)
-    lanes.forEach(l => l.replay.steps.forEach(st => { if (Array.isArray(st.services)) st.services.forEach(add); st.readIds.forEach(id => add(svcOf.get(id))) }))
-    if (present.size <= MAX_LANES) present.forEach(add)
-    return order.slice(0, MAX_LANES)
-  }, [events, lanes, summary.symptomNode])
-
-  const maxTotal = lanes ? Math.max(...lanes.map(l => l.replay.steps.length), 1) : 1
-  const limit = lanes ? Math.max(maxTotal, ...lanes.map(l => l.run.limits?.max_steps ?? 0)) : 1
-  const allDone = !!lanes && tick >= maxTotal
-  const verdicts = useMemo(() => (lanes ?? []).map(l => ({ id: l.run.id, good: isGood(classifyRun(l.run, evalByRun[l.run.id] ?? null).kind), steps: l.replay.steps.length })), [lanes, evalByRun])
-  const winnerId = useMemo(() => [...verdicts].filter(v => v.good).sort((x, y) => x.steps - y.steps)[0]?.id ?? null, [verdicts])
+    let live = true
+    setError('')
+    ;[a, b].filter(Boolean).forEach(v => {
+      const run = byVersion.get(v)
+      if (!run || steps[run.id]) return
+      cachedGet<{ items: Step[] }>(`/api/investigations/${encodeURIComponent(run.id)}/steps`).then(r => { if (live) setSteps(s => ({ ...s, [run.id]: r.items })) }).catch(e => { if (live) setError(e instanceof Error ? e.message : String(e)) })
+    })
+    return () => { live = false }
+  }, [a, b, byVersion, steps])
+  const lane = useCallback((v: string): Lane | null => { const run = byVersion.get(v); return run && steps[run.id] ? { version: v, run, replay: buildReplay(run, steps[run.id]) } : null }, [byVersion, steps])
+  const la = lane(a), lb = lane(b)
+  const loadingLanes = (!!a && byVersion.has(a) && !la) || (!!b && byVersion.has(b) && !lb)
+  const both = la && lb ? { a: la, b: lb } : null
+  const split = useMemo(() => (both ? splitPoint(both.a.replay.steps, both.b.replay.steps) : null), [both])
+  const rows = both ? Math.max(both.a.replay.steps.length, both.b.replay.steps.length) : 0
+  const total = split && split.at != null ? rows - split.at : 0
+  const done = !both || reduce || tick >= total
+  const oa = la ? classifyRun(la.run, evalByRun[la.run.id] ?? null) : null
+  const ob = lb ? classifyRun(lb.run, evalByRun[lb.run.id] ?? null) : null
+  const winner = oa && ob && done ? (isRight(oa) && !isRight(ob) ? a : isRight(ob) && !isRight(oa) ? b : null) : null
+  const identical = !!both && !!split && split.at == null && !!oa && !!ob && oa.kind === ob.kind
   useEffect(() => {
-    if (!running || !lanes) return
-    if (tick >= maxTotal) { setRunning(false); return }
+    if (!running || !both) return
+    if (tick >= total) { setRunning(false); return }
     const t = window.setTimeout(() => setTick(n => n + 1), TICK_MS)
     return () => window.clearTimeout(t)
-  }, [running, tick, lanes, maxTotal])
-  useEffect(() => { if (inView && lanes && !started.current && !reduce) { started.current = true; setTick(0); setRunning(true) } }, [inView, lanes, reduce])
-  useEffect(() => { if (reduce && lanes) setTick(maxTotal) }, [reduce, lanes, maxTotal])
+  }, [running, tick, total, both])
+  useEffect(() => { if (inView && both && !started.current && !reduce) { started.current = true; setTick(0); setRunning(true) } }, [inView, both, reduce])
   const again = () => { setTick(0); setRunning(true) }
+  const restart = () => { started.current = true; setTick(0); setRunning(true) }  // a new pair plays from the start (and plays at all, even if the first race already ran)
   useEffect(() => {
     const h = (e: Event) => { if ((e as CustomEvent<{ action: string }>).detail?.action === 'race') { started.current = true; setTick(0); setRunning(true) } }
     window.addEventListener('iiq:tour', h)
     return () => window.removeEventListener('iiq:tour', h)
   }, [])
-  const missing = catalog.filter(v => !byVersion.has(v)).sort(versionOrder)
-
-  if (!runs.length) return <EmptyState icon={<Flag size={22} />} title="No version has investigated this case yet">When two versions of the investigator have each run on it, they race here.</EmptyState>
+  const changes = useMemo(() => whatChanged(catalog.find(v => v.version === a), catalog.find(v => v.version === b)), [catalog, a, b])
+  const overall = useMemo(() => {
+    const real = incident.source_kind === 'public-dataset'
+    const heldout = real ? { suite: 'petshop', split: 'heldout', label: 'held-out real AWS cases' } : incident.id.startsWith('hold_') ? { suite: 'controlled', split: 'heldout', label: 'held-out training cases' } : { suite: 'controlled', split: 'dev', label: 'development training cases' }
+    const by = latestByVersion(benchmarks, heldout.suite, heldout.split)
+    const part = (v: string) => { const bm = by.get(v); return bm && totalCount(bm) ? `${v} got ${rightCount(bm)} of ${totalCount(bm)} right` : null }
+    const parts = [a, b].filter(Boolean).map(part).filter((x): x is string => !!x)
+    return parts.length === 2 ? { text: parts.join(' and '), label: heldout.label, held: heldout.split === 'heldout' } : null
+  }, [benchmarks, incident, a, b])
+  if (!versions.length && !runs.length) return <EmptyState icon={<Flag size={22} />} title="No version has investigated this case yet">When two versions of the investigator have each run on it, they are compared here.</EmptyState>
+  const models = (v: string) => byVersion.get(v)?.model_id ?? null
   return <div ref={root} data-tour="race" className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="m-0 flex flex-wrap items-center gap-2 text-body-m text-on-surface-variant"><Chip>Replay of a saved run</Chip>Same case, different investigator versions.</p>
-      {have.length > 1 && <div className="flex items-center gap-2 text-body-m text-on-surface-variant">
-        <Select aria-label="First version" value={a} onChange={e => setA(e.target.value)} className="!w-auto">{have.map(v => <option key={v} value={v}>{v}</option>)}</Select>vs
-        <Select aria-label="Second version" value={b} onChange={e => setB(e.target.value)} className="!w-auto">{have.filter(v => v !== a).map(v => <option key={v} value={v}>{v}</option>)}</Select></div>}
+      <p className="m-0 flex flex-wrap items-center gap-2 text-body-m text-on-surface-variant"><Chip>Replay of a saved run</Chip>The same case, two versions of the investigator.</p>
+      {versions.length > 1 && <div className="flex items-center gap-2 text-body-m text-on-surface-variant">
+        <Select aria-label="First version" value={a} onChange={e => { setA(e.target.value); restart() }} className="!w-auto">{versions.map(v => <option key={v} value={v}>{v}{byVersion.has(v) ? '' : ' (no saved run)'}</option>)}</Select>vs
+        <Select aria-label="Second version" value={b} onChange={e => { setB(e.target.value); restart() }} className="!w-auto">{versions.filter(v => v !== a).map(v => <option key={v} value={v}>{v}{byVersion.has(v) ? '' : ' (no saved run)'}</option>)}</Select></div>}
     </div>
-    {error ? <EmptyState tone="error" icon={<Flag size={22} />} title="The race could not be set up">{error}</EmptyState>
-      : !lanes ? <div className="grid grid-cols-2 gap-4 max-[900px]:grid-cols-1"><Skeleton className="h-[320px]" /><Skeleton className="h-[320px]" /></div>
-      : <div className={'grid gap-4 max-[900px]:grid-cols-1 ' + (lanes.length > 1 ? 'grid-cols-2' : 'grid-cols-1 max-w-[560px]')}>
-        {lanes.map(l => <LaneCard key={l.run.id} lane={l} tick={tick} maxSteps={limit} events={events} services={services} label={l.run.agent_config_version} winner={l.run.id === winnerId} anyWinner={!!winnerId} solo={lanes.length === 1} allDone={allDone} />)}</div>}
-    {lanes && lanes.length > 1 && allDone && !winnerId && <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: dur.medium2, ease: ease.decelerate }} className="m-0 rounded-md bg-surface-container-highest px-4 py-3 text-center text-title-m text-on-surface">Neither version found the cause.</motion.p>}
+    {error ? <EmptyState tone="error" icon={<Flag size={22} />} title="The comparison could not be set up">{error}</EmptyState>
+      : loadingLanes ? <div className="grid grid-cols-2 gap-4 max-[900px]:grid-cols-1"><Skeleton className="h-[200px]" /><Skeleton className="h-[200px]" /></div>
+      : <div className={'grid gap-4 max-[900px]:grid-cols-1 ' + (a && b ? 'grid-cols-2' : 'grid-cols-1 max-w-[560px]')}>
+        {[a, b].filter(Boolean).map(v => <ResultCard key={v} version={v} lane={lane(v)} outcome={(v === a ? oa : ob)} model={models(v)} winner={winner === v} show={done} />)}</div>}
+    {identical && done && <motion.p initial={reduce ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="m-0 rounded-md bg-surface-container-highest px-4 py-3 text-title-m text-on-surface">{a} and {b} did exactly the same on this case, step for step, and ended the same way. Nothing to race here.</motion.p>}
+    {changes.length > 0 && <Card variant="filled" className="flex flex-col gap-2" aria-label={`What changed in ${b}`}>
+      <h3 className="m-0 text-title-m text-on-surface">What changed in {b}</h3>
+      <ul className="m-0 list-none space-y-1 p-0">{changes.map(c => <li key={c} className="flex items-start gap-2 text-body-m text-on-surface"><Icon name="arrow_right_alt" size={20} className="mt-0.5 text-primary" />{c}</li>)}</ul>
+      <Link href="/improvements" className="text-label-l">See the full spec in the Lab</Link>
+    </Card>}
+    {both && !identical && !loadingLanes && <div className="space-y-2"><h3 className="m-0 text-title-m text-on-surface">Where they split</h3><SideBySide a={both.a} b={both.b} tick={tick} show={done} ended={l => (l.replay.outcome === 'answered' ? 'had already written its answer' : l.replay.outcome === 'limit' ? 'ran out of steps' : 'stopped here')} /></div>}
+    {overall && <p className="m-0 text-body-m text-on-surface-variant">On the {overall.label}{overall.held ? ' (never seen while tuning)' : ''}, {overall.text}.</p>}
     <div className="flex flex-wrap items-center gap-3">
-      <Button variant="tonal" onClick={again} disabled={!lanes} icon={<RotateCw size={18} />}>Race again</Button>
-      {lanes && lanes.length === 1 && missing.length > 0 && <span className="text-body-m text-on-surface-variant">{missing.length === 1 ? `${missing[0]} has` : `${missing.slice(0, -1).join(', ')} and ${missing[missing.length - 1]} have`} not been run on this case.</span>}
+      {both && !identical && <Button variant="tonal" onClick={again} icon={<RotateCw size={18} />}>Race again</Button>}
     </div>
   </div>
 }
+const isRight = (o: Outcome) => o.kind === 'proven' || o.kind === 'declined'

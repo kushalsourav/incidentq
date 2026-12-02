@@ -20,7 +20,7 @@ export const PARTS: Part[] = [
   { id: 'graph', title: 'Component graph', tech: 'Recorded dependencies', icon: 'account_tree', family: 'data', x: 400, y: 380 },
   { id: 'llm', title: 'Investigator agent', tech: 'Language model with read-only tools', icon: 'psychology', family: 'ai', x: 700, y: 55 },
   { id: 'judge', title: 'Referee', tech: 'Plain code, no AI', icon: 'gavel', family: 'rules', x: 700, y: 175 },
-  { id: 'repair', title: 'Repair', tech: 'Rules pick the action, an agent explains it. Simulated', icon: 'build', family: 'rules', x: 700, y: 295 },
+  { id: 'repair', title: 'Repair', tech: 'Agent + rules. Simulated', icon: 'build', family: 'ai', x: 700, y: 295 },
   { id: 'improver', title: 'Improver agent', tech: 'Language model; writes only JSON and text drafts', icon: 'build_circle', family: 'ai', x: 700, y: 415 },
   { id: 'validator', title: 'Validator', tech: 'Plain code: shape, safe tools, no labels', icon: 'rule', family: 'rules', x: 1000, y: 415 },
   { id: 'gate', title: 'Gate', tech: 'Rules over benchmark results', icon: 'shield_lock', family: 'rules', x: 1000, y: 175 },

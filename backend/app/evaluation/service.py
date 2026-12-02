@@ -99,6 +99,24 @@ def compute_evaluation(run: dict, incident_ids: set[str], label: dict | None, cf
     return {"metrics": results, "failures": failures, "score": score}
 
 
+def stale_runs() -> list[str]:
+    """Runs whose newest evaluation was made by an older referee or older scoring rules than the ones in use now."""
+    cfg = load_scoring_config()
+    with connect() as conn:
+        rows = conn.execute("SELECT e.run_id, e.evaluator_version, e.scoring_config_hash, e.created_at FROM evaluations e ORDER BY e.created_at").fetchall()
+    newest: dict[str, tuple] = {}
+    for r in rows:
+        newest[r["run_id"]] = (r["evaluator_version"], r["scoring_config_hash"])
+    return sorted(run for run, (version, digest) in newest.items() if version != EVALUATOR_VERSION or digest != cfg.config_hash)
+def rescore_stale(limit: int = 60) -> dict:
+    """A one-off action: scores each stale run again with the referee in use now (a new evaluation; the old one stays on record). Returns what was done, never labels."""
+    done, failed = [], []
+    for run_id in stale_runs()[:limit]:
+        try:
+            done.append(evaluate_run(run_id)["id"])
+        except EvaluationError as exc:
+            failed.append({"run_id": run_id, "code": getattr(exc, "code", "error")})
+    return {"rescored": len(done), "evaluations": done, "failed": failed, "still_stale": max(0, len(stale_runs()))}
 def evaluate_run(run_id: str, cfg: ScoringConfig | None = None) -> dict:
     cfg = cfg or load_scoring_config()
     run = build_run_view(run_id)

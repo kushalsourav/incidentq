@@ -5,7 +5,7 @@
 import { judgeFetch } from './judgeCode'
 export const API = ''
 
-export type Provenance = { dataset?: string; authentic?: boolean; upstream?: string; commit?: string; path?: string; license?: string; terms?: string; citation?: string | string[]; labels?: string; labels_excluded?: string; untimed_records?: number; location?: string; split?: string; live_source_id?: string }
+export type Provenance = { dataset?: string; authentic?: boolean; upstream?: string; commit?: string; path?: string; license?: string; terms?: string; citation?: string | string[]; labels?: string; labels_excluded?: string; untimed_records?: number; location?: string; split?: string; live_source_id?: string; live_replay?: string; replay_of?: string; page?: { service: string; metric: string; at: string | null } }
 export type Incident = { id: string; title: string; source_kind: string; status: string; severity: string; event_count: number; created_at: string; provenance?: Provenance }
 export type Evidence = { id: string; timestamp: string | null; ts_utc?: string | null; service: string; level: string; message: string; source_file: string; source_line: number; source_alias?: string; kind?: string; incident_id?: string; attributes?: string }
 /** Response of GET /api/incidents/{id}/evidence (bounded, paginated; `truncated` is true when rows remain after this page). */
@@ -129,7 +129,7 @@ export type TimelineItem = {
 export type Timeline = { items: TimelineItem[]; untimed: TimelineItem[]; total: number; untimed_total: number; limit: number; note: string }
 
 // ---------- M4: improvement loop ----------
-export type AgentVersion = { version: string; author?: 'developer' | 'improver agent'; parent?: string | null; change_spec?: Record<string, string> | null; prompt_diff?: string | null; tool_specs?: { name: string; description: string; steps: string[] }[]; valid: boolean; config_hash: string | null; prompt_hash: string | null; limits: Record<string, number> | null; tools: string[] | null; files: string[]; error: string | null }
+export type AgentVersion = { version: string; temperature?: number | null; author?: 'developer' | 'improver agent'; parent?: string | null; change_spec?: Record<string, string> | null; prompt_diff?: string | null; tool_specs?: { name: string; description: string; steps: string[] }[]; valid: boolean; config_hash: string | null; prompt_hash: string | null; limits: Record<string, number> | null; tools: string[] | null; files: string[]; error: string | null }
 export type VersionEvent = { id: number; at: string; version: string; kind: 'activated' | 'activated_without_improvement' | 'rolled_back' | 'promotion_blocked' | 'forced'; actor: string; data: Record<string, unknown> }
 export type AgentVersions = { active_version: string; items: AgentVersion[]; history: VersionEvent[] }
 export type Proposal = {
@@ -140,7 +140,9 @@ export type Proposal = {
   history?: { at: string; kind: string; actor: string; data: Record<string, unknown> }[]
 }
 export type BenchmarkCase = { incident_id: string; status: string; run_id: string | null; evaluation_id: string | null; error?: string | null; score?: number | null; verification?: string | null; root_cause_accuracy?: string | null; insufficient_evidence_handling?: string | null; failures?: string[] }
-export type Benchmark = { id: string; created_at: string; finished_at: string | null; agent_version: string; agent_config_hash: string; status: 'running' | 'completed' | 'failed'; error: string | null; provider: string; model_id: string; suite?: string; split?: string | null; cases: BenchmarkCase[] }
+/** Counts only, computed by the server (a held-out case never says which way it went). */
+export type BenchmarkCounts = { right: number; wrong: number; ran_out: number; other: number; total: number }
+export type Benchmark = { id: string; counts?: BenchmarkCounts; created_at: string; finished_at: string | null; agent_version: string; agent_config_hash: string; status: 'running' | 'completed' | 'failed'; error: string | null; provider: string; model_id: string; suite?: string; split?: string | null; cases: BenchmarkCase[] }
 export type ComparisonRow = { incident_id: string; outcome: 'improved' | 'regressed' | 'unchanged' | 'incomparable'; reasons: string[]; baseline: BenchmarkCase | null; candidate: BenchmarkCase | null }
 export type Comparison = { baseline: Partial<Benchmark>; candidate: Partial<Benchmark>; cases: ComparisonRow[]; summary: Record<ComparisonRow['outcome'], number>; warnings: string[]; score_drop_threshold: number }
 

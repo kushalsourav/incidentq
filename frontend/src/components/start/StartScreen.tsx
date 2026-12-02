@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useApp } from '@/components/AppProvider'
 import { CaseCard } from '@/components/cases/CaseCard'
 import { useCaseSummaries } from '@/components/cases/useCaseSummaries'
+import { DatasetCards } from './DatasetCards'
 import { motion, Reveal, StaggerList, useReducedMotion, WordReveal } from '@/components/motion'
 import { Banner, Button, Card, LinkButton, Skeleton } from '@/components/ui'
 import { Icon } from '@/components/ui/icons'
@@ -15,7 +16,7 @@ import { dur, ease } from '@/lib/theme'
 const WAYS: { id: 'outage' | 'system' | 'demo'; icon: string; title: string; text: ReactNode; action: string }[] = [
   { id: 'outage', icon: 'campaign', title: 'A public outage', text: 'Someone else\u2019s service is down and you have only their status updates. Paste them and see what is proven and what is still unknown.', action: 'Paste updates' },
   { id: 'system', icon: 'upload_file', title: 'Your own system', text: 'You have logs or metrics from an incident. Upload the files and get health, an investigation and a referee\u2019s check.', action: 'Upload files' },
-  { id: 'demo', icon: 'smart_display', title: 'Watch a demo', text: 'Real AWS metrics with an injected fault stream in, and the whole loop runs on screen.', action: 'Start the demo' },
+  { id: 'demo', icon: 'smart_display', title: 'Watch a demo', text: 'Real AWS data from the public PetShop dataset: a fault was injected, the metrics stream in, and the whole loop runs on screen. One click, one case.', action: 'Start the demo' },
 ]
 
 /** First screen: one question, three ways in, then the latest cases. */
@@ -65,6 +66,7 @@ export function StartScreen() {
       <p className="mb-0 mt-3 text-body-s text-on-surface-variant">The demo uses the investigator model and today&rsquo;s free requests. When they are used up, the saved runs still replay on the Live screen.</p>
     </section>
 
+    <DatasetCards />
     <section aria-labelledby="recent-title">
       <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 id="recent-title" className="m-0 text-title-l text-on-surface">Recent cases</h2>

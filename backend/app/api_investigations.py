@@ -121,6 +121,10 @@ def cancel_investigation(run_id: str):
         raise HTTPException(409, "Investigation already finished") from exc
 
 
+@router.post("/api/evaluations/rescore")
+def rescore_stale_evaluations():
+    """Owner action: score again, with the referee in use now, every run whose newest verdict came from an older referee. Old evaluations stay on record."""
+    return evaluation_service.rescore_stale()
 @router.post("/api/investigations/{run_id}/evaluations", status_code=201)
 def evaluate(run_id: str):
     try:

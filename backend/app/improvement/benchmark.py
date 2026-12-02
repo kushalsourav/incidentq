@@ -173,18 +173,47 @@ def get(bid: str) -> dict | None:
     return out
 
 
+_CRITICAL = {"WRONG_ROOT_CAUSE", "UNSUPPORTED_DIAGNOSIS", "INSUFFICIENT_EVIDENCE"}
+def _case_kind(case: dict) -> str:
+    """The outcome of one benchmark case, by the same rules the screens use (frontend lib/outcome.ts kindOf): right, wrong, ran_out or other."""
+    if case.get("status") != "done" or not case.get("evaluation_id"):
+        return "ran_out"
+    ev = evaluation_service.get_evaluation(case["evaluation_id"], withhold_heldout_outcomes=False)
+    if not ev or (ev.get("overall_score") is None and ev.get("verification_status") != "unverified"):
+        return "ran_out"  # a labelled case with no score: the run gave no answer
+    if ev.get("verification_status") == "unverified":
+        return "other"
+    codes = {f["code"] for f in ev.get("failures", [])}
+    status = {m["id"]: m["status"] for m in ev.get("metrics", [])}
+    if "WRONG_ROOT_CAUSE" in codes:
+        return "wrong"
+    if codes & _CRITICAL:
+        return "other"  # caught guessing: not proven
+    if status.get("root_cause_accuracy") == "pass" or (status.get("root_cause_accuracy") != "fail" and status.get("insufficient_evidence_handling") == "pass"):
+        return "right"
+    return "other"
+def outcome_counts(bm: dict) -> dict:
+    """Counts only: how many cases of a benchmark came out right, wrong, ran out of steps, or something else. Never which case is which, so held-out cases keep their outcomes to themselves."""
+    counts = {"right": 0, "wrong": 0, "ran_out": 0, "other": 0, "total": len(bm["cases"])}
+    for c in bm["cases"]:
+        counts[_case_kind(c)] += 1
+    return counts
 def list_benchmarks() -> list[dict]:
     with connect() as conn:
         ids = [r["id"] for r in conn.execute("SELECT id FROM benchmark_runs ORDER BY created_at DESC, id")]
-    return [get(i) for i in ids]  # type: ignore[misc]
+    out = [get(i) for i in ids]
+    for b in out:
+        b["counts"] = outcome_counts(b)  # type: ignore[index]
+    return out  # type: ignore[return-value]
 
 
 def view(bid: str) -> dict:
     bm = get(bid)
     if not bm:
         raise BenchmarkError("not_found", f"Benchmark {bid} not found")
-    cases = [cmp.case_view(c, evaluation_service.get_evaluation(c["evaluation_id"], withhold_heldout_outcomes=False) if c["evaluation_id"] else None) for c in bm["cases"]]
-    return {**bm, "cases": cases}
+    hide = evaluation_service._hide_heldout()  # a public instance keeps each held-out case's outcome to itself; the counts above stay
+    cases = [cmp.case_view(c, evaluation_service.get_evaluation(c["evaluation_id"], withhold_heldout_outcomes=hide) if c["evaluation_id"] else None) for c in bm["cases"]]
+    return {**bm, "cases": cases, "counts": outcome_counts(bm)}
 
 
 _CODE_LIST_REASON = re.compile(r"^(new critical failure\(s\): |critical failure\(s\) fixed: )(.*)$")
