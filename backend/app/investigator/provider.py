@@ -93,16 +93,25 @@ def provider_status(model_id: str | None = None) -> tuple[bool, str | None]:
     return True, None
 
 
-def get_provider(model_id: str | None = None, *, allow_fallback: bool = True) -> ModelProvider:
+def get_provider(model_id: str | None = None, *, allow_fallback: bool = True, choice: str | None = None) -> ModelProvider:
     """Build the provider for the configured (or explicitly given) model. Under the free-only policy an OpenRouter
     model needs a passing catalog verification younger than the TTL; a missing or stale one is refreshed here.
     There is no fallback for a model that fails verification: no provider is returned.
     When the Gemini fallback is configured and passes the free-only policy (investigator/failover.py), the OpenRouter provider is wrapped so that
-    a rate-limited or exhausted primary moves the call to the next key. A provider for an explicitly chosen model (`model_id`) and benchmark
+    a rate-limited or exhausted primary moves the call to the next key. `choice` is the person's pick in the UI: "auto" (the default: that behaviour),
+    "openrouter" (OpenRouter alone) or "gemini" (the Gemini keys alone, in order). A provider for an explicitly chosen model (`model_id`) and benchmark
     providers (`allow_fallback=False`) never fail over, so a benchmark is always measured on one pinned model."""
     from . import model_policy as mp
+    from . import failover
+    choice = choice or "auto"
+    if choice not in failover.CHOICES:
+        raise ProviderUnavailable("Unknown model choice")
+    if choice == "gemini":
+        return failover.gemini_only()  # the Gemini keys alone, in order; OpenRouter does not need to be set up
     ok, reason = provider_status(model_id)
     if not ok:
+        if choice == "auto" and not model_id and allow_fallback and failover.fallback_config()["enabled"]:
+            return failover.gemini_only()  # no OpenRouter model on this machine: automatic means Gemini
         raise ProviderUnavailable(reason)
     chosen, base_url = _model_id(model_id), os.environ["INCIDENTIQ_MODEL_BASE_URL"].strip()
     verification = None
@@ -118,5 +127,6 @@ def get_provider(model_id: str | None = None, *, allow_fallback: bool = True) ->
                                        verification_id=verification["id"] if verification else None)
     if not allow_fallback or model_id:
         return primary
-    from .failover import wrap_with_fallback
-    return wrap_with_fallback(primary)
+    if choice == "openrouter":
+        return failover.openrouter_only(primary)
+    return failover.wrap_with_fallback(primary)

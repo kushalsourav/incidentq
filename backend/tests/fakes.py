@@ -28,11 +28,13 @@ class ScriptedProvider:
 class FakeSource:
     def __init__(self, provider=None, reason="Model not configured. Set: TEST"):
         self.provider, self.reason = provider, reason
+        self.choices = []  # the model choice of each get() call (None when the caller did not pick one)
 
     def status(self):
         return (True, None) if self.provider else (False, self.reason)
 
-    def get(self):
+    def get(self, model_id=None, choice=None):
+        self.choices.append(choice)
         if not self.provider:
             raise ProviderUnavailable(self.reason)
         return self.provider

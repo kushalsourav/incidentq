@@ -1,5 +1,6 @@
 """Investigation and evaluation endpoints. Local development only: unauthenticated, not for public exposure."""
 from __future__ import annotations
+from typing import Literal
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from . import judge, runs_store as rs
@@ -18,10 +19,15 @@ class EnvProviderSource:
     """Default provider source: reads backend environment variables. Tests override this dependency."""
 
     def status(self) -> tuple[bool, str | None]:
-        return provider_status()
+        ok, reason = provider_status()
+        if not ok:
+            from .investigator.failover import fallback_config
+            if fallback_config()["enabled"]:  # no OpenRouter model, but Gemini can answer
+                return True, None
+        return ok, reason
 
-    def get(self, model_id: str | None = None) -> ModelProvider:
-        return get_provider(model_id)
+    def get(self, model_id: str | None = None, choice: str | None = None) -> ModelProvider:
+        return get_provider(model_id, choice=choice)
 
 
 def provider_source() -> EnvProviderSource:
@@ -35,7 +41,7 @@ class StartInvestigationIn(BaseModel):
     """Optional body. `agent_version` runs that version for this one run only; it never activates it. Omitted means the active version."""
     model_config = ConfigDict(extra="forbid")
     agent_version: str | None = Field(default=None, max_length=40)
-
+    model: Literal["auto", "openrouter", "gemini"] | None = None  # which model answers; omitted or "auto": OpenRouter first, Gemini as backup
     @field_validator("agent_version")
     @classmethod
     def _not_null(cls, value):  # runs only when the key is sent, so an explicit null is refused instead of silently meaning "active"
@@ -57,7 +63,8 @@ def start_investigation(incident_id: str, background: BackgroundTasks, source=De
     except VersionError as exc:
         raise HTTPException(422, str(exc)) from exc
     try:
-        provider = source.get()
+        choice = body.model if body and body.model and body.model != "auto" else None
+        provider = source.get(choice=choice) if choice else source.get()
     except ProviderUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
     blocked = incident_problem(provider, incident)

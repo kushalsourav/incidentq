@@ -30,6 +30,11 @@ def model_status(model_id: str | None = None) -> dict:
             "router_model": bool(chosen and mp.is_router_id(chosen))}
 
 
+@router.get("/api/models")
+def models():
+    """The models a person can pick for a run: Automatic, OpenRouter, Gemini. Counts are this server's own. No network access, no keys."""
+    from .investigator import failover
+    return failover.choices()
 class VerifyIn(BaseModel):
     model_id: str | None = Field(default=None, max_length=200)
 

@@ -66,7 +66,7 @@ export function Snackbar({ open, message, action, onClose }: { open: boolean; me
 
 // ---------- menu and select ----------
 /** Menu: extra-small shape, surface-container, elevation 2. Items are `{ value, label }`. */
-export function Menu({ items, value, onSelect, open, onClose, className }: { items: { value: string; label: ReactNode; icon?: ReactNode }[]; value?: string; onSelect: (v: string) => void; open: boolean; onClose: () => void; className?: string }) {
+export function Menu({ items, value, onSelect, open, onClose, className }: { items: { value: string; label: ReactNode; icon?: ReactNode; disabled?: boolean }[]; value?: string; onSelect: (v: string) => void; open: boolean; onClose: () => void; className?: string }) {
   const ref = useRef<HTMLDivElement>(null)
   const [active, setActive] = useState(0)
   useEffect(() => {
@@ -79,13 +79,13 @@ export function Menu({ items, value, onSelect, open, onClose, className }: { ite
   const key = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setActive(a => (a + 1) % items.length) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(a => (a - 1 + items.length) % items.length) }
-    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); const it = items[active]; if (it) { onSelect(it.value); onClose() } }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); const it = items[active]; if (it && !it.disabled) { onSelect(it.value); onClose() } }
     else if (e.key === 'Escape') onClose()
   }
   return <AnimatePresence>{open && <motion.div ref={ref} role="listbox" tabIndex={-1} autoFocus onKeyDown={key} initial={{ opacity: 0, scaleY: 0.9 }} animate={{ opacity: 1, scaleY: 1 }} exit={{ opacity: 0 }} transition={{ duration: dur.short4, ease: ease.decelerate }} style={{ transformOrigin: 'top' }}
     className={cx('absolute left-0 top-full z-50 mt-1 max-h-72 min-w-full overflow-y-auto rounded-xs bg-surface-container py-2 outline-none elev-2', className)}>
-    {items.map((it, i) => <button key={it.value} type="button" role="option" aria-selected={it.value === value} onClick={() => { onSelect(it.value); onClose() }} onMouseEnter={() => setActive(i)}
-      className={cx('state-layer flex h-12 w-full items-center gap-3 whitespace-nowrap px-3 text-left text-body-l', it.value === value ? 'bg-secondary-container text-on-secondary-container' : 'text-on-surface', i === active && 'bg-on-surface/8')}>
+    {items.map((it, i) => <button key={it.value} type="button" role="option" aria-selected={it.value === value} aria-disabled={it.disabled || undefined} disabled={it.disabled} onClick={() => { onSelect(it.value); onClose() }} onMouseEnter={() => setActive(i)}
+      className={cx('state-layer flex h-12 w-full items-center gap-3 whitespace-nowrap px-3 text-left text-body-l disabled:cursor-not-allowed disabled:opacity-40', it.value === value ? 'bg-secondary-container text-on-secondary-container' : 'text-on-surface', i === active && !it.disabled && 'bg-on-surface/8')}>
       {it.icon}<span className="flex-1">{it.label}</span>{it.value === value && <Check size={18} />}</button>)}
   </motion.div>}</AnimatePresence>
 }
@@ -116,7 +116,7 @@ export function Select({ className, children, value, onChange, 'aria-label': ari
   className?: string; children: ReactNode; value?: string; onChange?: (e: ChangeEvent<HTMLSelectElement>) => void; 'aria-label'?: string; label?: string; disabled?: boolean; id?: string
 }) {
   const [open, setOpen] = useState(false)
-  const items = useMemo(() => Children.toArray(children).filter((c): c is ReactElement<{ value?: string; children?: ReactNode }> => isValidElement(c)).map(c => ({ value: String(c.props.value ?? ''), label: c.props.children as ReactNode })), [children])
+  const items = useMemo(() => Children.toArray(children).filter((c): c is ReactElement<{ value?: string; children?: ReactNode; disabled?: boolean }> => isValidElement(c)).map(c => ({ value: String(c.props.value ?? ''), label: c.props.children as ReactNode, disabled: !!c.props.disabled })), [children])
   const current = items.find(i => i.value === (value ?? ''))
   const onClose = useCallback(() => setOpen(false), [])
   return <div className={cx('relative', className)}>

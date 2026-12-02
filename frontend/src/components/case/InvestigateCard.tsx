@@ -5,7 +5,9 @@ import { Button, LinearProgress } from '@/components/ui'
 import { Icon } from '@/components/ui/icons'
 import { postJson } from '@/lib/api'
 import { derive, getBudget, lastOf, useRunStream, type Budget, type OrchRun } from '@/lib/live'
+import { modelField, useModels } from '@/lib/models'
 import { isPublicOutage } from '@/lib/outage'
+import { ModelPicker } from '../ModelPicker'
 import { useCase } from './CaseContext'
 
 /**
@@ -16,6 +18,7 @@ export function InvestigateCard() {
   const { incident } = useCase()
   const { health } = useApp()
   const readOnly = !!health?.read_only
+  const { choice: picked } = useModels()
   const [budget, setBudget] = useState<Budget | null | undefined>(undefined)
   const [runId, setRunId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -23,7 +26,7 @@ export function InvestigateCard() {
   const { events, ended } = useRunStream(runId, null)
   const views = useMemo(() => derive(events), [events])
   const finished = lastOf(events, 'run_finished')?.data
-  useEffect(() => { getBudget().then(setBudget).catch(() => setBudget(null)) }, [])
+  useEffect(() => { getBudget(undefined, picked).then(setBudget).catch(() => setBudget(null)) }, [picked])
   useEffect(() => { if (finished || ended) { const t = window.setTimeout(() => window.dispatchEvent(new Event('iiq:case-changed')), 400); return () => window.clearTimeout(t) } }, [finished, ended])
 
   const model = (health as (typeof health & { model?: { policy: string } }) | null)?.model
@@ -36,7 +39,7 @@ export function InvestigateCard() {
   const start = async () => {
     setBusy(true); setError('')
     try {
-      const r = await postJson<OrchRun>('/api/orchestrator/runs', { mode: 'live', incident_id: incident.id, full_loop: false, investigate_anyway: true, suggest_only: true })
+      const r = await postJson<OrchRun>('/api/orchestrator/runs', { mode: 'live', incident_id: incident.id, full_loop: false, investigate_anyway: true, suggest_only: true, ...modelField(picked) })
       setRunId(r.id)
     } catch (e) { setError(e instanceof Error ? e.message : String(e)) } finally { setBusy(false) }
   }
@@ -53,6 +56,7 @@ export function InvestigateCard() {
         {working && <div aria-live="polite" className="space-y-2"><LinearProgress indeterminate label="Investigating" /><p className="m-0 flex items-center gap-2 text-body-m text-on-surface">{line || 'Starting\u2026'}</p></div>}
         {finished && !working && <p className="m-0 text-body-m text-on-surface" role="status">{failed ? (finished.message ?? 'The investigation stopped because of an error.') : 'The investigation is done. The answer and the referee\u2019s check are below.'}</p>}
         {!working && !finished && <div className="flex flex-wrap items-center gap-3">
+          <ModelPicker disabled={busy} />
           <Button variant="filled" onClick={start} disabled={busy || tooFew} icon={<Icon name={busy ? 'progress_activity' : 'search'} size={18} className={busy ? 'animate-spin motion-reduce:animate-none' : ''} />}>{busy ? 'Starting\u2026' : 'Investigate'}</Button>
           {budget === undefined ? null : budget?.available && budget.limited
             ? <span className="text-label-m text-on-surface-variant">Free-model requests left today: <b className="font-medium text-on-surface">{budget.remaining}</b>{need != null ? `. An investigation uses up to ${need}.` : '.'}{tooFew ? ` Not enough for it today; the count resets at ${budget.resets_at ?? '00:00 UTC'}.` : ''}</span>

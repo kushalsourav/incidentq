@@ -122,6 +122,11 @@ def node(name: str):
 
 
 # ------------------------------------------------------------------ helpers
+def _choice(state) -> str | None:
+    """The model the person picked for this run ("auto", "openrouter" or "gemini"), kept in the run's options."""
+    return (state.get("options") or {}).get("model") if state else None
+def reset_words(provider) -> str:
+    return "midnight Pacific time" if getattr(provider, "name", "") == "google_ai_studio" else "00:00 UTC"
 def _budget_check(provider, needed: int, what: str) -> None:
     """Stop with a clear status when the free-model budget cannot cover `needed` more requests (plus the reserve)."""
     if not mp.is_remote_free(provider):
@@ -131,7 +136,7 @@ def _budget_check(provider, needed: int, what: str) -> None:
         raise Halt("budget", f"Model request capacity could not be checked ({cap.get('reason', 'unknown')}); {what} not started")
     remaining, reserve = cap["free_model_daily_requests"]["remaining"], benchmark.reserve_requests()
     if remaining < needed + reserve:
-        raise Halt("budget", f"Not enough free-model requests left today for {what}: {remaining} remaining, up to {needed} needed plus a reserve of {reserve}. The daily limit resets at 00:00 UTC.")
+        raise Halt("budget", f"Not enough free-model requests left today for {what}: {remaining} remaining, up to {needed} needed plus a reserve of {reserve}. The daily limit resets at {reset_words(provider)}.")
 
 
 def run_passed(evaluation: dict) -> bool:
@@ -256,7 +261,7 @@ def detect(state: State) -> dict:
 
 @node("investigate")
 def investigate(state: State) -> dict:
-    provider = get_provider()
+    provider = get_provider(choice=_choice(state))
     version = state["active_version"]
     cfg = versions.config_for(version)
     _budget_check(provider, cfg.limits.max_steps, "the investigation")
@@ -303,10 +308,10 @@ def repair_plan(state: State) -> dict:
     return {"repair": plan, "_summary": {"proven": plan["proven"], "action": (plan.get("action") or {}).get("id")}}
 
 
-def _soft_provider(needed: int):
+def _soft_provider(needed: int, state=None):
     """A provider for an optional model step, or None when there is no model or too little budget (the step then uses its fixed template)."""
     try:
-        provider = get_provider()
+        provider = get_provider(choice=_choice(state))
         _budget_check(provider, needed, "the repair explanation")
         return provider
     except (ProviderUnavailable, Halt):
@@ -322,7 +327,7 @@ def repair_explain(state: State) -> dict:
     if not plan.get("action"):
         return {"repair_text": {}, "_summary": {"skipped": True}}
     verdict = f"The referee proved the cause is in {plan['component']}."
-    text = repair_agent.explain(plan, verdict, _soft_provider(repair_agent.MAX_MODEL_CALLS), emit)
+    text = repair_agent.explain(plan, verdict, _soft_provider(repair_agent.MAX_MODEL_CALLS, state), emit)
     emit("repair_explained", "repair_explain", **text)
     return {"repair_text": text, "_summary": {"source": text.get("source"), "model_calls": text.get("model_calls")}}
 
@@ -394,7 +399,7 @@ def finish_passed(state: State) -> dict:
 @node("improve")
 def improve(state: State) -> dict:
     """The Improver agent drafts the next version. On a second attempt it also receives the validator's errors."""
-    provider = get_provider()
+    provider = get_provider(choice=_choice(state))
     emit = _emitter(state)
     parent = state["active_version"]
     attempt = int(state.get("attempt") or 0) + 1

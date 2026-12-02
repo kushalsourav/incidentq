@@ -46,6 +46,13 @@ def build_fallbacks() -> list[GeminiProvider]:
     if not cfg["enabled"]:
         return []
     return [GeminiProvider(cfg["model_id"], key, cfg["base_url"], key_slot=i, reasoning_effort=cfg["reasoning_effort"]) for i, key in enumerate(cfg["keys"], start=1)]
+def _slot_for(registry: quota.Registry, provider) -> quota.Slot:
+    """The local budget slot of one key: Gemini keys use the fallback limits and Pacific-time days, everything else the primary limits and UTC days."""
+    if getattr(provider, "name", "") == "google_ai_studio":
+        rpm, rpd = fallback_limits()
+        return registry.slot(provider.name, provider.key_slot, rpm=rpm, rpd=rpd, tz=quota.PACIFIC)
+    rpm, rpd = primary_limits()
+    return registry.slot(provider.name, getattr(provider, "key_slot", 1), rpm=rpm, rpd=rpd, tz=quota.UTC)
 @dataclass
 class Member:
     provider: object
@@ -59,10 +66,7 @@ class FailoverProvider:
         self.name = primary.name
         self.model_id = primary.model_id
         self.verification_id = getattr(primary, "verification_id", None)
-        rpm, rpd = primary_limits()
-        frpm, frpd = fallback_limits()
-        providers = [(primary, registry.slot(primary.name, getattr(primary, "key_slot", 1), rpm=rpm, rpd=rpd, tz=quota.UTC))]
-        providers += [(f, registry.slot(f.name, f.key_slot, rpm=frpm, rpd=frpd, tz=quota.PACIFIC)) for f in fallbacks]
+        providers = [(p, _slot_for(registry, p)) for p in (primary, *fallbacks)]
         self.members: list[Member] = []
         for index, (provider, slot) in enumerate(providers):
             if index < len(providers) - 1:  # a key that has a next key to fall back to hands over at the first 429; the last one keeps the bounded retries
@@ -76,7 +80,14 @@ class FailoverProvider:
             raise AttributeError(item)
         return getattr(self.primary, item)
     def capacity(self) -> dict:
-        return self.primary.capacity()
+        """OpenRouter's own counter when OpenRouter leads. For Gemini, which reports none, the count kept by this server, added up over keys that are not resting."""
+        if getattr(self.primary, "name", "") != "google_ai_studio":
+            return self.primary.capacity()
+        shots = [m.slot.snapshot() for m in self.members]
+        limit = sum(s["day_limit"] or 0 for s in shots)
+        remaining = sum(s["day_remaining"] or 0 for s in shots if not s["resting_until"])
+        return {"available": True, "free_model_daily_requests": {"used": max(0, limit - remaining), "limit": limit, "remaining": remaining},
+                "usage_daily_credits": None, "is_free_tier": True, "source": "counted by this server"}
     def complete(self, messages, tools, *, temperature, max_tokens, timeout, tool_choice=None) -> ModelResponse:
         deadline = time.monotonic() + timeout
         extra = {"tool_choice": tool_choice} if tool_choice is not None else {}
@@ -142,6 +153,20 @@ class FailoverProvider:
             else:
                 parts.append(f"{label} answered 429")
         return "; ".join(parts)
+CHOICES = ("auto", "openrouter", "gemini")
+def gemini_only():
+    """A provider that uses only the Gemini keys, in order (key 1, key 2, ...). Raises ProviderUnavailable in plain words when Gemini is not usable."""
+    from .provider import ProviderUnavailable
+    cfg = fallback_config()
+    if not cfg["keys"]:
+        raise ProviderUnavailable("No Gemini key has been added on this machine.")
+    if not cfg["enabled"]:
+        raise ProviderUnavailable("Gemini is set up, but the free-only policy does not allow it yet.")
+    members = build_fallbacks()
+    return FailoverProvider(members[0], members[1:])
+def openrouter_only(primary):
+    """The OpenRouter model alone: its local budget applies, and nothing fails over."""
+    return FailoverProvider(primary, []) if mp.endpoint_kind(getattr(primary, "_base_url", "")) == "openrouter" else primary
 def pinned(provider):
     """The single pinned provider behind a failover wrapper (or the provider itself). Benchmarks use this so one benchmark is one model."""
     return getattr(provider, "primary", None) or provider
@@ -152,6 +177,28 @@ def wrap_with_fallback(primary):
     if not fallbacks and not remote:
         return primary
     return FailoverProvider(primary, fallbacks)
+def choices() -> dict:
+    """The models a person can pick for a run, from configuration and this server's own counts. No network access, no keys."""
+    from .provider import provider_status
+    ok, _ = provider_status()
+    cfg = fallback_config()
+    state = status()
+    slots = state["slots"]
+    def left(provider: str) -> int | None:
+        mine = [s for s in slots if s["provider"] == provider and s["day_remaining"] is not None]
+        return sum(s["day_remaining"] for s in mine if not s["resting_until"]) if mine else None
+    gemini_reason = None if cfg["enabled"] else ("No Gemini key has been added on this machine." if not cfg["keys"] else "Gemini is set up, but the free-only policy does not allow it yet.")
+    both = ok and cfg["enabled"]
+    out = [
+        {"id": "auto", "label": "Automatic", "available": ok or cfg["enabled"], "provider": None, "model": None,
+         "detail": "OpenRouter first. Gemini takes over when OpenRouter is rate limited." if both else ("OpenRouter" if ok else "Gemini" if cfg["enabled"] else None),
+         "reason": None if (ok or cfg["enabled"]) else "No investigator model is set up on this machine."},
+        {"id": "openrouter", "label": "OpenRouter", "provider": "openrouter", "model": os.environ.get("INCIDENTIQ_MODEL_ID", "").strip() or None, "available": ok,
+         "reason": None if ok else "No investigator model is set up on this machine.", "remaining": left("openrouter"), "configured": ok},
+        {"id": "gemini", "label": "Gemini", "provider": "google_ai_studio", "model": cfg["model_id"] if cfg["keys"] else None, "available": cfg["enabled"],
+         "reason": gemini_reason, "remaining": left("google_ai_studio"), "keys": cfg["key_count"], "configured": cfg["key_count"] > 0},
+    ]
+    return {"default": "auto", "choices": out}
 def status() -> dict:
     """What the system status shows for the model providers. No network access, no keys. Local counts only; the provider's own limit may be lower."""
     from .provider import provider_status

@@ -10,9 +10,10 @@ export function answeredByText(items: AnsweredByItem[] | undefined | null): stri
   const parts = list.filter(i => { const k = `${i.provider}|${i.model}`; if (seen.has(k)) return false; seen.add(k); return true }).map(i => `${i.model} via ${providerName(i.provider)}`)
   return `Answered by ${parts.join(', then ')}`
 }
-/** True when any turn was answered by a provider other than the one the run was pinned to (the one the benchmarks measured). */
+/** Providers whose models the benchmarks never measured, even when a person picked one for the whole run. */
+const NEVER_BENCHMARKED = new Set(['google_ai_studio'])
+/** True when any turn was answered by a model the benchmarks did not measure: a provider other than the one the run was pinned to, or Gemini (also when it was picked on purpose). */
 export function differsFromBenchmarks(items: AnsweredByItem[] | undefined | null, pinnedProvider: string | undefined | null): boolean {
-  if (!pinnedProvider) return false
-  return (items ?? []).some(i => i && i.provider && i.provider !== pinnedProvider)
+  return (items ?? []).some(i => i && i.provider && ((!!pinnedProvider && i.provider !== pinnedProvider) || NEVER_BENCHMARKED.has(i.provider)))
 }
 export const DIFFERENT_MODEL_NOTE = 'Different model from the benchmarks'

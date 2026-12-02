@@ -17,7 +17,11 @@ describe('differsFromBenchmarks', () => {
     expect(differsFromBenchmarks([{ provider: 'openrouter', model: 'm' }], 'openrouter')).toBe(false)
     expect(differsFromBenchmarks([{ provider: 'openrouter', model: 'm' }, { provider: 'google_ai_studio', model: 'g' }], 'openrouter')).toBe(true)
     expect(differsFromBenchmarks([], 'openrouter')).toBe(false)
-    expect(differsFromBenchmarks([{ provider: 'google_ai_studio', model: 'g' }], undefined)).toBe(false)
+    expect(differsFromBenchmarks([{ provider: 'openrouter', model: 'm' }], undefined)).toBe(false)
   })
+})
+it('says Gemini differs even when the whole run was pinned to Gemini on purpose', () => {
+  expect(differsFromBenchmarks([{ provider: 'google_ai_studio', model: 'g' }], 'google_ai_studio')).toBe(true)
+  expect(differsFromBenchmarks([{ provider: 'google_ai_studio', model: 'g' }], undefined)).toBe(true)
 })
 it('falls back to a readable provider name', () => { expect(providerName('some_new_provider')).toBe('some new provider') })

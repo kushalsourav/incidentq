@@ -52,3 +52,33 @@ test('the judge code is asked for once, kept for the tab, and sent with the writ
   expect(seen[2]).toBe('let-me-in')
   expect(await page.evaluate(() => localStorage.getItem('incidentiq-judge-code'))).toBeNull()
 })
+// ---- picking the model for a run ----
+// The backend of this suite has no Gemini key. Only the model list is replaced (so the picker appears); the refusal comes from the real backend.
+const MODELS = { default: 'auto', choices: [
+  { id: 'auto', label: 'Automatic', available: true, detail: 'OpenRouter first. Gemini takes over when OpenRouter is rate limited.' },
+  { id: 'openrouter', label: 'OpenRouter', available: true, provider: 'openrouter', model: 'protocol-stub', remaining: 500, configured: true },
+  { id: 'gemini', label: 'Gemini', available: true, provider: 'google_ai_studio', model: 'gemini-3.5-flash-lite', remaining: 240, keys: 2, configured: true }] }
+test('the model picker is hidden until Gemini keys are added', async ({ page }) => {
+  await page.goto('/investigate/sample_checkout')
+  await expect(page.getByRole('button', { name: 'Run investigation' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Model for the next run' })).toHaveCount(0)
+})
+test('Gemini can be picked for a run; the server refuses in plain words when it has no key, and Automatic sends no model', async ({ page }) => {
+  await page.route('**/api/models', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MODELS) }))
+  const bodies: (string | null)[] = []
+  page.on('request', r => { if (r.method() === 'POST' && r.url().includes('/investigations')) bodies.push(r.postData()) })
+  await page.goto('/investigate/sample_checkout')
+  const picker = page.getByRole('button', { name: 'Model for the next run' })
+  await expect(picker).toContainText('Automatic: OpenRouter, then Gemini')
+  await picker.click()
+  await expect(page.getByRole('option')).toHaveCount(3)
+  await page.getByRole('option', { name: /gemini-3.5-flash-lite/ }).click()
+  await expect(page.getByText('Gemini is not the model the benchmarks measured.')).toBeVisible()
+  await page.getByRole('button', { name: 'Run investigation' }).click()
+  await expect(page.locator('main [role=alert]')).toHaveText('No Gemini key has been added on this machine.')
+  expect(JSON.parse(bodies[0]!)).toEqual({ model: 'gemini' })
+  await picker.click()
+  await page.getByRole('option', { name: /Automatic/ }).click()
+  await expect(page.getByText('Gemini is not the model the benchmarks measured.')).toHaveCount(0)
+  expect(await page.evaluate(() => sessionStorage.getItem('incidentiq-model-choice'))).toBe('auto')
+})

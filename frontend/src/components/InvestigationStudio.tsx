@@ -10,7 +10,8 @@ import { IdChip } from '@/components/ui'
 import { TraceView } from './TraceView'
 import { isReadOnly, writeGuard } from './readOnly'
 import { plainModelReason } from '@/lib/fmt'
-
+import { modelField, useModels } from '@/lib/models'
+import { ModelPicker } from './ModelPicker'
 type Props = { incidentId: string; runId?: string; health: Health | null; onChanged?: () => void; pollMs?: number }
 
 export function InvestigationStudio({ incidentId, runId, health, onChanged, pollMs = 1000 }: Props) {
@@ -56,6 +57,7 @@ export function InvestigationStudio({ incidentId, runId, health, onChanged, poll
   }, [status]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const readOnly = isReadOnly(health)
+  const { choice: model } = useModels()
   const hasActive = runs.some(r => isActive(r.status)) || (run ? isActive(run.status) : false)
   const available = health?.ai_investigator_available === true
   const disabledReason = !health ? 'Checking the API…' : !available ? plainModelReason(health.ai_investigator_reason) : hasActive ? 'An investigation is already running for this incident.' : ''
@@ -63,7 +65,8 @@ export function InvestigationStudio({ incidentId, runId, health, onChanged, poll
   const start = async () => {
     setBusy(true); setError('')
     try {
-      const created = await api<Run>(`/api/incidents/${encodeURIComponent(incidentId)}/investigations`, { method: 'POST' })
+      const picked = modelField(model)
+      const created = await api<Run>(`/api/incidents/${encodeURIComponent(incidentId)}/investigations`, Object.keys(picked).length ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(picked) } : { method: 'POST' })
       setRun(created); setSteps([])
       navigate(hrefFor({ screen: 'investigate', incidentId, runId: created.id }))
       void loadRuns()
@@ -80,6 +83,7 @@ export function InvestigationStudio({ incidentId, runId, health, onChanged, poll
       <div className="panel-title"><div><h2>AI Investigation Studio</h2><small>Read-only tools, bounded steps, every step saved.</small></div>
         <div className="actions">
           {run && isActive(run.status) && <button type="button" className="ghost" {...writeGuard(readOnly)} onClick={() => void cancel()}><Square size={14} /> Cancel</button>}
+          <ModelPicker disabled={busy} />
           <button type="button" className="primary" {...writeGuard(readOnly, busy || !!disabledReason)} onClick={() => void start()}><Play size={14} />{busy ? 'Starting…' : 'Run investigation'}</button>
         </div></div>
       {disabledReason && <p className="hint" role="status">{disabledReason}</p>}

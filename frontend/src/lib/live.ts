@@ -21,14 +21,19 @@ export type Replay = NonNullable<OrchRun['replay']>
 
 export const listRuns = () => api<{ items: OrchRun[] }>('/api/orchestrator/runs').then(r => r.items)
 export const getRun = (id: string) => api<OrchRun>(`/api/orchestrator/runs/${encodeURIComponent(id)}`)
-export const startLive = (speed: number, opts: { issue?: string; version?: string; fullLoop: boolean }) => postJson<OrchRun>('/api/live/replays', { dataset: 'petshop', speed, full_loop: opts.fullLoop, ...(opts.issue ? { issue: opts.issue } : {}), ...(opts.version ? { investigator_version: opts.version } : {}) })
+export const startLive = (speed: number, opts: { issue?: string; version?: string; fullLoop: boolean; model?: string }) => postJson<OrchRun>('/api/live/replays', { dataset: 'petshop', speed, full_loop: opts.fullLoop, ...(opts.model && opts.model !== 'auto' ? { model: opts.model } : {}), ...(opts.issue ? { issue: opts.issue } : {}), ...(opts.version ? { investigator_version: opts.version } : {}) })
 export const startImprove = (proposalId: string) => postJson<OrchRun>(`/api/proposals/${encodeURIComponent(proposalId)}/improve-with-agent`, {})
 export const decide = (id: string, approve: boolean, reason: string) => postJson<OrchRun>(`/api/orchestrator/runs/${encodeURIComponent(id)}/${approve ? 'approve' : 'reject'}`, { reason })
 export type Budget = {
   available: boolean; reason?: string; limited?: boolean; version: string; model_id?: string; remaining: number | null; limit?: number; reserve?: number
   estimate?: { parts: Record<string, number>; total: number; investigation_only: number }; sufficient_for_loop?: boolean; sufficient_for_investigation?: boolean; resets_at?: string
 }
-export const getBudget = (version?: string) => api<Budget>(`/api/orchestrator/budget${version ? `?version=${encodeURIComponent(version)}` : ''}`)
+export const getBudget = (version?: string, model?: string) => {
+  const q = new URLSearchParams()
+  if (version) q.set('version', version)
+  if (model && model !== 'auto') q.set('model', model)
+  return api<Budget>(`/api/orchestrator/budget${q.size ? `?${q}` : ''}`)
+}
 export const stopReplay = (id: string) => postJson<Replay>(`/api/live/replays/${encodeURIComponent(id)}/stop`, {})
 
 /** Subscribes to a run's events. `paced` replays stored events with their original timing (for a finished run). Reconnects from the last event id. */

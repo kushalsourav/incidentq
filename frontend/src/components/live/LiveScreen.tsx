@@ -18,7 +18,8 @@ import { LiveGraph } from './LiveGraph'
 import { MakeActive } from './MakeActive'
 import { AnsweredBy } from '@/components/AnsweredBy'
 import { JudgeNote } from '@/components/StatusDetails'
-
+import { ModelPicker } from '@/components/ModelPicker'
+import { useModels } from '@/lib/models'
 const SPEEDS = [1, 10, 30, 120]
 const hasMetricTools = (v?: { tools: string[] | null; tool_specs?: unknown[] } | null) => !!v && ((v.tools ?? []).some(t => t === 'rank_metric_changes' || t === 'compare_windows') || (v.tool_specs?.length ?? 0) > 0)
 const OUTCOME_WORDS: Record<string, string> = {
@@ -58,6 +59,7 @@ export function LiveScreen() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [version, setVersion] = useState('')
+  const { choice: model } = useModels()
   const [versions, setVersions] = useState<AgentVersions | null>(null)
   const [budget, setBudget] = useState<Budget | null>(null)
   const [makeActive, setMakeActive] = useState<string | null>(null)
@@ -72,7 +74,7 @@ export function LiveScreen() {
   const refreshRuns = useCallback(() => { listRuns().then(setRuns).catch(() => setRuns([])) }, [])
   useEffect(() => { refreshRuns() }, [refreshRuns, runId, run?.status])
   useEffect(() => { api<AgentVersions>('/api/agent-versions').then(setVersions).catch(() => setVersions(null)) }, [tick])
-  useEffect(() => { setBudget(null); getBudget(version || undefined).then(setBudget).catch(() => setBudget(null)) }, [version, tick, run?.status])
+  useEffect(() => { setBudget(null); getBudget(version || undefined, model).then(setBudget).catch(() => setBudget(null)) }, [version, model, tick, run?.status])
   useEffect(() => { api<{ items: { id: string; title: string; replayed: boolean }[] }>('/api/live/candidates?dataset=petshop').then(r => setCandidates(r.items)).catch(() => setCandidates([])) }, [runId])
   const anomaly = lastOf(events, 'anomaly_detected')?.data
   const band = anomaly?.window_start ? { from: Date.parse(anomaly.window_start) - 2 * 60_000, to: Date.parse(anomaly.window_end ?? anomaly.window_start) + 5 * 60_000 } : null
@@ -87,7 +89,7 @@ export function LiveScreen() {
   const loopOk = !!budget?.available && budget.sufficient_for_loop !== false
   const start = async (fullLoop: boolean, next?: string) => {
     setBusy(true); setError('')
-    try { const r = await startLive(speed, { issue: next ?? (issue || undefined), version: version || undefined, fullLoop }); setPaced(null); go(r.id) } catch (e) { setError(e instanceof Error ? e.message : String(e)) } finally { setBusy(false) }
+    try { const r = await startLive(speed, { issue: next ?? (issue || undefined), version: version || undefined, fullLoop, model }); setPaced(null); go(r.id) } catch (e) { setError(e instanceof Error ? e.message : String(e)) } finally { setBusy(false) }
   }
   const onDecide = async (approve: boolean, reason: string) => {
     if (!runId) return
@@ -108,6 +110,7 @@ export function LiveScreen() {
         <SegmentedButton ariaLabel="Replay speed" value={String(speed)} onChange={v => setSpeed(Number(v))} options={SPEEDS.map(s => ({ value: String(s), label: `${s}×` }))} />
         <Select label="Investigator version" aria-label="Investigator version" value={version || activeVersion} onChange={e => setVersion(e.target.value === activeVersion ? '' : e.target.value)} className="w-44" disabled={readOnly || !versions}>
           {(versions?.items ?? []).filter(v => v.valid).map(v => <option key={v.version} value={v.version}>{v.version}{v.version === activeVersion ? ' (in use)' : ''}</option>)}</Select>
+        <ModelPicker disabled={readOnly} />
         <Button variant="tonal" icon={<Icon name="play_arrow" size={18} />} disabled={readOnly || busy || run?.status === 'running' || run?.status === 'awaiting_approval'} onClick={() => start(false)}>Start replay</Button>
         <Button variant="filled" icon={<Icon name="all_inclusive" size={18} />} title={!loopOk ? (budget?.available === false ? budget.reason : 'Not enough free-model requests left today for a full loop') : ''}
           disabled={readOnly || busy || !loopOk || run?.status === 'running' || run?.status === 'awaiting_approval'} onClick={() => start(true)}>Run full loop</Button>

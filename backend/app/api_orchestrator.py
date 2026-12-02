@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import datetime
+from typing import Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sse_starlette.sse import EventSourceResponse
@@ -25,8 +26,7 @@ class ReplayIn(_In):
     speed: float = Field(default=1.0, ge=1.0, le=120.0)
     investigator_version: str | None = Field(default=None, max_length=40)
     full_loop: bool = True
-
-
+    model: Literal["auto", "openrouter", "gemini"] = "auto"
 class RunIn(_In):
     mode: str = Field(max_length=20)
     incident_id: str | None = Field(default=None, max_length=200)
@@ -37,6 +37,7 @@ class RunIn(_In):
     full_loop: bool = True
     investigate_anyway: bool = False
     suggest_only: bool = False
+    model: Literal["auto", "openrouter", "gemini"] = "auto"  # the model the agents of this run use
 
 
 class DecisionIn(_In):
@@ -78,6 +79,12 @@ def start_run(body: RunIn):
             judge.refund(kind)
         raise
 def _start_run(body: RunIn):
+    if body.model != "auto":  # refuse early, in plain words, instead of failing inside the run
+        from .investigator.provider import ProviderUnavailable, get_provider
+        try:
+            get_provider(choice=body.model)
+        except ProviderUnavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
     try:
         rep = None
         incident_id, replay_id = body.incident_id, None
@@ -85,7 +92,7 @@ def _start_run(body: RunIn):
             rep = replay.start(body.replay.dataset, body.replay.issue, body.replay.speed)
             incident_id, replay_id = rep["incident_id"], rep["id"]
         try:
-            run = service.start(body.mode, incident_id=incident_id, replay_id=replay_id, proposal_id=body.proposal_id, options={"heldout_petshop_cases": body.heldout_petshop_cases, "full_loop": body.full_loop, "investigate_anyway": body.investigate_anyway, "suggest_only": body.suggest_only}, investigator_version=body.investigator_version)
+            run = service.start(body.mode, incident_id=incident_id, replay_id=replay_id, proposal_id=body.proposal_id, options={"heldout_petshop_cases": body.heldout_petshop_cases, "full_loop": body.full_loop, "investigate_anyway": body.investigate_anyway, "suggest_only": body.suggest_only, "model": body.model}, investigator_version=body.investigator_version)
         except Exception:
             if rep:
                 replay.request_stop(rep["id"])
@@ -194,11 +201,12 @@ def live_replay(rid: str):
 @router.post("/api/live/replays", status_code=202)
 def start_live(body: ReplayIn):
     """Starts a replay and an orchestrator run in live mode on it."""
-    return start_run(RunIn(mode="live", replay=body, investigator_version=body.investigator_version, full_loop=body.full_loop))
+    return start_run(RunIn(mode="live", replay=body, investigator_version=body.investigator_version, full_loop=body.full_loop, model=body.model))
 
 
 @router.get("/api/orchestrator/budget")
-def budget(version: str | None = Query(default=None, max_length=40), heldout_petshop_cases: int = Query(default=0, ge=0, le=16)):
+def budget(version: str | None = Query(default=None, max_length=40), heldout_petshop_cases: int = Query(default=0, ge=0, le=16),
+           model: Literal["auto", "openrouter", "gemini"] = Query(default="auto")):
     """Free-model requests left today and what one full loop could need, so the screen can disable the loop when the budget is too low."""
     from .investigator import model_policy as mp
     from .investigator.provider import ProviderUnavailable, get_provider
@@ -206,7 +214,7 @@ def budget(version: str | None = Query(default=None, max_length=40), heldout_pet
     from .improvement import benchmark
     v = version or versions.active_version()
     try:
-        provider = get_provider()
+        provider = get_provider(choice=model)
     except ProviderUnavailable as exc:
         text = "No investigator model is set up on this machine." if "INCIDENTIQ_" in str(exc) else str(exc)[:200]
         return {"available": False, "reason": text, "version": v}
@@ -224,7 +232,7 @@ def budget(version: str | None = Query(default=None, max_length=40), heldout_pet
     remaining = free["remaining"]
     return {"available": True, "limited": True, "version": v, "model_id": provider.model_id, "estimate": est, "reserve": reserve, "remaining": remaining, "limit": free.get("limit"),
             "sufficient_for_loop": remaining >= est["total"] + reserve, "sufficient_for_investigation": remaining >= est["investigation_only"] + reserve,
-            "resets_at": "00:00 UTC"}
+            "resets_at": g.reset_words(provider)}
 
 
 @router.post("/api/live/replays/{rid}/stop")
