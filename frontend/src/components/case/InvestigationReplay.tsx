@@ -11,6 +11,7 @@ import { fmtClock, fmtDate, plural } from '@/lib/fmt'
 import { thoughtNote, type Replay, type ReplayStep } from '@/lib/replay'
 import { dur, ease, easeOut, palette } from '@/lib/theme'
 import { useCase } from './CaseContext'
+import { AnsweredBy } from '@/components/AnsweredBy'
 
 const SPEEDS = [1, 2, 4] as const
 const STEP_MS = 1900
@@ -255,7 +256,8 @@ export function InvestigationReplay() {
     <Card variant="filled" className="!p-0">
       <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3">
         <div className="min-w-0"><div className="text-title-m text-on-surface">Replay of a saved run</div>
-          <div className="text-body-s text-on-surface-variant">{fmtDate(run.created_at)} · {run.model_id} · investigator {run.agent_config_version}</div></div>
+          <div className="text-body-s text-on-surface-variant">{fmtDate(run.created_at)} · {run.model_id} · investigator {run.agent_config_version}</div>
+          {run.answered_by && run.answered_by.length > 0 && <div className="mt-1 text-body-s text-on-surface-variant"><AnsweredBy items={run.answered_by} pinnedProvider={run.provider} /></div>}</div>
         {runs.length > 1 && <Select aria-label="Saved run" value={run.id} onChange={e => setRunId(e.target.value)} className="w-[320px] max-w-full">
           {runs.map(r => <option key={r.id} value={r.id}>{fmtDate(r.created_at)} · {r.agent_config_version} · {classifyRun(r, evalByRun[r.id] ?? null).label}</option>)}</Select>}
       </div>

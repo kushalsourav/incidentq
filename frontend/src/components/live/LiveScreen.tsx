@@ -16,6 +16,8 @@ import { DraftPanel } from './DraftPanel'
 import { IncomingChart } from './IncomingChart'
 import { LiveGraph } from './LiveGraph'
 import { MakeActive } from './MakeActive'
+import { AnsweredBy } from '@/components/AnsweredBy'
+import { JudgeNote } from '@/components/StatusDetails'
 
 const SPEEDS = [1, 10, 30, 120]
 const hasMetricTools = (v?: { tools: string[] | null; tool_specs?: unknown[] } | null) => !!v && ((v.tools ?? []).some(t => t === 'rank_metric_changes' || t === 'compare_windows') || (v.tool_specs?.length ?? 0) > 0)
@@ -97,6 +99,7 @@ export function LiveScreen() {
   const used = candidates.filter(c => c.replayed).length
   return <div className="space-y-6">
     <PageHeader title="Live" supporting="A real dataset issue streams in. Rules watch it, an investigator agent looks into it, a referee judges the answer, and an improver agent may draft a better version. A person decides." />
+    <JudgeNote />
     <Card variant="outlined" className="space-y-3">
       {readOnly && <Banner icon={<Icon name="lock" />}>This is a read-only demo. Starting a replay is switched off, but saved runs replay below.</Banner>}
       <div className="flex flex-wrap items-center gap-3">
@@ -141,6 +144,7 @@ export function LiveScreen() {
             {anomaly && <p className="m-0">{anomaly.source === 'dataset_alarm' ? `An alarm from the dataset arrived at ${new Date(anomaly.window_start).toISOString().slice(11, 16)} UTC: ${anomaly.summary}.` : warningText(anomaly)} It says something changed, not why. The stream paused there, so the investigator saw only what had arrived.</p>}
             {investigated && <p className="m-0">{investigated.answer_status === 'diagnosed' ? 'The investigator named a cause' : investigated.answer_status === 'insufficient_evidence' ? 'The investigator said there was not enough evidence' : `The investigator ended without an answer (${investigated.failure_reason ?? investigated.status})`}
               {investigated.confidence != null && investigated.answer_status ? `, rating its own confidence ${Math.round(investigated.confidence * 100)}% (the model\u2019s own estimate).` : '.'}</p>}
+            {investigated && (investigated.answered_by?.length ?? 0) > 0 && <p className="m-0 text-body-s text-on-surface-variant"><AnsweredBy items={investigated.answered_by} pinnedProvider={investigated.pinned_provider} /></p>}
             {(() => { const j = lastOf(events, 'judge_result')?.data; return j ? <p className="m-0">The referee {j.scored ? (j.passed ? 'passed the answer' : 'did not pass the answer') : 'had nothing to score'}{j.note ? `. ${j.note}` : '.'}</p> : null })()}
             {outcome && <p className="m-0 font-medium">{OUTCOME_WORDS[outcome] ?? outcome}{finishedEv?.message && outcome !== 'activated' ? ` ${finishedEv.message}` : ''}</p>}
             {finishedEv?.technical && <details className="text-label-m text-on-surface-variant"><summary className="cursor-pointer">Technical details</summary><pre className="m-0 mt-1 whitespace-pre-wrap font-mono text-label-s">{String(finishedEv.technical)}</pre></details>}

@@ -9,6 +9,7 @@ import { EventChips } from './EventChip'
 import { linkCitations, parseTimeMs, type CitationLinks } from './xrayModel'
 import { formatUtc } from './xrayView'
 import { Select } from '@/components/ui'
+import { AnsweredBy } from '@/components/AnsweredBy'
 
 type ListState = { phase: 'loading' } | { phase: 'error'; message: string } | { phase: 'ready'; runs: Run[] }
 type DetailState = { phase: 'idle' } | { phase: 'loading' } | { phase: 'error'; message: string } | { phase: 'ready'; run: Run }
@@ -150,6 +151,8 @@ export function InvestigationLens({ incidentId, loadedIds, capped, selectedId, o
           <dt className="text-on-surface-variant">Model</dt><dd className="m-0">{run.provider} / {run.model_id}</dd>
           {run.served_models && run.served_models.length > 0 && <><dt className="text-on-surface-variant">Served model</dt>
             <dd className="m-0">{run.served_models.join(', ')}{run.upstream_providers && run.upstream_providers.length > 0 ? ` via ${run.upstream_providers.join(', ')}` : ''}</dd></>}
+          {run.answered_by && run.answered_by.length > 0 && <><dt className="text-on-surface-variant">Answered by</dt>
+            <dd className="m-0"><AnsweredBy items={run.answered_by} pinnedProvider={run.provider} /></dd></>}
           <dt className="text-on-surface-variant">Agent version</dt><dd className="m-0">{run.agent_config_version} <span className="text-on-surface-variant" title={`Setup fingerprint ${run.agent_config_hash}`}>(hover for fingerprint)</span></dd>
           <dt className="text-on-surface-variant">Saved</dt><dd className="m-0">{when(run.created_at)} UTC</dd>
           <dt className="text-on-surface-variant">Tokens</dt><dd className="m-0">{run.tokens_in != null || run.tokens_out != null ? `${run.tokens_in ?? '?'} in, ${run.tokens_out ?? '?'} out` : 'not recorded'}</dd>

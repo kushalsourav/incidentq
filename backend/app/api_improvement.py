@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
+from . import judge
 from .api_investigations import provider_source
 from .improvement import benchmark, proposals, versions
 from .investigator.provider import ProviderUnavailable
@@ -159,9 +160,12 @@ def start_benchmark(body: BenchmarkIn, background: BackgroundTasks, source=Depen
         provider = source.get(body.model_id) if body.model_id else source.get()
     except ProviderUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
+    counted = judge.reserve("loop")  # a benchmark spends as many model requests as a loop does, so judge mode counts it as one
     try:
         bm = benchmark.create(body.agent_version, provider, body.suite, body.split, body.max_cases)
     except (versions.VersionError, benchmark.BenchmarkError) as exc:
+        if counted:
+            judge.refund("loop")
         _err(exc)
     background.add_task(benchmark.execute, bm["id"], provider)
     return bm

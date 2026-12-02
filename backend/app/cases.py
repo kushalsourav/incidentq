@@ -37,10 +37,11 @@ def load_case_public(manifest_path: Path) -> dict:
 SEED_OFF_VALUES = {"off", "0", "false", "no"}
 def skip_heldout_seeding() -> bool:
     """True when held-out controlled cases must not be inserted at start-up.
-    Read-only or public-demo mode always skips them (INCIDENTIQ_SEED_HELDOUT cannot turn them back on there), because the
+    Read-only, public-demo or judge mode always skips them (INCIDENTIQ_SEED_HELDOUT cannot turn them back on there), because the
     demo snapshot is built without them. Outside that mode, INCIDENTIQ_SEED_HELDOUT=off (also 0, false, no) skips them
     too. Unset, or any other value, keeps the normal behaviour: all controlled cases are seeded."""
-    if readonly.enabled():
+    from . import judge
+    if readonly.enabled() or judge.enabled():
         return True
     return os.environ.get("INCIDENTIQ_SEED_HELDOUT", "").strip().lower() in SEED_OFF_VALUES
 def seed_controlled_cases() -> list[str]:

@@ -67,5 +67,6 @@ def run_investigator(incident_id: str, version: str, provider: ModelProvider, em
     answer = final.get("answer") or {}
     emit("agent_finished", node, agent="investigator", run_id=run["id"], status=final.get("status"), failure_reason=final.get("failure_reason"),
          answer_status=answer.get("status"), summary=_short(answer.get("summary") or "", 220), confidence=answer.get("confidence"),
+         answered_by=final.get("answered_by") or [], pinned_provider=final.get("provider"),
          confidence_note="The model's own estimate.")
     return run["id"]

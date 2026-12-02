@@ -2,7 +2,7 @@
 from __future__ import annotations
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from . import runs_store as rs
+from . import judge, runs_store as rs
 from .evaluation import service as evaluation_service
 from .evaluation.scoring import EVALUATOR_VERSION
 from .improvement.versions import VersionError, active_config, config_for
@@ -63,10 +63,13 @@ def start_investigation(incident_id: str, background: BackgroundTasks, source=De
     blocked = incident_problem(provider, incident)
     if blocked:
         raise HTTPException(403, blocked)
+    counted = judge.reserve("investigation")  # judge mode: a daily limit shared by all judges (429 with a plain message when reached)
     try:
         run = rs.create_run(incident_id, agent_config_version=config.version, agent_config_hash=config.config_hash, provider=provider.name,
                             model_id=provider.model_id, temperature=config.temperature, limits=config.limits.as_dict(), prompt_hash=config.prompt_hash)
     except rs.ActiveRunExists as exc:
+        if counted:
+            judge.refund("investigation")
         raise HTTPException(409, "An investigation is already queued or running for this incident") from exc
     background.add_task(execute_run, run["id"], provider, config)
     return run
@@ -151,7 +154,9 @@ def health_payload(source) -> dict:
     ok, reason = source.status()
     from .readonly import enabled as read_only
     from .api_model import model_status
+    from . import judge, keepalive
+    from .investigator import failover
     status = model_status()
     return {"status": "ok", "phase": "m5", "ai_investigator_available": ok and not read_only(), "ai_investigator_reason": "Read-only demo instance" if read_only() else reason,
-            "evaluator_version": EVALUATOR_VERSION, "read_only": read_only(),
+            "evaluator_version": EVALUATOR_VERSION, "read_only": read_only(), "keepalive": keepalive.status(), "judge": judge.status(), "providers": failover.status(),
             "model": {k: status[k] for k in ("policy", "model_id", "endpoint")} | {"verified": bool(status["verification"] and status["verification"]["ok"] and status["verification"]["fresh"])}}

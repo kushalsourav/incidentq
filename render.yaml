@@ -1,0 +1,70 @@
+# Render blueprint for the judge-mode backend. WRITTEN, NOT DEPLOYED: nothing here has been applied to a Render account.
+# One Docker web service on the free plan. The web app (Next.js) is deployed separately and reaches this service through its own
+# server-side proxy (INCIDENTIQ_API_URL on the web app's host), so the browser never talks to this address directly.
+#
+# Variables marked `sync: false` are not stored in this file: Render asks for their values when the blueprint is first applied. No real key
+# belongs in the repository.
+#
+# Open item before the first deploy: judge mode starts every time from the demo snapshot (scripts/demo/build_snapshot.py writes it under build/,
+# which is git-ignored, and .dockerignore excludes *.sqlite). The snapshot must be placed in the image at /snapshot/incidentiq.demo.sqlite by whatever
+# build route is chosen at deploy time. Without it the server refuses to start, by design.
+services:
+  - type: web
+    name: incidentiq-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /ping
+    autoDeploy: false
+    envVars:
+      # Render routes traffic to $PORT; the image listens on 8000.
+      - key: PORT
+        value: "8000"
+      # Judge mode: reading is open, every write needs the code; limits are shared by all judges; the database restarts from the snapshot.
+      - key: INCIDENTIQ_JUDGE_MODE
+        value: "on"
+      - key: INCIDENTIQ_JUDGE_CODE
+        sync: false
+      - key: INCIDENTIQ_JUDGE_LOOPS_PER_DAY
+        value: "8"
+      - key: INCIDENTIQ_JUDGE_INVESTIGATIONS_PER_DAY
+        value: "40"
+      - key: INCIDENTIQ_DEMO_SNAPSHOT_FILE
+        value: /snapshot/incidentiq.demo.sqlite
+      - key: INCIDENTIQ_DB_PATH
+        value: /data/incidentiq.sqlite
+      - key: INCIDENTIQ_SCHEDULER
+        value: "off"
+      # Primary model: OpenRouter, one fixed ':free' model.
+      - key: INCIDENTIQ_MODEL_PROVIDER
+        value: openai_compatible
+      - key: INCIDENTIQ_MODEL_BASE_URL
+        value: https://openrouter.ai/api/v1
+      - key: INCIDENTIQ_MODEL_ID
+        value: nvidia/nemotron-3.5-super-vl:free
+      - key: INCIDENTIQ_MODEL_API_KEY
+        sync: false
+      - key: INCIDENTIQ_MODEL_RPM
+        value: "20"
+      - key: INCIDENTIQ_MODEL_RPD
+        value: "1000"
+      # Fallback: Google AI Studio (Gemini), used only after OpenRouter. The acknowledgement states the keys belong to free-tier projects
+      # (no billing attached); the owner types it when applying the blueprint.
+      - key: INCIDENTIQ_FALLBACK_API_KEYS
+        sync: false
+      - key: INCIDENTIQ_GOOGLE_FREE_TIER_ACK
+        sync: false
+      - key: INCIDENTIQ_FALLBACK_MODEL_ID
+        value: gemini-3.5-flash-lite
+      - key: INCIDENTIQ_FALLBACK_REASONING_EFFORT
+        value: low
+      - key: INCIDENTIQ_FALLBACK_RPM
+        value: "10"
+      - key: INCIDENTIQ_FALLBACK_RPD
+        value: "250"
+      # Public address of the web app, so the backend accepts it as a browser origin (comma-separated for more than one).
+      - key: INCIDENTIQ_ALLOWED_ORIGINS
+        sync: false
+      # The keep-alive needs no setting: Render provides RENDER_EXTERNAL_URL, and the backend then pings <that address>/ping every 5 to 10 minutes.
+      # Set INCIDENTIQ_KEEPALIVE=off to turn it off.

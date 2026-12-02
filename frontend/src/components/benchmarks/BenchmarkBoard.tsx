@@ -10,6 +10,7 @@ import { useElementWidth } from '@/components/ui/Chart'
 import { Icon } from '@/components/ui/icons'
 import type { AgentVersions, Benchmark, Comparison, Proposal } from '@/lib/api'
 import { api, postJson } from '@/lib/api'
+import { judgeFetch } from '@/lib/judgeCode'
 import { guardPreview, guardReason, headline, latestByVersion, meanScore, moves, movesSentence, pctRight, rightCount, SECTIONS, tileOutcome, versionOrder, type Section } from '@/lib/benchmarks'
 import { cachedGet, clearCaseCache, listTitle } from '@/lib/cases'
 import { moveOf, type Move, type Outcome, type OutcomeKind } from '@/lib/outcome'
@@ -188,7 +189,7 @@ export function BenchmarkBoard() {
     if (!state.promo) return
     setBusy(true); setMsg(null)
     try {
-      const res = await fetch(`/api/agent-versions/${encodeURIComponent(state.promo.cand)}/activate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ baseline_benchmark_id: state.promo.base.id, candidate_benchmark_id: state.promo.candB.id, reason: reason.trim() || undefined }) })
+      const res = await judgeFetch(`/api/agent-versions/${encodeURIComponent(state.promo.cand)}/activate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ baseline_benchmark_id: state.promo.base.id, candidate_benchmark_id: state.promo.candB.id, reason: reason.trim() || undefined }) })
       const body = await res.json().catch(() => ({}))
       if (res.ok) { setMsg({ ok: true, text: `${state.promo.cand} is now the investigator that new runs use.` }); clearCaseCache(); setTick(t => t + 1) }
       else { const d = body.detail; setMsg({ ok: false, text: typeof d === 'string' ? d : d?.message ?? 'The guard refused this promotion.', reasons: Array.isArray(d?.reasons) ? d.reasons.map(guardReason) : [] }) }

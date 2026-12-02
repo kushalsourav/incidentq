@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
+from . import judge
 from .api_investigations import provider_source
 from .benchmark_dir import EXTERNAL_DIR, PUBLIC_DIR
 from .datasets import loghub, petshop
@@ -115,7 +116,7 @@ def import_loghub(body: LoghubImportIn):
 
 @router.get("/api/sources")
 def list_sources():
-    return {"items": [_public(s) for s in mon.list_sources()], "scheduler": os.environ.get("INCIDENTIQ_SCHEDULER", "off").lower() == "on"}
+    return {"items": [_public(s) for s in mon.list_sources()], "scheduler": os.environ.get("INCIDENTIQ_SCHEDULER", "off").lower() == "on" and not judge.enabled()}
 
 
 def _public(s: dict) -> dict:

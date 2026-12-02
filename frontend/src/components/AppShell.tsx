@@ -7,8 +7,12 @@ import { LayoutGroup, motion } from '@/components/motion'
 import { Button, Chip, CountBadge, Dialog, IconButton, cx } from '@/components/ui'
 import { listTitle } from '@/lib/cases'
 import { hrefFor, parsePath } from '@/lib/nav'
+import { getBudget } from '@/lib/live'
 import { dur, ease } from '@/lib/theme'
 import { useApp } from './AppProvider'
+import { JudgeGate } from './JudgeGate'
+import { ServerWake } from './ServerWake'
+import { StatusDetails } from './StatusDetails'
 import { PageContainer, useWindowClass } from './shell'
 import { emitTour, GuidedTour } from './tour/GuidedTour'
 
@@ -30,8 +34,8 @@ type Dest = { id: 'start' | 'cases' | 'benchmarks' | 'lab'; label: string; icon:
 function NavItem({ d, active, variant, onClick, badge }: { d: Dest; active: boolean; variant: 'rail' | 'drawer' | 'bar'; onClick?: () => void; badge?: number | null }) {
   const common = 'state-layer relative no-underline hover:no-underline'
   const icon = <span className={cx('relative grid place-items-center rounded-full transition-colors duration-200', variant === 'drawer' ? 'size-6' : 'h-8 w-16', active && variant !== 'drawer' && 'bg-secondary-container text-on-secondary-container')}><Icon name={d.icon} fill={active} />{!!badge && <CountBadge count={badge} className="absolute -right-0 -top-0" />}</span>
-  if (variant === 'drawer') return <Link href={d.href} onClick={onClick} aria-current={active ? 'page' : undefined} className={cx(common, 'flex h-14 items-center gap-3 rounded-full px-4 text-label-l', active ? 'bg-secondary-container text-on-secondary-container' : 'text-on-surface-variant')}>{icon}{d.label}</Link>
-  return <Link href={d.href} onClick={onClick} aria-current={active ? 'page' : undefined} className={cx(common, 'flex flex-1 flex-col items-center gap-1 rounded-md py-1 text-label-m', active ? 'text-on-surface' : 'text-on-surface-variant')}>{icon}{d.label}</Link>
+  if (variant === 'drawer') return <Link href={d.href} onClick={onClick} aria-current={active ? 'page' : undefined} className={cx(common, 'flex h-14 items-center gap-3 rounded-full pl-6 pr-4 text-label-l', active ? 'bg-secondary-container text-on-secondary-container' : 'text-on-surface-variant')}>{icon}{d.label}</Link>
+  return <Link href={d.href} onClick={onClick} aria-current={active ? 'page' : undefined} className={cx(common, 'flex w-full flex-1 flex-col items-center gap-1 rounded-md py-1 text-center text-label-m', active ? 'text-on-surface' : 'text-on-surface-variant')}>{icon}{d.label}</Link>
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -43,6 +47,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [theme, cycleTheme] = useTheme()
   const [statusOpen, setStatusOpen] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState<boolean | null>(null)
+  const [budgetLow, setBudgetLow] = useState(false)
   const routeIncident = 'incidentId' in route ? route.incidentId : undefined
   const activeId = (routeIncident && incidents.some(i => i.id === routeIncident) ? routeIncident : incidents[0]?.id) ?? ''
   const incident = incidents.find(i => i.id === routeIncident)
@@ -81,35 +86,42 @@ export function AppShell({ children }: { children: ReactNode }) {
   const nav: 'bar' | 'rail' | 'drawer' = wc === 'compact' ? 'bar' : wc === 'medium' || wc === 'expanded' ? 'rail' : drawerOpen === false ? 'rail' : drawerOpen === true || wc === 'xlarge' ? 'drawer' : 'rail'
   const canToggleDrawer = wc === 'large' || wc === 'xlarge'
   const toggleDrawer = () => setDrawerOpen(o => { const cur = o ?? (wc === 'xlarge'); return !cur })
-  const refresh = () => { void reload(); refreshStats(); refreshNotifications() }
+  const checkBudget = useCallback(() => { getBudget().then(b => setBudgetLow(!!b.available && !!b.limited && b.sufficient_for_investigation === false)).catch(() => setBudgetLow(false)) }, [])
+  useEffect(() => { if (connected) checkBudget(); else setBudgetLow(false) }, [connected, checkBudget])
+  const refresh = () => { void reload(); refreshStats(); refreshNotifications(); checkBudget() }
   const axis = route.screen === 'case' ? 'z' : 'x'
 
-  const statusIcon = <span className={cx('size-3 rounded-full', connected ? 'bg-success' : 'bg-warning')} />
+  const statusIcon = <Icon name="check_circle" fill className={!connected ? 'text-error' : budgetLow ? 'text-warning' : 'text-success'} />
   const themeIcon = theme === 'light' ? 'light_mode' : theme === 'dark' ? 'dark_mode' : 'brightness_auto'
 
   return <LayoutGroup>
     <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-sm focus:bg-primary focus:px-4 focus:py-2 focus:text-on-primary">Skip to content</a>
-    <header className="sticky top-0 z-30 flex h-16 items-center gap-2 bg-surface px-4 min-[600px]:px-6">
-      {nav !== 'bar' && (canToggleDrawer ? <IconButton icon={<Icon name="menu" />} label={nav === 'drawer' ? 'Collapse navigation' : 'Expand navigation'} onClick={toggleDrawer} /> : null)}
-      <Link href="/" aria-label="IncidentIQ, start" className="flex items-center gap-2 text-on-surface no-underline hover:no-underline"><span className="grid size-8 place-items-center rounded-sm bg-primary text-on-primary"><Icon name="monitor_heart" size={20} /></span>
-        <span className="text-title-l max-[420px]:hidden">IncidentIQ</span></Link>
-      <nav aria-label="Breadcrumb" className="ml-2 flex min-w-0 items-center gap-1 text-body-m text-on-surface-variant">
-        <span className="text-outline-variant">/</span>
-        {route.screen === 'case' ? <><Link href="/cases" className="text-on-surface-variant hover:text-on-surface">Cases</Link><Icon name="chevron_right" size={18} /><span className="truncate text-on-surface">{incident ? listTitle(incident) : 'Case'}</span></>
-          : inLab ? <>{onMachine ? <span>Lab</span> : <Link href="/lab" className="text-on-surface-variant hover:text-on-surface">Lab</Link>}<Icon name="chevron_right" size={18} /><span className="truncate text-on-surface">{pageTitle}</span></> : <span className="truncate text-on-surface">{pageTitle}</span>}
-      </nav>
-      <div className="ml-auto flex items-center gap-1">
-        {readOnly && <Chip variant="assist" icon={<Icon name="visibility" size={18} />} className="mr-2 max-[900px]:hidden">Read-only demo · replays of saved runs</Chip>}
-        <span className="relative"><IconButton icon={<Icon name="notifications" />} label={unread ? `Notifications, ${unread} unread` : 'Notifications'} onClick={() => router.push('/notifications')} />
-          {!!unread && <span className="pointer-events-none absolute right-1 top-1"><CountBadge count={unread > 99 ? '99+' : unread} /></span>}</span>
-        <IconButton icon={<Icon name="search" />} label="Search cases" onClick={() => { if (pathname !== '/cases') router.push('/cases#search'); else window.dispatchEvent(new Event('iiq:search')) }} />
-        <IconButton icon={<Icon name={themeIcon} />} label={`Theme: ${theme}. Switch`} onClick={cycleTheme} />
-        <IconButton icon={statusIcon} label={connected ? 'System status: connected' : 'System status: disconnected'} onClick={() => setStatusOpen(true)} />
+    <header className="sticky top-0 z-30 flex h-16 items-center bg-surface">
+      {nav !== 'bar' && <div className={cx('hidden h-full shrink-0 items-center transition-[width] duration-300 min-[600px]:flex', nav === 'drawer' ? 'w-[280px]' : 'w-24')} style={{ transitionTimingFunction: 'var(--md-ease-emphasized)' }}>
+        {canToggleDrawer && <div className="grid w-24 shrink-0 place-items-center"><IconButton icon={<Icon name="menu" />} label={nav === 'drawer' ? 'Collapse navigation' : 'Expand navigation'} onClick={toggleDrawer} /></div>}</div>}
+      <div className="flex h-full min-w-0 flex-1">
+        <div className={cx('mx-auto flex h-full min-w-0 flex-1 items-center px-4 min-[600px]:px-6', compact ? 'max-w-none' : 'max-w-[1440px]')}>
+          <Link href="/" aria-label="IncidentIQ, start" className="flex shrink-0 items-center gap-2 text-on-surface no-underline hover:no-underline"><span className="grid size-8 place-items-center rounded-sm bg-primary text-on-primary"><Icon name="monitor_heart" size={20} /></span>
+            <span className="text-title-l max-[420px]:hidden">IncidentIQ</span></Link>
+          <nav aria-label="Breadcrumb" className="flex min-w-0 items-center text-body-m text-on-surface-variant">
+            <span className="mx-2 text-body-m text-on-surface-variant">/</span>
+            {route.screen === 'case' ? <><Link href="/cases" className="text-on-surface-variant hover:text-on-surface">Cases</Link><Icon name="chevron_right" size={18} className="mx-1" /><span className="truncate text-on-surface">{incident ? listTitle(incident) : 'Case'}</span></>
+              : inLab ? <>{onMachine ? <span>Lab</span> : <Link href="/lab" className="text-on-surface-variant hover:text-on-surface">Lab</Link>}<Icon name="chevron_right" size={18} className="mx-1" /><span className="truncate text-on-surface">{pageTitle}</span></> : <span className="truncate text-on-surface">{pageTitle}</span>}
+          </nav>
+          <div className="ml-auto flex shrink-0 items-center gap-1 pl-2">
+            {readOnly && <Chip variant="assist" icon={<Icon name="visibility" size={18} />} className="mr-2 max-[900px]:hidden">Read-only demo · replays of saved runs</Chip>}
+            <span className="relative"><IconButton icon={<Icon name="notifications" />} label={unread ? `Notifications, ${unread} unread` : 'Notifications'} onClick={() => router.push('/notifications')} />
+              {!!unread && <span className="pointer-events-none absolute right-1 top-1"><CountBadge count={unread > 99 ? '99+' : unread} /></span>}</span>
+            <IconButton icon={<Icon name="search" />} label="Search cases" onClick={() => { if (pathname !== '/cases') router.push('/cases#search'); else window.dispatchEvent(new Event('iiq:search')) }} />
+            <IconButton icon={<Icon name={themeIcon} />} label={`Theme: ${theme}. Switch`} onClick={cycleTheme} />
+            <IconButton icon={statusIcon} label={!connected ? 'System status: disconnected' : budgetLow ? 'System status: connected, free-model requests are low' : 'System status: connected'} onClick={() => setStatusOpen(true)} />
+          </div>
+        </div>
       </div>
     </header>
 
     <div className="flex">
-      {nav !== 'bar' && <aside aria-label="Primary" className={cx('sticky top-16 hidden h-[calc(100vh-4rem)] shrink-0 flex-col gap-1 overflow-y-auto bg-surface px-3 pb-4 transition-[width] duration-300 min-[600px]:flex', nav === 'drawer' ? 'w-[280px]' : 'w-20 items-center pt-2')} style={{ transitionTimingFunction: 'var(--md-ease-emphasized)' }}>
+      {nav !== 'bar' && <aside aria-label="Primary" className={cx('sticky top-16 hidden h-[calc(100vh-4rem)] shrink-0 flex-col gap-1 overflow-y-auto bg-surface pb-4 transition-[width] duration-300 min-[600px]:flex', nav === 'drawer' ? 'w-[280px] px-3' : 'w-24 items-center px-1 pt-2')} style={{ transitionTimingFunction: 'var(--md-ease-emphasized)' }}>
         {dests.map(d => <div key={d.id} className={nav === 'rail' ? 'w-full' : ''}>
           <NavItem d={d} active={activeDest === d.id} variant={nav === 'drawer' ? 'drawer' : 'rail'}  />
         </div>)}
@@ -138,9 +150,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           <li>{health.ai_investigator_available ? <>Investigator model: <span className="font-mono text-body-s text-on-surface">{model?.model_id ?? 'configured'}</span></> : (health.ai_investigator_reason ?? 'No investigator model configured.')}</li>
           {model && <li>Model policy: {model.policy === 'free_only' ? 'free models only' : model.policy}{model.verified ? ', verified' : ', not verified'}</li>}
           <li>Judge version {health.evaluator_version}</li></ul>}
+        {health && <StatusDetails health={health} />}
         <p className="m-0 text-body-s">{readOnly ? 'This is a read-only demo. Saved runs are replayed; nothing here calls a model or changes data.' : 'Local build. The service has no sign-in, so keep it on your own machine. Model settings are read by the backend from its own configuration.'}</p>
       </div>
     </Dialog>
     <GuidedTour />
+    <ServerWake />
+    <JudgeGate />
   </LayoutGroup>
 }

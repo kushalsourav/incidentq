@@ -5,7 +5,7 @@ import 'server-only'
  *
  * - The backend address comes from INCIDENTIQ_API_URL at request time and never reaches browser code.
  * - Only GET and POST are forwarded, only to /api/* and /health (see the route handlers that call this).
- * - Only content-type and accept are forwarded: no cookies, no Authorization, no client-supplied host or forwarding headers.
+ * - Only content-type, accept and x-judge-code are forwarded: no cookies, no Authorization, no client-supplied host or forwarding headers.
  * - Redirects are not followed and the backend's response headers are reduced to content-type.
  */
 
@@ -34,7 +34,8 @@ export function maxBodyBytes(env: Record<string, string | undefined> = process.e
   const n = Number(env.INCIDENTIQ_MAX_BODY_BYTES ?? 3 * 1024 * 1024)
   return Number.isFinite(n) && n >= 1024 ? n : 3 * 1024 * 1024
 }
-const FORWARDED_REQUEST_HEADERS = ['content-type', 'accept']
+/** x-judge-code is the shared code of a judge-mode instance; the backend checks it, this proxy only passes it on. */
+const FORWARDED_REQUEST_HEADERS = ['content-type', 'accept', 'x-judge-code']
 
 /** Build the backend path for an /api/* request. Rejects traversal and empty segments. */
 export function apiPathFromSegments(segments: string[] | undefined): string | null {

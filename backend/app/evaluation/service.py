@@ -169,8 +169,9 @@ def is_heldout_evaluation(d: dict) -> bool:
 
 
 def _hide_heldout() -> bool:
+    from ..judge import enabled as judge_mode
     from ..readonly import enabled as read_only
-    return read_only() or os.environ.get("INCIDENTIQ_HIDE_HELDOUT_LABELS", "off").lower() in ("on", "1", "true", "yes")
+    return read_only() or judge_mode() or os.environ.get("INCIDENTIQ_HIDE_HELDOUT_LABELS", "off").lower() in ("on", "1", "true", "yes")
 
 
 # Statuses and failure codes that can only occur for some expected outcomes. Serving them for a held-out case would reveal the outcome.

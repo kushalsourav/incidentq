@@ -1,12 +1,16 @@
 """Local FastAPI app. Unauthenticated; NOT production hardened or publicly deployable."""
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import os
 from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
+from . import judge, keepalive
 from .envfile import load_env_file
 from .api_graph import router as graph_router
 from .api_improvement import router as improvement_router
@@ -30,6 +34,8 @@ from .store import count_evidence, get_incident, initialize, list_evidence, list
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     load_env_file()  # optional backend/.env; real environment variables win
+    judge.seed_database()  # judge mode only: every start begins from the demo snapshot (raises, and the server does not start, if there is none)
+    keepalive.install_log_filter()  # /ping is not written to the request log
     initialize()
     recover_interrupted()
     recover_benchmarks()
@@ -41,18 +47,26 @@ async def lifespan(app: FastAPI):
     task = None
     from .monitoring import scheduler
     if scheduler.enabled():
-        import asyncio
         task = asyncio.create_task(scheduler.run_forever(provider_source))
+    # Last, so it never delays start-up. It touches nothing but its own public address.
+    keepalive_task = asyncio.create_task(keepalive.run_forever()) if keepalive.enabled() else None
     yield
-    if task:
-        task.cancel()
+    for running in (keepalive_task, task):
+        if running:
+            running.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await running
 
 
 app = FastAPI(title="IncidentIQ Local API", version="0.2.0", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"], allow_credentials=False, allow_methods=["GET", "POST"], allow_headers=["*"])
-
-
+def allowed_origins() -> list[str]:
+    """The local development origins plus the comma-separated INCIDENTIQ_ALLOWED_ORIGINS (for example the public address of the web app)."""
+    local = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    extra = [o.strip().rstrip("/") for o in os.environ.get("INCIDENTIQ_ALLOWED_ORIGINS", "").split(",") if o.strip() and o.strip() != "*"]
+    return local + [o for o in extra if o not in local]
+app.add_middleware(CORSMiddleware, allow_origins=allowed_origins(), allow_credentials=False, allow_methods=["GET", "POST"], allow_headers=["*"])
 app.add_middleware(ReadOnlyMiddleware)
+app.add_middleware(judge.JudgeCodeMiddleware)  # judge mode: every write needs the judge code; checked before any body is read
 app.add_middleware(BodyLimitMiddleware)  # outermost: runs before read-only and before any body parsing
 app.include_router(investigations_router)
 app.include_router(incidents_router)
@@ -65,6 +79,14 @@ app.include_router(outage_router)
 app.include_router(import_router)
 
 
+@app.get("/ping", include_in_schema=False)
+async def ping():
+    """Liveness for the host's health check and the keep-alive. No database, no model, no auth, and not written to the request log."""
+    return {"ok": True}
+@app.post("/api/judge/check")
+def judge_check():
+    """Reached only with a valid judge code (or outside judge mode). The web app uses it to test a code before it keeps it for the session."""
+    return {"ok": True, "judge_mode": judge.enabled()}
 @app.get("/health")
 def health(source=Depends(provider_source)):
     return health_payload(source)

@@ -29,7 +29,9 @@ def _to_wire(messages: Sequence[BaseMessage]) -> list[dict]:
         elif isinstance(m, AIMessage):
             item: dict[str, Any] = {"role": "assistant", "content": str(m.content) if m.content else None}
             if m.tool_calls:
-                item["tool_calls"] = [{"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": json.dumps(c["args"], sort_keys=True, default=str)}} for c in m.tool_calls]
+                extras = m.additional_kwargs.get("tool_extra_content") or {}  # e.g. Gemini thought signatures, kept per tool call id and sent back unchanged
+                item["tool_calls"] = [{"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": json.dumps(c["args"], sort_keys=True, default=str)},
+                                       **({"extra_content": extras[c["id"]]} if extras.get(c["id"]) else {})} for c in m.tool_calls]
             out.append(item)
         elif isinstance(m, ToolMessage):
             out.append({"role": "tool", "tool_call_id": m.tool_call_id, "content": str(m.content)})
@@ -76,8 +78,10 @@ class ProviderChatModel(BaseChatModel):
                 except json.JSONDecodeError:
                     args = {}
             tool_calls = [{"id": response.tool_call.id, "name": response.tool_call.name, "args": args, "type": "tool_call"}]
-        msg = AIMessage(content=response.content or "", tool_calls=tool_calls, response_metadata={"finish_reason": response.finish_reason, "served_model": response.served_model,
-                                                                                              "tokens_in": response.tokens_in, "tokens_out": response.tokens_out})
+        extras = {response.tool_call.id: response.tool_call.extra_content} if response.tool_call is not None and getattr(response.tool_call, "extra_content", None) else {}
+        msg = AIMessage(content=response.content or "", tool_calls=tool_calls, additional_kwargs={"tool_extra_content": extras} if extras else {},
+                        response_metadata={"finish_reason": response.finish_reason, "served_model": response.served_model, "tokens_in": response.tokens_in, "tokens_out": response.tokens_out,
+                                           "model_provider": getattr(response, "model_provider", None), "key_slot": getattr(response, "key_slot", None)})
         if self.on_call:
             self.on_call(self.budget["n"], response)
         return ChatResult(generations=[ChatGeneration(message=msg)])

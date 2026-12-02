@@ -4,6 +4,7 @@ import { Banner, Button, Dialog, TextField } from '@/components/ui'
 import { Icon } from '@/components/ui/icons'
 import { api, ApiError, type Benchmark } from '@/lib/api'
 import { guardReason } from '@/lib/benchmarks'
+import { judgeFetch } from '@/lib/judgeCode'
 
 type Pair = { baseline: Benchmark; candidate: Benchmark; label: string }
 /** Finds the newest finished benchmarks of the active and the chosen version on the same cases. */
@@ -31,7 +32,7 @@ export function MakeActive({ active, candidate, open, onClose, onDone }: { activ
     if (!pair) return
     setBusy(true); setResult(null)
     try {
-      const res = await fetch(`/api/agent-versions/${encodeURIComponent(candidate)}/activate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ baseline_benchmark_id: pair.baseline.id, candidate_benchmark_id: pair.candidate.id, reason: reason.trim() || undefined }) })
+      const res = await judgeFetch(`/api/agent-versions/${encodeURIComponent(candidate)}/activate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ baseline_benchmark_id: pair.baseline.id, candidate_benchmark_id: pair.candidate.id, reason: reason.trim() || undefined }) })
       const body = await res.json().catch(() => ({}))
       if (res.ok) { setResult({ ok: true, text: `${candidate} is now the version new runs use.` }); onDone() }
       else { const d = body.detail; setResult({ ok: false, text: typeof d === 'string' ? d : d?.message ?? 'The gate refused.', reasons: Array.isArray(d?.reasons) ? d.reasons.map(guardReason) : [] }) }

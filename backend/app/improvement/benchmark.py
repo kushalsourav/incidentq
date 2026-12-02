@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from .. import runs_store as rs
 from ..evaluation import service as evaluation_service
 from ..investigator import model_policy as mp
+from ..investigator.failover import pinned
 from ..investigator.provider import ModelProvider
 from ..investigator.runner import execute_run
 from ..store import connect
@@ -36,6 +37,7 @@ SPLITS = ("dev", "heldout")
 
 
 def create(agent_version: str, provider: ModelProvider, suite: str = "controlled", split: str | None = None, max_cases: int | None = None) -> dict:
+    provider = pinned(provider)  # a benchmark is measured on the one pinned model, never on a failover provider
     if suite not in SUITES:
         raise BenchmarkError("invalid", f"suite must be one of {', '.join(SUITES)}")
     if split is not None and split not in SPLITS:
@@ -120,6 +122,7 @@ def _set_case(bid: str, incident: str, **fields) -> None:
 
 def execute(bid: str, provider: ModelProvider) -> None:
     """Runs cases sequentially. Any per-case problem is recorded on that case; the benchmark still completes."""
+    provider = pinned(provider)
     bm = get(bid)
     if not bm or bm["status"] != "running":
         return

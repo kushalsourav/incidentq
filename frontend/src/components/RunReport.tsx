@@ -2,6 +2,7 @@
 
 import type { Run } from '@/lib/api'
 import { ChipList, EvidenceChip } from './EvidenceChip'
+import { AnsweredBy } from './AnsweredBy'
 
 const STATUS_TEXT: Record<string, string> = {
   queued: 'Waiting to start', running: 'Running', succeeded: 'Succeeded', failed: 'Failed', timed_out: 'Timed out', limit_reached: 'Limit reached', cancelled: 'Cancelled',
@@ -30,6 +31,7 @@ export function RunReport({ run }: { run: Run }) {
       {run.served_models && run.served_models.length > 0 && <small className="muted" aria-label="Served model">
         served by {run.served_models.join(', ')}{run.upstream_providers && run.upstream_providers.length > 0 && <> via {run.upstream_providers.join(', ')}</>}
         {run.cost_total != null && <> · reported cost {run.cost_total}</>}</small>}
+      {run.answered_by && run.answered_by.length > 0 && <small className="muted" aria-label="Answered by"><AnsweredBy items={run.answered_by} pinnedProvider={run.provider} /></small>}
       {!active && <small className="muted" aria-label="Saved run notice">Saved run of {run.model_id}, read from the stored record. This page does not call a model and is not a live investigation.</small>}
     </div>
     {!a && <p className="empty">{active ? 'Investigation in progress. Steps appear below as they are saved.' : 'This run produced no diagnosis. Nothing has been inferred in its place.'}</p>}

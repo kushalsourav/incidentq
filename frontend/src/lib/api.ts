@@ -2,6 +2,7 @@
  * The browser always calls its own origin. Next.js (next.config.ts) proxies /api/* and /health to FastAPI, so the
  * backend address is server-side configuration (INCIDENTIQ_API_URL) and never reaches client code.
  */
+import { judgeFetch } from './judgeCode'
 export const API = ''
 
 export type Provenance = { dataset?: string; authentic?: boolean; upstream?: string; commit?: string; path?: string; license?: string; terms?: string; citation?: string | string[]; labels?: string; labels_excluded?: string; untimed_records?: number; location?: string; split?: string; live_source_id?: string }
@@ -9,7 +10,13 @@ export type Incident = { id: string; title: string; source_kind: string; status:
 export type Evidence = { id: string; timestamp: string | null; ts_utc?: string | null; service: string; level: string; message: string; source_file: string; source_line: number; source_alias?: string; kind?: string; incident_id?: string; attributes?: string }
 /** Response of GET /api/incidents/{id}/evidence (bounded, paginated; `truncated` is true when rows remain after this page). */
 export type EvidencePage = { items: Evidence[]; total: number; limit: number; offset: number; truncated: boolean }
-export type Health = { status: string; phase: string; ai_investigator_available: boolean; ai_investigator_reason: string | null; evaluator_version: string; read_only?: boolean }
+export type QuotaSlot = { provider: string; slot: number; day_limit: number | null; day_remaining: number | null; minute_limit: number | null; minute_remaining: number | null; resting_until: string | null; resting_reason: string | null }
+export type Health = {
+  status: string; phase: string; ai_investigator_available: boolean; ai_investigator_reason: string | null; evaluator_version: string; read_only?: boolean
+  keepalive?: { enabled: boolean; interval_seconds: number | null; last_ping_at: string | null; last_result: string | null; reason: string | null }
+  judge?: { enabled: boolean; code_configured?: boolean; usage?: { loop: { used: number; limit: number }; investigation: { used: number; limit: number } }; note?: string }
+  providers?: { primary_configured: boolean; fallback: { configured: boolean; enabled: boolean; model_id: string | null; keys: number; problems: string[] }; slots: QuotaSlot[] }
+}
 
 export type Hypothesis = { statement: string; stance: 'supported' | 'rejected' | 'unresolved'; evidence_ids: string[] }
 export type Claim = { text: string; evidence_ids: string[] }
@@ -25,6 +32,7 @@ export type Run = {
   agent_config_version: string; agent_config_hash: string; provider: string; model_id: string; temperature: number | null
   limits: Record<string, number>; prompt_hash: string; tokens_in: number | null; tokens_out: number | null
   served_models?: string[]; upstream_providers?: string[]; cost_total?: number | null
+  answered_by?: { provider: string; model: string; key_slot?: number | null; turns?: number }[]
   answer: Answer | null; citation_errors: CitationError[]; content_hash: string | null
   citations?: { ref: string; evidence_id: string; valid: number }[]; latest_evaluation?: EvalSummary | null
 }
@@ -50,7 +58,7 @@ export class ApiError extends Error {
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response
-  try { res = await fetch(`${API}${path}`, init) } catch (e) { throw new ApiError(`Could not reach the API: ${String(e)}`, 0) }
+  try { res = await judgeFetch(`${API}${path}`, init) } catch (e) { throw new ApiError(`Could not reach the API: ${String(e)}`, 0) }
   let body: unknown = null
   try { body = await res.json() } catch { /* non-JSON body */ }
   if (!res.ok) {

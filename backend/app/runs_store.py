@@ -72,7 +72,7 @@ def _content_hash(steps: list[dict], answer_json: str | None, status: str) -> st
 def finish_run(run_id: str, status: str, *, failure_reason: str | None = None, answer: dict | None = None,
                citations: list[tuple[str, str, bool]] | None = None, citation_errors: list[dict] | None = None,
                tokens_in: int | None = None, tokens_out: int | None = None, served_models: list[str] | None = None,
-               upstream_providers: list[str] | None = None, cost_total: float | None = None) -> None:
+               upstream_providers: list[str] | None = None, cost_total: float | None = None, answered_by: list[dict] | None = None) -> None:
     if status not in TERMINAL:
         raise ValueError(f"{status} is not a terminal status")
     answer_json = json.dumps(answer, sort_keys=True, ensure_ascii=False) if answer is not None else None
@@ -81,9 +81,9 @@ def finish_run(run_id: str, status: str, *, failure_reason: str | None = None, a
     with connect() as conn:
         cur = conn.execute(
             "UPDATE investigation_runs SET status=?, failure_reason=?, finished_at=?, answer_json=?, citation_errors_json=?, tokens_in=?, tokens_out=?, content_hash=?, "
-            "served_models_json=?, upstream_providers_json=?, cost_total=? WHERE id=? AND status IN ('queued','running')",
+            "served_models_json=?, upstream_providers_json=?, cost_total=?, answered_by_json=? WHERE id=? AND status IN ('queued','running')",
             (status, failure_reason, now(), answer_json, json.dumps(citation_errors or []), tokens_in, tokens_out, digest,
-             json.dumps(sorted(set(served_models or []))), json.dumps(sorted(set(upstream_providers or []))), cost_total, run_id))
+             json.dumps(sorted(set(served_models or []))), json.dumps(sorted(set(upstream_providers or []))), cost_total, json.dumps(answered_by or []), run_id))
         if cur.rowcount != 1:
             raise RunNotActive(run_id)
         for ref, evidence_id, valid in citations or []:
@@ -104,6 +104,7 @@ def get_run(run_id: str) -> dict | None:
     d["citation_errors"] = json.loads(d.pop("citation_errors_json"))
     d["served_models"] = json.loads(d.pop("served_models_json", None) or "[]")
     d["upstream_providers"] = json.loads(d.pop("upstream_providers_json", None) or "[]")
+    d["answered_by"] = json.loads(d.pop("answered_by_json", None) or "[]")  # [{provider, model, key_slot, turns}]; the slot is a number, never a key
     return d
 
 

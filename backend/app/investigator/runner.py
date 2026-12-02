@@ -46,7 +46,10 @@ def _task_message(incident: dict) -> str:
 
 
 def _wire_call(call) -> dict:
-    return {"id": call.id, "type": "function", "function": {"name": call.name, "arguments": json.dumps(call.arguments, sort_keys=True, default=str)}}
+    wire = {"id": call.id, "type": "function", "function": {"name": call.name, "arguments": json.dumps(call.arguments, sort_keys=True, default=str)}}
+    if getattr(call, "extra_content", None):  # e.g. a Gemini 3 thought signature: sent back unchanged in the next request of this run
+        wire["extra_content"] = call.extra_content
+    return wire
 
 
 def _ignored_calls(response: ModelResponse, policy: str) -> list:
@@ -91,10 +94,12 @@ def execute_run(run_id: str, provider: ModelProvider, config: AgentConfig, repo:
     served_models: list[str] = []
     upstream_providers: list[str] = []
     costs: list[float] = []
+    answered_by: dict[tuple, int] = {}  # (provider, model, key slot) -> model turns it answered
 
     def finish(status: str, reason: str | None = None, **kwargs):
         rs.finish_run(run_id, status, failure_reason=reason, tokens_in=tokens_in if saw_tokens else None,
                       tokens_out=tokens_out if saw_tokens else None, served_models=served_models, upstream_providers=upstream_providers,
+                      answered_by=[{"provider": p, "model": m, "key_slot": k, "turns": n} for (p, m, k), n in sorted(answered_by.items(), key=lambda i: tuple(str(x) for x in i[0]))],
                       cost_total=round(sum(costs), 8) if costs else None, **kwargs)
 
     try:
@@ -164,6 +169,13 @@ def execute_run(run_id: str, provider: ModelProvider, config: AgentConfig, repo:
                 value = getattr(response, key, None)
                 if value is not None:
                     turn[key] = redact(value)[:200] if isinstance(value, str) else value
+            if getattr(response, "model_provider", None):  # who answered: provider name and key slot number, never a key
+                turn["model_provider"] = response.model_provider
+                slot = getattr(response, "key_slot", None)
+                if slot is not None:
+                    turn["key_slot"] = slot
+                who = (response.model_provider, turn.get("served_model") or provider.model_id, slot)
+                answered_by[who] = answered_by.get(who, 0) + 1
             if getattr(response, "extra_tool_calls", 0):
                 turn["ignored_parallel_tool_calls"] = response.extra_tool_calls
             if final_mode:

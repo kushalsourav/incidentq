@@ -42,10 +42,10 @@ export function StartScreen() {
   }
 
   return <div className="space-y-10">
-    <section className="max-w-[860px] pt-4 min-[840px]:pt-10" aria-labelledby="start-title">
-      <h1 id="start-title" className="m-0 text-display-s text-on-surface min-[840px]:text-display-m"><WordReveal text="What broke?" /></h1>
+    <section className="max-w-[860px]" aria-labelledby="start-title">
+      <h1 id="start-title" className="m-0 text-headline-m text-on-surface"><WordReveal text="What broke?" /></h1>
       <motion.p initial={reduce ? false : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35, duration: dur.long1, ease: ease.decelerate }}
-        className="m-0 mt-3 max-w-[64ch] text-body-l text-on-surface-variant">
+        className="m-0 mt-1 max-w-[72ch] text-body-l text-on-surface-variant">
         Bring the evidence. An agent investigates, a referee with no AI checks every claim, and you get a cause you can trust or an honest &ldquo;not proven&rdquo;.</motion.p>
     </section>
 

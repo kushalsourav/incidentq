@@ -75,6 +75,28 @@ describe('forward', () => {
   it('has a bounded timeout and a default 3 MiB body limit', () => { expect(PROXY_TIMEOUT_MS).toBeLessThanOrEqual(120_000); expect(_limitDefault).toBe(3 * 1024 * 1024) })
 })
 
+describe('judge code at the proxy', () => {
+  it('passes x-judge-code on and nothing else that identifies the visitor', async () => {
+    const f = vi.fn(async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }))
+    await forward(req('/api/live/replays', { method: 'POST', body: '{}', headers: { 'x-judge-code': 'c0de', 'content-type': 'application/json', cookie: 'a=1', authorization: 'Bearer t' } }), '/api/live/replays', f as unknown as typeof fetch)
+    const init = (f.mock.calls[0] as unknown as [string, RequestInit])[1]
+    expect([...(init.headers as Headers).keys()].sort()).toEqual(['content-type', 'x-judge-code'])
+    expect((init.headers as Headers).get('x-judge-code')).toBe('c0de')
+  })
+  it('passes a 401 from judge mode back to the browser unchanged', async () => {
+    const f = vi.fn(async () => new Response('{"detail":"This needs the judge code.","judge":"missing"}', { status: 401, headers: { 'content-type': 'application/json' } }))
+    const res = await forward(req('/api/benchmarks', { method: 'POST', body: '{}' }), '/api/benchmarks', f as unknown as typeof fetch)
+    expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({ detail: 'This needs the judge code.', judge: 'missing' })
+  })
+  it('forwards the keep-alive ping like any other read', async () => {
+    const f = vi.fn(async () => new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } }))
+    vi.stubEnv('INCIDENTIQ_API_URL', 'https://backend.example.org')
+    expect((await forward(req('/ping'), '/ping', f as unknown as typeof fetch)).status).toBe(200)
+    expect((f.mock.calls[0] as unknown as [string])[0]).toBe('https://backend.example.org/ping')
+    vi.unstubAllEnvs()
+  })
+})
 describe('read-only and body limit at the proxy (second layer)', () => {
   it.each([['on', true], ['true', true], ['typo', true], ['off', false], ['', false], [undefined, false]])('INCIDENTIQ_READ_ONLY=%s -> %s', (value, expected) => {
     expect(readOnly({ INCIDENTIQ_READ_ONLY: value as string | undefined })).toBe(expected)

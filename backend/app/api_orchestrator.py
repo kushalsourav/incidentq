@@ -6,6 +6,7 @@ from datetime import datetime
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sse_starlette.sse import EventSourceResponse
+from . import judge
 from .improvement import proposals, versions
 from .live import replay
 from .orchestrator import service, store
@@ -68,6 +69,15 @@ def _view(run: dict) -> dict:
 
 @router.post("/api/orchestrator/runs", status_code=202)
 def start_run(body: RunIn):
+    kind = "loop" if (body.mode != "live" or body.full_loop) else "investigation"  # judge mode: a full loop and an investigation-only run have separate daily limits
+    counted = judge.reserve(kind)
+    try:
+        return _start_run(body)
+    except BaseException:
+        if counted:
+            judge.refund(kind)
+        raise
+def _start_run(body: RunIn):
     try:
         rep = None
         incident_id, replay_id = body.incident_id, None
@@ -151,9 +161,12 @@ def improve_from_proposal(pid: str):
     p = proposals.get(pid)
     if p is None:
         raise HTTPException(404, "Unknown proposal")
+    counted = judge.reserve("loop")
     try:
         return _view(service.start("improve_only", proposal_id=pid))
     except service.OrchestratorError as exc:
+        if counted:
+            judge.refund("loop")
         _fail(exc)
 
 

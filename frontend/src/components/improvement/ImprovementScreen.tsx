@@ -9,6 +9,7 @@ import { Icon } from '@/components/ui/icons'
 import { Reveal } from '@/components/motion'
 import { ApiError, api, postJson, type AgentVersion, type AgentVersions, type Benchmark, type Comparison, type ComparisonRow, type Proposal } from '@/lib/api'
 import { listTitle } from '@/lib/cases'
+import { judgeFetch } from '@/lib/judgeCode'
 import { plainModelReason } from '@/lib/fmt'
 import { hrefFor } from '@/lib/nav'
 import { useApp } from '../AppProvider'
@@ -32,7 +33,7 @@ const reasonText = (r: string) => (r.startsWith('regressions:') ? `${r.split(':'
 const msg = (e: unknown) => (e instanceof ApiError && typeof e.message === 'string' ? e.message : e instanceof Error ? e.message : String(e))
 
 async function activateCall(version: string, body: unknown): Promise<{ ok: true; forced: boolean; withoutImprovement: boolean } | { ok: false; message: string; reasons: string[] }> {
-  const res = await fetch(`/api/agent-versions/${encodeURIComponent(version)}/activate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const res = await judgeFetch(`/api/agent-versions/${encodeURIComponent(version)}/activate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   const data = await res.json().catch(() => ({}))
   if (res.ok) return { ok: true, forced: data.forced === true, withoutImprovement: data.without_improvement === true }  // report what the server recorded, not what was requested
   const detail = data.detail

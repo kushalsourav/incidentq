@@ -16,6 +16,14 @@ Layers, from configuration to response:
    sent to remote free endpoints. Only controlled synthetic cases and imported public example data are allowed.
 
 Supported policy values: `free_only` (the default). Any other value fails closed.
+
+Fallback provider (Google AI Studio, Gemini): accepted only when all of these hold. Google offers no public catalog that proves a key is on the
+free tier, so the owner states it with INCIDENTIQ_GOOGLE_FREE_TIER_ACK=yes (keys from projects with no billing attached).
+- the base URL is Google's OpenAI-compatible endpoint over HTTPS (a loopback address is allowed for local test endpoints);
+- the model id is one fixed name such as `gemini-3.5-flash-lite`; aliases that move to a newer model (`-latest`) are rejected;
+- one to four distinct keys are configured.
+Free-tier prompts may be used by Google to improve its products, so the same data policy as for OpenRouter applies to every incident
+(`is_remote_free` is true for the fallback provider as well).
 """
 from __future__ import annotations
 import json
@@ -33,6 +41,12 @@ LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 # One fixed `:free` model variant: vendor/slug:free. Path characters are restricted so the id is safe in a URL path.
 FREE_MODEL_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}/[a-z0-9][a-z0-9._-]{0,127}:free$", re.IGNORECASE)
 ROUTER_PREFIXES = ("openrouter/",)
+GOOGLE_HOST = "generativelanguage.googleapis.com"
+GOOGLE_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+GOOGLE_ACK_ENV = "INCIDENTIQ_GOOGLE_FREE_TIER_ACK"
+DEFAULT_FALLBACK_MODEL = "gemini-3.5-flash-lite"
+MAX_FALLBACK_KEYS = 4
+GEMINI_MODEL_ID = re.compile(r"^gemini-[0-9][a-z0-9.-]{0,60}$")
 ALLOWED_REMOTE_SOURCE_KINDS = ("controlled-synthetic", "public-dataset")
 DEFAULT_VERIFY_TTL_HOURS = 24
 
@@ -53,6 +67,8 @@ def endpoint_kind(base_url: str) -> str:
     host = (parsed.hostname or "").lower()
     if host == OPENROUTER_HOST and parsed.scheme == "https":
         return "openrouter"
+    if host == GOOGLE_HOST and parsed.scheme == "https":
+        return "google"
     if host in LOOPBACK_HOSTS and parsed.scheme in ("http", "https"):
         return "local"
     return "other"
@@ -71,7 +87,7 @@ def static_problems(model_id: str, base_url: str | None) -> list[str]:
     if not base_url:
         return ["INCIDENTIQ_MODEL_BASE_URL is required under the free-only policy (https://openrouter.ai/api/v1)"]
     kind = endpoint_kind(base_url)
-    if kind == "other":
+    if kind not in ("openrouter", "local"):
         return ["Under the free-only policy INCIDENTIQ_MODEL_BASE_URL must be https://openrouter.ai/api/v1 (or a loopback test endpoint)"]
     if kind == "local":
         return []
@@ -83,6 +99,32 @@ def static_problems(model_id: str, base_url: str | None) -> list[str]:
     return problems
 
 
+# --- fallback provider (Google AI Studio) ---------------------------------------------------------------------------
+def google_ack() -> bool:
+    return (os.environ.get(GOOGLE_ACK_ENV) or "").strip().lower() == "yes"
+def split_keys(raw: str | None) -> list[str]:
+    """Comma-separated keys, whitespace trimmed, empty entries and exact duplicates dropped (a duplicate shares the same quota)."""
+    out: list[str] = []
+    for part in (raw or "").split(","):
+        key = part.strip()
+        if key and key not in out:
+            out.append(key)
+    return out
+def fallback_problems(model_id: str, base_url: str, keys: list[str]) -> list[str]:
+    """Why the Gemini fallback may not be used (empty list means it is allowed). Messages name variables, never values."""
+    problems = []
+    if not google_ack():
+        problems.append(f"Set {GOOGLE_ACK_ENV}=yes to confirm the fallback keys belong to free-tier projects (no billing attached)")
+    kind = endpoint_kind(base_url)
+    if kind not in ("google", "local"):
+        problems.append("The fallback base URL must be Google's OpenAI-compatible endpoint (https://generativelanguage.googleapis.com/v1beta/openai/) or a loopback test endpoint")
+    if "latest" in model_id.lower() or not GEMINI_MODEL_ID.match(model_id):
+        problems.append("INCIDENTIQ_FALLBACK_MODEL_ID must be one fixed Gemini model name such as gemini-3.5-flash-lite (no -latest aliases)")
+    if not keys:
+        problems.append("INCIDENTIQ_FALLBACK_API_KEYS holds no key")
+    elif len(keys) > MAX_FALLBACK_KEYS:
+        problems.append(f"INCIDENTIQ_FALLBACK_API_KEYS holds more than {MAX_FALLBACK_KEYS} keys")
+    return problems
 # --- served-model check -------------------------------------------------------------------------------------------
 
 def _strip_free(model: str) -> str:
@@ -106,7 +148,7 @@ def served_model_matches(requested: str, served: str | None) -> bool:
 # --- data policy ----------------------------------------------------------------------------------------------------
 
 def is_remote_free(provider) -> bool:
-    return getattr(provider, "name", None) == "openrouter"
+    return getattr(provider, "name", None) == "openrouter" or bool(getattr(provider, "remote_free", False))
 
 
 def incident_problem(provider, incident: dict) -> str | None:

@@ -16,8 +16,18 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setenv("INCIDENTIQ_ENV_FILE", str(tmp_path / "no-such.env"))  # never read a developer's real backend/.env in tests
     monkeypatch.setenv("INCIDENTIQ_DB_PATH", str(tmp_path / "test.sqlite"))
     for name in ("INCIDENTIQ_MODEL_PROVIDER", "INCIDENTIQ_MODEL_ID", "INCIDENTIQ_MODEL_API_KEY", "INCIDENTIQ_MODEL_BASE_URL", "INCIDENTIQ_BENCHMARK_DIR",
-                 "INCIDENTIQ_MODEL_POLICY", "INCIDENTIQ_MODEL_MAX_RETRIES", "INCIDENTIQ_MODEL_RETRY_MAX_WAIT_S", "INCIDENTIQ_MODEL_VERIFY_TTL_HOURS"):
+                 "INCIDENTIQ_MODEL_POLICY", "INCIDENTIQ_MODEL_MAX_RETRIES", "INCIDENTIQ_MODEL_RETRY_MAX_WAIT_S", "INCIDENTIQ_MODEL_VERIFY_TTL_HOURS",
+                 "INCIDENTIQ_MODEL_RPM", "INCIDENTIQ_MODEL_RPD", "INCIDENTIQ_FALLBACK_API_KEYS", "INCIDENTIQ_FALLBACK_MODEL_ID", "INCIDENTIQ_FALLBACK_BASE_URL",
+                 "INCIDENTIQ_FALLBACK_RPM", "INCIDENTIQ_FALLBACK_RPD", "INCIDENTIQ_FALLBACK_REASONING_EFFORT", "INCIDENTIQ_GOOGLE_FREE_TIER_ACK",
+                 "INCIDENTIQ_JUDGE_MODE", "INCIDENTIQ_JUDGE_CODE", "INCIDENTIQ_JUDGE_LOOPS_PER_DAY", "INCIDENTIQ_JUDGE_INVESTIGATIONS_PER_DAY",
+                 "INCIDENTIQ_DEMO_SNAPSHOT_FILE", "INCIDENTIQ_KEEPALIVE", "INCIDENTIQ_KEEPALIVE_URL", "INCIDENTIQ_KEEPALIVE_INTERVAL_SECONDS",
+                 "INCIDENTIQ_ALLOWED_ORIGINS", "RENDER_EXTERNAL_URL"):
         monkeypatch.delenv(name, raising=False)
+    from app import judge, keepalive
+    from app.investigator import quota
+    quota.REGISTRY.clear()  # local model budgets and resting keys are process state; every test starts clean
+    judge.reset_usage()
+    keepalive.reset_state()
     monkeypatch.setenv("INCIDENTIQ_MODEL_MIN_INTERVAL_S", "0")  # no request pacing delays in tests (pacing has its own test)
     yield
     app.dependency_overrides.clear()

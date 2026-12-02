@@ -22,6 +22,7 @@ class ToolCallRequest:
     id: str
     name: str
     arguments: object  # parsed JSON when possible, otherwise the raw string
+    extra_content: dict | None = None  # provider-specific data that must be sent back unchanged with this call (Gemini 3 thought signature)
 
 
 @dataclass
@@ -38,6 +39,8 @@ class ModelResponse:
     extra_tool_calls: int = 0            # tool calls beyond the first, ignored because tools run one at a time
     extra_calls: list[ToolCallRequest] = field(default_factory=list)  # the well-formed ignored calls (ids and names only matter)
     upstream_provider: str | None = None  # serving provider reported by a router such as OpenRouter
+    model_provider: str | None = None    # which provider answered ("openrouter", "google_ai_studio"); set by the adapter, never by the model
+    key_slot: int | None = None          # 1-based slot of the API key that was used (the slot number only, never the key)
     retries: int = 0                     # 429 retries spent on this call
     waited_s: float = 0.0                # time spent waiting on pacing and backoff
 
@@ -56,7 +59,17 @@ class PolicyBreach(ProviderError):
 
 
 class RateLimited(ProviderError):
-    """HTTP 429 persisted after bounded retries, or the free-model daily limit is exhausted."""
+    """HTTP 429 persisted after bounded retries, or the free-model daily limit is exhausted.
+    `retry_after` (seconds) and `daily` come from the provider's response when it said so; the failover layer uses them to rest a key."""
+    def __init__(self, message: str = "", *, retry_after: float | None = None, daily: bool = False):
+        super().__init__(message)
+        self.retry_after = retry_after
+        self.daily = daily
+class ServiceUnavailable(ProviderError):
+    """HTTP 503 (the provider is overloaded or down). A subclass of ProviderError, so callers that catch ProviderError behave as before."""
+    def __init__(self, message: str = "", *, retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
 
 
 REQUIRED_ENV = ("INCIDENTIQ_MODEL_PROVIDER", "INCIDENTIQ_MODEL_ID", "INCIDENTIQ_MODEL_API_KEY")
@@ -80,10 +93,13 @@ def provider_status(model_id: str | None = None) -> tuple[bool, str | None]:
     return True, None
 
 
-def get_provider(model_id: str | None = None) -> ModelProvider:
+def get_provider(model_id: str | None = None, *, allow_fallback: bool = True) -> ModelProvider:
     """Build the provider for the configured (or explicitly given) model. Under the free-only policy an OpenRouter
     model needs a passing catalog verification younger than the TTL; a missing or stale one is refreshed here.
-    There is no fallback: if the model fails verification, no provider is returned."""
+    There is no fallback for a model that fails verification: no provider is returned.
+    When the Gemini fallback is configured and passes the free-only policy (investigator/failover.py), the OpenRouter provider is wrapped so that
+    a rate-limited or exhausted primary moves the call to the next key. A provider for an explicitly chosen model (`model_id`) and benchmark
+    providers (`allow_fallback=False`) never fail over, so a benchmark is always measured on one pinned model."""
     from . import model_policy as mp
     ok, reason = provider_status(model_id)
     if not ok:
@@ -98,5 +114,9 @@ def get_provider(model_id: str | None = None) -> ModelProvider:
         if not verification["ok"]:
             raise ProviderUnavailable("Model failed free-only verification: " + "; ".join(verification["problems"][:3]))
     from .openai_compatible import OpenAICompatibleProvider
-    return OpenAICompatibleProvider(model_id=chosen, api_key=os.environ["INCIDENTIQ_MODEL_API_KEY"], base_url=base_url,
-                                    verification_id=verification["id"] if verification else None)
+    primary = OpenAICompatibleProvider(model_id=chosen, api_key=os.environ["INCIDENTIQ_MODEL_API_KEY"], base_url=base_url,
+                                       verification_id=verification["id"] if verification else None)
+    if not allow_fallback or model_id:
+        return primary
+    from .failover import wrap_with_fallback
+    return wrap_with_fallback(primary)

@@ -229,8 +229,11 @@ MIGRATION_010 = """
 CREATE TABLE official_reports (incident_id TEXT PRIMARY KEY REFERENCES incidents(id) ON DELETE CASCADE, created_at TEXT NOT NULL, text TEXT NOT NULL, url TEXT,
   component TEXT, mechanism_json TEXT NOT NULL DEFAULT '[]');
 """
+MIGRATION_011 = """
+ALTER TABLE investigation_runs ADD COLUMN answered_by_json TEXT NOT NULL DEFAULT '[]';
+"""
 MIGRATIONS: list[tuple[int, str]] = [(1, MIGRATION_001), (2, MIGRATION_002), (3, MIGRATION_003), (4, MIGRATION_004), (5, MIGRATION_005), (6, MIGRATION_006),
-                                     (7, MIGRATION_007), (8, MIGRATION_008), (9, MIGRATION_009), (10, MIGRATION_010)]
+                                     (7, MIGRATION_007), (8, MIGRATION_008), (9, MIGRATION_009), (10, MIGRATION_010), (11, MIGRATION_011)]
 
 
 def initialize() -> None:

@@ -9,8 +9,9 @@ TICK_SECONDS = 15
 
 
 def enabled() -> bool:
+    from ..judge import enabled as judge_mode
     from ..readonly import enabled as read_only
-    return os.environ.get("INCIDENTIQ_SCHEDULER", "off").lower() == "on" and not read_only()  # never syncs on a read-only instance
+    return os.environ.get("INCIDENTIQ_SCHEDULER", "off").lower() == "on" and not read_only() and not judge_mode()  # never syncs on a read-only or judge-mode instance
 
 
 async def run_forever(provider_source_factory, tick: float = TICK_SECONDS) -> None:
