@@ -16,6 +16,7 @@ class ShiftIn(BaseModel):
     incidents: int = Field(default=shift_plan.DEFAULT_INCIDENTS, ge=1, le=shift_plan.MAX_INCIDENTS)
     speed: float = Field(default=120.0, ge=1.0, le=120.0)
     model: Literal["auto", "openrouter", "gemini"] = "auto"
+    scenario: str | None = Field(default=None, max_length=40, pattern=r"^[a-z0-9_]+$")  # PetShop traffic scenario; none means any
 class DecisionIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     approved: bool
@@ -23,7 +24,7 @@ class DecisionIn(BaseModel):
 def _view(s: dict) -> dict:
     return {k: v for k, v in s.items() if k != "options"} | {"sources": len(s["options"].get("sources", []))}
 @router.get("/api/shifts/plan")
-def shift_plan_view(incidents: int = Query(default=shift_plan.DEFAULT_INCIDENTS, ge=1, le=shift_plan.MAX_INCIDENTS), model: Literal["auto", "openrouter", "gemini"] = Query(default="auto")):
+def shift_plan_view(incidents: int = Query(default=shift_plan.DEFAULT_INCIDENTS, ge=1, le=shift_plan.MAX_INCIDENTS), model: Literal["auto", "openrouter", "gemini"] = Query(default="auto"), scenario: str | None = Query(default=None, max_length=40, pattern=r"^[a-z0-9_]+$")):
     """Worst-case free-model requests of a shift, before it starts, and whether today's allowance covers them."""
     from .investigator.provider import ProviderUnavailable, get_provider
     from .improvement import versions
@@ -33,7 +34,7 @@ def shift_plan_view(incidents: int = Query(default=shift_plan.DEFAULT_INCIDENTS,
         text = "No investigator model is set up on this machine." if "INCIDENTIQ_" in str(exc) else str(exc)[:200]
         return {"available": False, "reason": text, "incidents": incidents, "champion": versions.active_version(), "judge": _judge()}
     out = shift_plan.build(incidents, provider, choice=model)
-    sources, replayed = shift_plan.pick_sources(incidents + shift_plan.SPARE_INCIDENTS)
+    sources, replayed = shift_plan.pick_sources(incidents + shift_plan.SPARE_INCIDENTS, scenario)
     return {**out, "available_incidents": len(sources), "replayed_before": replayed, "judge": _judge()}
 def _judge() -> dict | None:
     if not judge.enabled():
@@ -44,7 +45,7 @@ def _judge() -> dict | None:
 def start_shift(body: ShiftIn):
     counted = judge.reserve("shift")
     try:
-        return _view(driver.start(body.incidents, body.speed, body.model))
+        return _view(driver.start(body.incidents, body.speed, body.model, body.scenario))
     except driver.ShiftError as exc:
         if counted:
             judge.refund("shift")

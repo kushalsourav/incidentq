@@ -10,6 +10,7 @@ import { listTitle } from '@/lib/cases'
 import { DATASET_ICON, dataTypeIcon, getCandidates, getCatalog, incidentLine, SPEEDS, type DatasetCard, type ReplayCandidate } from '@/lib/datasets'
 import { ensureJudgeCode } from '@/lib/judgeCode'
 import { startLive } from '@/lib/live'
+import { startShift } from '@/lib/shift'
 import { dur, ease } from '@/lib/theme'
 /** The datasets in the catalog that can be streamed or browsed. Public outages and your own files have their own cards in the first row. */
 const SHOWN = ['petshop', 'controlled', 'loghub']
@@ -87,9 +88,17 @@ function RunLiveDialog({ dataset, onClose }: { dataset: DatasetCard | null; onCl
       router.push(`/live?run=${encodeURIComponent(run.id)}`)
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false) }
   }
+  const goShift = async () => {
+    if (!dataset) return
+    setError('')
+    if (health?.judge?.enabled && !(await ensureJudgeCode())) return
+    setBusy(true)
+    try { router.push(`/live?shift=${encodeURIComponent((await startShift(5, undefined, scenario || undefined)).id)}`) } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false) }
+  }
   const scenarios = dataset?.scenarios ?? []
   return <Dialog open={!!dataset} onClose={onClose} title={dataset ? `Run ${dataset.name} live` : 'Run live'} icon={<Icon name="stream" size={24} />}
     actions={<><Button variant="text" onClick={onClose}>Cancel</Button>
+      {dataset?.id === 'petshop' && <Button variant="tonal" disabled={busy} icon={<Icon name="local_fire_department" size={18} />} onClick={() => void goShift()} title="Five unseen incidents one after another, then the improver learns from the failures. You decide whether to promote what it drafts.">Start a shift of 5</Button>}
       <Button variant="filled" disabled={busy || empty || (mode === 'pick' && !issue) || items === null} onClick={() => void go()} icon={<Icon name={busy ? 'progress_activity' : 'play_arrow'} size={18} className={busy ? 'animate-spin motion-reduce:animate-none' : ''} />}>{busy ? 'Starting\u2026' : 'Start'}</Button></>}>
     <div className="space-y-4">
       <p className="m-0">The case streams in as it happened. The rules watch it, the investigator looks into it once something changes, and nothing here shows the known answer.</p>

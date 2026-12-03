@@ -239,7 +239,7 @@ def _run(sid: str, sources: list[str], target: int, speed: float, model: str) ->
         plain = str(exc) if isinstance(exc, (ShiftError, service.OrchestratorError, replay.ReplayError)) else "The shift stopped because of an internal error."
         _emit(sid, "shift_finished", summary=plain, champion_start=champion_start, champion_end=versions.active_version(), stopped=True, outcome="failed", technical=f"{type(exc).__name__}: {str(exc)[:300]}")
         store.update(sid, status="failed", error=plain, summary=plain, champion_end=versions.active_version(), current_run_id=None)
-def start(n: int, speed: float, model: str = "auto", *, plan_only: bool = False) -> dict:
+def start(n: int, speed: float, model: str = "auto", scenario: str | None = None) -> dict:
     """Checks that a shift can run now, then starts it in a thread. Raises ShiftError with a plain message and a code (conflict, unavailable, budget, empty)."""
     from ..investigator.provider import ProviderUnavailable, get_provider
     if store.active_shift() or orch.running_run() or any(r["status"] == "awaiting_approval" for r in orch.list_runs(20)):
@@ -254,12 +254,12 @@ def start(n: int, speed: float, model: str = "auto", *, plan_only: bool = False)
         raise ShiftError("unavailable", budget.get("reason") or "The model's daily allowance could not be read.")
     if not budget["sufficient"]:
         raise ShiftError("budget", f"Not enough free-model requests are left today for {n} incidents: up to {budget['total']} could be needed plus a reserve of {budget['reserve']}, and {budget['remaining']} are left. Try fewer incidents.")
-    sources, replayed = shift_plan.pick_sources(n + shift_plan.SPARE_INCIDENTS)
+    sources, replayed = shift_plan.pick_sources(n + shift_plan.SPARE_INCIDENTS, scenario)
     if not sources:
         raise ShiftError("empty", "No unseen PetShop incident is imported, so there is nothing to stream. Import the dataset first.")
     champion = versions.active_version()
     n = min(n, len(sources))
-    sh = store.create(n, speed, champion, {"model": model, "sources": sources, "target": n, "test_set": [list(t) for t in shift_plan.TEST_SET]})
+    sh = store.create(n, speed, champion, {"model": model, "sources": sources, "target": n, "scenario": scenario, "test_set": [list(t) for t in shift_plan.TEST_SET]})
     _emit(sh["id"], "shift_started", incidents=n, spares=len(sources) - n, champion=champion, model_id=provider.model_id, test_set=budget["test_set"], plan=budget["parts"], worst_case=budget["total"],
           replayed_before=replayed, speed=speed, note="Unseen incidents come first. The test set is fixed, small and never one of the incidents streamed.")
     threading.Thread(target=_run, args=(sh["id"], sources, n, speed, model), daemon=True).start()

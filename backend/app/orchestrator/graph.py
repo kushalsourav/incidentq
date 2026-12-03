@@ -731,6 +731,10 @@ def after_gate(state: State) -> str:
 def retry_improve(state: State) -> dict:
     """One more draft, with the gate's reasons in front of the improver. The blocked candidate stays on disk, unused."""
     reasons = list((state.get("gate") or {}).get("reasons") or [])[:8]
+    for part in ("dev", "heldout"):  # per-suite outcomes, as counts: no case ids go to the improver
+        for key, pair in ((state.get("benchmarks") or {}).get(part) or {}).items():
+            s = pair.get("summary") or {}
+            reasons.append(f"Outcome on {key}: {s.get('improved', 0)} better, {s.get('regressed', 0)} worse, {s.get('unchanged', 0)} the same")
     _emitter(state)("gate_retry", "gate", reasons=reasons, blocked=state.get("candidate_version"), note="The gate blocked the first candidate. The improver gets one more try with the gate's reasons.")
     return {"gate_attempt": 1, "gate_feedback": reasons, "attempt": 0, "planned_version": None, "validation": {}, "candidate_version": None, "benchmarks": {}, "outcome": None, "_summary": {"retry": True}}
 

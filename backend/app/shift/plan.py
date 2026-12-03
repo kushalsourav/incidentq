@@ -16,11 +16,11 @@ CANDIDATE_MAX_STEPS = 12  # the validator's upper bound for a draft, so the wors
 def test_heldout_ids() -> list[str]:
     cap = next(c for s, sp, c in TEST_SET if s == "petshop" and sp == "heldout")
     return proposals.labeled_incidents("petshop", "heldout")[:cap]
-def pick_sources(n: int) -> tuple[list[str], int]:
+def pick_sources(n: int, scenario: str | None = None) -> tuple[list[str], int]:
     """Unseen PetShop issues for a shift: never a test-set case, never the same twice, those not replayed before first. Returns (ids, how many were replayed before)."""
     skip = set(test_heldout_ids())
     used = {r["source_incident_id"] for r in replay.list_replays(500)}
-    pool = [c["id"] for c in replay.source_candidates("petshop") if c["id"] not in skip]
+    pool = [c["id"] for c in replay.source_candidates("petshop", scenario) if c["id"] not in skip]
     fresh = [i for i in pool if i not in used]
     again = [i for i in pool if i in used]
     chosen = (fresh + again)[:n]

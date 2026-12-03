@@ -16,12 +16,13 @@ export type ShiftPlan = {
   parts?: { incidents: number; improver: number; candidate_benchmarks: number; champion_benchmarks: number; failure_bank_reruns: number }; total?: number
   test_set?: Record<string, number>; champion_rerun?: string[]; available_incidents?: number; replayed_before?: number; learns_at?: number; judge?: { shifts_used: number; shifts_limit: number } | null
 }
-export const planShift = (incidents: number, model?: string) => {
+export const planShift = (incidents: number, model?: string, scenario?: string) => {
   const q = new URLSearchParams({ incidents: String(incidents) })
+  if (scenario) q.set('scenario', scenario)
   if (model && model !== 'auto') q.set('model', model)
   return api<ShiftPlan>(`/api/shifts/plan?${q}`)
 }
-export const startShift = (incidents: number, model?: string) => postJson<Shift>('/api/shifts', { incidents, ...(model && model !== 'auto' ? { model } : {}) })
+export const startShift = (incidents: number, model?: string, scenario?: string) => postJson<Shift>('/api/shifts', { incidents, ...(scenario ? { scenario } : {}), ...(model && model !== 'auto' ? { model } : {}) })
 export const getShift = (id: string) => api<Shift>(`/api/shifts/${encodeURIComponent(id)}`)
 export const listShifts = () => api<{ items: Shift[] }>('/api/shifts').then(r => r.items)
 export const decideShift = (id: string, approved: boolean, reason: string) => postJson<Shift>(`/api/shifts/${encodeURIComponent(id)}/decision`, { approved, reason })
