@@ -10,6 +10,7 @@ COPY backend/ backend/
 COPY datasets/controlled/ datasets/controlled/
 COPY datasets/public/ datasets/public/
 RUN mkdir -p /data && chown incidentiq /data
+COPY deploy/snapshot/incidentiq.demo.db /snapshot/incidentiq.demo.sqlite
 USER incidentiq
 WORKDIR /app/backend
 ENV INCIDENTIQ_DB_PATH=/data/incidentiq.sqlite INCIDENTIQ_ENV_FILE=/run/secrets/incidentiq.env
