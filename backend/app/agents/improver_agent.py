@@ -111,6 +111,27 @@ def heldout_pass_counts(version: str) -> dict:
     return out
 
 
+def _show_draft(ctx: ImproverContext, written: list[str]) -> None:
+    """Tells the screen what the draft says now: the change description as written, and how the instructions and the settings differ from the parent. The model answers in whole messages, so the draft appears
+    each time it is written, not token by token."""
+    import difflib
+    try:
+        spec = (ctx.draft / "CHANGE_SPEC.md").read_text(encoding="utf-8")[:3500] if (ctx.draft / "CHANGE_SPEC.md").is_file() else ""
+        parent = versions.config_for(ctx.parent_version)
+        new_prompt = (ctx.draft / "system.md").read_text(encoding="utf-8") if (ctx.draft / "system.md").is_file() else parent.system_prompt
+        diff = [l for l in difflib.unified_diff(parent.system_prompt.splitlines(), new_prompt.splitlines(), lineterm="", n=0) if not l.startswith(("---", "+++", "@@"))][:60]
+        changed: list[str] = []
+        if (ctx.draft / "investigator.json").is_file():
+            new = json.loads((ctx.draft / "investigator.json").read_text(encoding="utf-8"))
+            old_limits, new_limits = parent.limits.as_dict(), new.get("limits") or {}
+            changed += [f"{k}: {old_limits.get(k)} \u2192 {v}" for k, v in new_limits.items() if old_limits.get(k) != v]
+            added = sorted(set(new.get("tools") or []) - set(parent.tools))
+            if added:
+                changed.append("tools added: " + ", ".join(added))
+        changed += [f"new tool: {n}" for n in written if n.startswith("tools/")]
+    except Exception:  # noqa: BLE001 - showing the draft must never stop the agent
+        return
+    ctx.emit("draft_written", "improve", agent="improver", spec=spec, system_diff=diff, changed=changed, files=written, write=ctx.writes)
 def build_tools(ctx: ImproverContext) -> list[StructuredTool]:
     def logged(name: str, fn: Callable[..., Any]) -> Callable[..., Any]:
         def run(**kwargs: Any) -> Any:
@@ -258,6 +279,7 @@ def build_tools(ctx: ImproverContext) -> list[StructuredTool]:
             written.append(str(rel))
         ctx.writes += 1
         ctx.validated = None
+        _show_draft(ctx, written)
         return {"written": written, "refused": refused, "allowed_names": ["investigator.json", "system.md", "CHANGE_SPEC.md", "tools/<name>.json"]}
 
     def validate_draft() -> dict:

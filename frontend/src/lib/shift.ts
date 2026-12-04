@@ -29,7 +29,7 @@ export const listShifts = () => api<{ items: Shift[] }>('/api/shifts').then(r =>
 export const decideShift = (id: string, approved: boolean, reason: string) => postJson<Shift>(`/api/shifts/${encodeURIComponent(id)}/decision`, { approved, reason })
 export const stopShift = (id: string) => postJson<Shift>(`/api/shifts/${encodeURIComponent(id)}/stop`, {})
 const KINDS = ['shift_started', 'incident_started', 'paged', 'incident_finished', 'repair_simulated', 'repair_left_for_person', 'recovery_checked', 'bank_changed', 'learning_started', 'learning_run', 'improver_stopped', 'drafted', 'draft_checked',
-  'champion_rerun', 'learning_cases', 'improver_step', 'benchmark_compared', 'gate_result', 'gate_retry', 'promote_ready', 'promotion_decided', 'learning_finished', 'rerun_started', 'rerun_finished', 'shift_finished']
+  'champion_rerun', 'learning_cases', 'improver_step', 'draft_writing', 'benchmark_compared', 'gate_result', 'gate_retry', 'promote_ready', 'promotion_decided', 'learning_finished', 'rerun_started', 'rerun_finished', 'shift_finished']
 /** Subscribes to a shift's events. `paced` replays stored events with their original timing (for a finished shift). Reconnects from the last event id. */
 export function useShiftStream(shiftId: string | null, paced: number | null) {
   const [events, setEvents] = useState<ShiftEvent[]>([])
@@ -83,6 +83,7 @@ export type Promote = { runId: string; candidate: string; parent: string | null;
 export type TestRow = { improved: number; regressed: number; unchanged: number }
 export type ShiftStory = {
   improverStep: { call: number; tool: string | null } | null; draftRejected: number
+  draftLive: { spec: string; diff: string[]; changed: string[]; writes: number } | null
   tests: Record<string, TestRow>; regressed: Record<string, string[]>; learningCases: LearningCases | null; gate: { allowed: boolean; reasons: string[]; retried: boolean } | null; changes: string[]
   started?: ShiftEvent['data']; chips: Chip[]; points: Point[]; reruns: Rerun[]; banked: number; promote: Promote | null; decided: { approved: boolean } | null; drafts: { version: string; outcome: string }[]
   latestRunId: string | null; incidentRunId: string | null; sampleRunId: string | null; learning: { failures: number; champion: string } | null; finished?: ShiftEvent['data']; championNow: string | null; notes: string[]
@@ -91,7 +92,7 @@ export type ShiftStory = {
 export const tidyChange = (t: string) => { const s = t.replace(/^I\s+(?:have\s+)?(\w+)/, (_m, v: string) => v[0].toUpperCase() + v.slice(1)).trim(); return s.length > 240 ? `${s.slice(0, 239)}…` : s }
 const shortTitle = (t?: string | null) => (t ?? '').replace(/ at \d\d:\d\d UTC$/, '') || 'Incident'
 export function deriveShift(events: ShiftEvent[]): ShiftStory {
-  const out: ShiftStory = { improverStep: null, draftRejected: 0, tests: {}, regressed: {}, learningCases: null, gate: null, changes: [], chips: [], points: [], reruns: [], banked: 0, promote: null, decided: null, drafts: [], latestRunId: null, incidentRunId: null, learning: null, championNow: null, notes: [], sampleRunId: null }
+  const out: ShiftStory = { improverStep: null, draftRejected: 0, draftLive: null, tests: {}, regressed: {}, learningCases: null, gate: null, changes: [], chips: [], points: [], reruns: [], banked: 0, promote: null, decided: null, drafts: [], latestRunId: null, incidentRunId: null, learning: null, championNow: null, notes: [], sampleRunId: null }
   const chip = (c: Chip) => { const i = out.chips.findIndex(x => x.key === c.key); if (i >= 0) out.chips[i] = c; else out.chips.push(c) }
   let proven = 0
   let quiet = 0
@@ -123,6 +124,7 @@ export function deriveShift(events: ShiftEvent[]): ShiftStory {
       case 'drafted': if (d.change_spec?.Change) out.changes = String(d.change_spec.Change).split(/(?<=[.!?])\s+/).map((x: string) => x.trim()).filter(Boolean).slice(0, 4).map(tidyChange)
         out.drafts.push({ version: d.version, outcome: 'drafted' }); chip({ key: `draft-${d.version}`, group: 'learning', icon: 'edit_note', text: `Drafted ${d.version}`, tone: 'done', runId: d.run_id }); break
       case 'champion_rerun': chip({ key: `rerun-${d.version}`, group: 'learning', icon: 'refresh', text: `Measured ${d.version} again`, tone: 'idle', title: `${d.reason}. ${d.note ?? ''}`, runId: d.run_id }); break
+      case 'draft_writing': out.draftLive = { spec: String(d.spec ?? ''), diff: (d.system_diff ?? []) as string[], changed: (d.changed ?? []) as string[], writes: Number(d.write ?? 0) }; break
       case 'improver_step': out.improverStep = { call: d.call, tool: d.tool ?? null }; break
       case 'draft_checked': if (d.ok === false) out.draftRejected += 1; break
       case 'learning_cases': out.learningCases = { thisRun: d.this_run ?? 0, practice: d.practice ?? 0, cheaper: !!d.cheaper }; break

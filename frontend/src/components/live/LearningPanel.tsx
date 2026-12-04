@@ -1,7 +1,7 @@
 'use client'
 import Link from 'next/link'
-import { FadeUp, StaggerList } from '@/components/motion'
-import { Card, Chip } from '@/components/ui'
+import { FadeUp, StaggerList, Typewriter, useReducedMotion } from '@/components/motion'
+import { Card, Chip, cx } from '@/components/ui'
 import { Icon } from '@/components/ui/icons'
 import { gateSentence, SUITE_WORDS, versionWord, type ShiftStory } from '@/lib/shift'
 import { ApprovalCard } from './ApprovalCard'
@@ -13,6 +13,29 @@ const working = (story: ShiftStory, champion: string) => {
   const doing = s ? `: request ${s.call} of 20${s.tool ? `, ${DOING[s.tool] ?? s.tool.replace(/_/g, ' ')}` : ', waiting for the model'}` : ', reading how it did'
   const again = story.draftRejected > 0 ? ' Its first draft did not pass the checks, so it is trying again.' : ''
   return `${base}${doing}. A free model can be slow.${again}`
+}
+const HEADINGS = ['Problem', 'Change', 'Expected effect', 'Risks'] as const
+/** The sections of the change description as the improver has written them so far; a section still holding the template text counts as not written yet. */
+const sections = (spec: string) => HEADINGS.map(h => {
+  const m = new RegExp(`##\\s*${h}\\s*\\n([\\s\\S]*?)(?=\\n##\\s|$)`, 'i').exec(spec)
+  const text = (m?.[1] ?? '').trim()
+  return { heading: h, text: text && !/^TODO/i.test(text) ? text : '' }
+})
+/** The draft appears here each time the improver writes it: its change description, how its instructions differ from the version it started from, and any setting it changed. The model answers in whole messages, so this updates per write, not per word. */
+function DraftLive({ draft, open }: { draft: NonNullable<ShiftStory['draftLive']>; open: boolean }) {
+  const reduce = useReducedMotion()
+  const parts = sections(draft.spec)
+  return <details open={open} className="rounded-md border border-outline-variant bg-surface px-4 py-3">
+    <summary className="cursor-pointer text-title-s text-on-surface">{open ? 'The draft, as it is being written' : 'The full draft'} <span className="text-label-m text-on-surface-variant">(write {draft.writes})</span></summary>
+    <div className="mt-3 flex flex-col gap-3" aria-live="polite">
+      {parts.map(p => <div key={p.heading} className="flex flex-col gap-0.5"><div className="text-label-l text-on-surface-variant">{p.heading}</div>
+        {p.text ? <p className="m-0 whitespace-pre-wrap text-body-m text-on-surface">{open && !reduce ? <Typewriter key={p.text} text={p.text} speed={4} /> : p.text}</p> : <p className="m-0 text-body-m text-on-surface-variant">Not written yet</p>}</div>)}
+      {draft.changed.length > 0 && <div className="flex flex-col gap-0.5"><div className="text-label-l text-on-surface-variant">Settings it changed</div><ul className="m-0 list-disc pl-5 text-body-m text-on-surface">{draft.changed.map(c => <li key={c}>{c}</li>)}</ul></div>}
+      <div className="flex flex-col gap-0.5"><div className="text-label-l text-on-surface-variant">Its instructions, against the version it started from</div>
+        {draft.diff.length === 0 ? <p className="m-0 text-body-m text-on-surface-variant">No change to the instructions yet.</p>
+          : <pre className="m-0 max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-surface-container p-3 font-mono text-body-s">{draft.diff.map((l, i) => <span key={i} className={cx('block', l.startsWith('+') ? 'text-success' : l.startsWith('-') ? 'text-error' : 'text-on-surface-variant')}>{l}</span>)}</pre>}</div>
+    </div>
+  </details>
 }
 /** Appears when learning starts: what the agent is learning from, what it changed, how it did on the practice and unseen incidents, the gate's decision, the one choice that is yours, and the re-runs. */
 export type Testing = { version: string; split: string; done: number; total: number; reused: boolean }
@@ -32,6 +55,7 @@ export function LearningPanel({ story, canDecide, busy, error, onDecide, finishe
     <div className="flex items-center gap-2 text-title-l text-on-surface"><Icon name="school" fill className="text-primary" />{heading}</div>
     <p className="m-0 text-body-m text-on-surface-variant">{!draft ? working(story, l.champion)
       : `It drafted ${versionWord(draft.version)} from ${versionWord(l.champion)}. A draft goes live only if it does no worse on any incident, and only if you agree.`}</p>
+    {story.draftLive && <DraftLive draft={story.draftLive} open={!draft} />}
     {story.changes.length > 0 && <div className="flex flex-col gap-1"><div className="text-label-l text-on-surface-variant">What changed</div>
       <ul className="m-0 list-disc space-y-0.5 pl-5 text-body-m text-on-surface">{story.changes.map((c, i) => <li key={i}>{c}</li>)}</ul></div>}
     {testing && !testing.reused && testing.done < testing.total && !story.gate && !story.promote && <div className="flex flex-col gap-1" aria-live="polite">

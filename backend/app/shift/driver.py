@@ -40,6 +40,9 @@ def _mirror(sid: str, run_id: str, index: int | None, e: dict) -> None:
     if e["kind"] == "agent_step" and e["data"].get("agent") == "improver" and e["data"].get("model_call"):
         _emit(sid, "improver_step", run_id=run_id, call=e["data"]["model_call"], tool=e["data"].get("tool_requested"))
         return
+    if e["kind"] == "draft_written":
+        _emit(sid, "draft_writing", run_id=run_id, **{k: v for k, v in e["data"].items() if k in ("spec", "system_diff", "changed", "files", "write")})
+        return
     kind = MIRROR.get(e["kind"])
     if kind and not (e["kind"] == "validation_result" and e["data"].get("source") != "validator"):
         _emit(sid, kind, run_id=run_id, index=index, **{k: v for k, v in e["data"].items() if k not in ("run_id", "index")})
