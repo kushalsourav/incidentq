@@ -107,7 +107,7 @@ export function AgentScreen() {
           const r = resultOf(bench, current, 'catalog', set === 'unseen' ? 'heldout' : 'dev')
           return <TestSet key={set} icon={set === 'unseen' ? 'visibility_off' : 'school'} title={set === 'unseen' ? `Unseen (${list.length || 5})` : `Practice (${list.length || 4})`}
             line={set === 'unseen' ? `The agent has never been tuned on these and never sees their answers. ${r ? `Current version: ${r.right} of ${r.total} proven.` : 'The current version has not been measured on them yet.'}` : `The agent may learn from these. ${r ? `Current version: ${r.right} of ${r.total} proven.` : 'The current version has not been measured on them yet.'}`}
-            items={list.map(e => ({ id: e.latest?.incident_id ?? e.id, title: `${e.title} (${e.dataset === 'example' ? 'Example cases' : e.dataset === 'petshop' ? 'Amazon PetShop' : e.dataset === 'rcaeval' ? 'RCAEval' : 'LogHub'})` }))} />
+            items={list.map(e => ({ id: e.id, title: `${e.title} (${e.dataset === 'example' ? 'Example cases' : e.dataset === 'petshop' ? 'Amazon PetShop' : e.dataset === 'rcaeval' ? 'RCAEval' : 'LogHub'})` }))} />
         })}
         <TestSet title={`Your confirmed incidents (${mine.length})`} icon="verified_user" line={mine.length === 0 ? 'None yet. After your postmortem, open an incident and choose \u201cConfirm the cause\u201d. It then becomes a test every upgrade must pass.' : 'Incidents whose cause you confirmed. Every upgrade must handle them too.'}
           items={mine.map(m => ({ id: m.incident_id, title: m.title ?? 'Incident' }))} />

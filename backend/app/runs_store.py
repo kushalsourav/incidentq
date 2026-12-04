@@ -114,6 +114,12 @@ def list_runs(incident_id: str) -> list[dict]:
     return [get_run(i) for i in ids]  # type: ignore[misc]
 
 
+def list_runs_with_replays(incident_id: str) -> list[dict]:
+    """The runs of an incident and of its live replays (copies of it that were streamed and investigated), newest first. A run keeps its own `incident_id`, which is the copy for a replay run."""
+    with connect() as conn:
+        ids = [r["id"] for r in conn.execute(
+            "SELECT r.id FROM investigation_runs r JOIN incidents i ON i.id = r.incident_id WHERE i.id = ? OR json_extract(i.provenance_json, '$.replay_of') = ? ORDER BY r.created_at DESC, r.id", (incident_id, incident_id))]
+    return [get_run(i) for i in ids]  # type: ignore[misc]
 def list_steps(run_id: str) -> list[dict]:
     with connect() as conn:
         rows = conn.execute("SELECT * FROM investigation_steps WHERE run_id=? ORDER BY ordinal", (run_id,)).fetchall()

@@ -1,5 +1,6 @@
 'use client'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useApp } from '@/components/AppProvider'
 import { motion, Reveal, useReducedMotion } from '@/components/motion'
@@ -64,7 +65,12 @@ function CaseChapters() {
 
 export function CaseFile({ incidentId }: { incidentId: string }) {
   const { incidents, loaded, connected } = useApp()
-  const incident = incidents.find(i => i.id === incidentId)
+  const asked = incidents.find(i => i.id === incidentId)
+  // A live replay is a copy of an incident. Its page is the original's page, which lists the runs of every replay and opens the newest.
+  const original = asked?.provenance?.replay_of ? incidents.find(i => i.id === asked.provenance?.replay_of) : undefined
+  const incident = original ?? asked
+  const router = useRouter()
+  useEffect(() => { if (original) router.replace(`/incidents/${encodeURIComponent(original.id)}`) }, [original, router])
   const [reloadKey, setReloadKey] = useState(0)
   const { summary, error } = useCaseSummary(incident, reloadKey)
   useEffect(() => {

@@ -101,10 +101,11 @@ export const kindLabel = (k: CaseKind, i?: Pick<Incident, 'source_kind' | 'prove
 
 // ---------- outcome of a saved investigation (see ./outcome) ----------
 export { classifyRun, classifyBenchmarkCase, isGood, moveOf, OUTCOME_WORDS, CRITICAL_CODES, type Outcome, type OutcomeKind } from './outcome'
-/** The latest saved run that has an answer; otherwise the latest run of any kind. Runs are newest-first by created_at. */
+const FINISHED = ['succeeded', 'failed', 'timed_out', 'limit_reached', 'cancelled']
+/** The newest finished run of the incident, including runs made by live replays of it; a run still queued or running is not shown until it ends. The Incidents list and the incident page both use this, so they show the same verdict. */
 export function pickLatestRun(runs: Run[]): Run | null {
-  const sorted = [...runs].sort((a, b) => b.created_at.localeCompare(a.created_at))
-  return sorted.find(r => r.answer) ?? sorted[0] ?? null
+  const sorted = [...runs].sort((a, b) => (b.finished_at ?? b.created_at).localeCompare(a.finished_at ?? a.created_at))
+  return sorted.find(r => FINISHED.includes(r.status)) ?? sorted[0] ?? null
 }
 
 // ---------- signal and symptom ----------

@@ -117,6 +117,12 @@ KEPT_TABLES = ("incidents", "evidence", "incident_events", "detection_runs", "in
 # orchestrator runs, events and live replays are emptied until a recorded run is chosen for the public demo (fail closed)
 EMPTIED_TABLES = ("sources", "source_syncs", "notifications", "orchestrator_runs", "orchestrator_events", "live_replays", "official_reports", "shifts", "shift_events", "confirmed_causes")
 KNOWN_TABLES = frozenset(KEPT_TABLES) | frozenset(EMPTIED_TABLES)
+# In catalog mode (--catalog-only, --judge) the recorded live run of each catalog incident is kept with its replay incident, so these three are pruned to those runs instead of emptied.
+RECORDED_RUN_TABLES = ("orchestrator_runs", "orchestrator_events", "live_replays")
+def kept_tables() -> tuple[str, ...]:
+    return tuple(KEPT_TABLES) + (RECORDED_RUN_TABLES if CATALOG_IDS is not None else ())
+def emptied_tables() -> tuple[str, ...]:
+    return tuple(t for t in EMPTIED_TABLES if CATALOG_IDS is None or t not in RECORDED_RUN_TABLES)
 INCLUDED_SOURCE_KINDS = ("controlled-synthetic", "public-dataset")
 APP_SETTINGS_ALLOWED = {"active_agent_version": re.compile(r"^v\d+$")}
 
@@ -325,7 +331,31 @@ def plan_exclusions(conn: sqlite3.Connection, include_heldout: bool) -> tuple[di
     return excluded_incidents, excluded_benchmarks
 
 
-def apply_exclusions(conn: sqlite3.Connection, excluded_incidents: dict[str, str], excluded_benchmarks: dict[str, str]) -> dict[str, int]:
+FINISHED_RUN_STATUSES = ("succeeded", "failed", "timed_out", "limit_reached", "cancelled")
+def plan_catalog_runs(conn: sqlite3.Connection, excluded_incidents: dict[str, str], excluded_benchmarks: dict[str, str]) -> dict[str, str]:
+    """Catalog mode keeps only the newest finished run of each catalog incident (a run of the incident itself or of a live replay of it), with the replay incident that owns it.
+    The other live copies are added to `excluded_incidents`. Returns the older runs of the incidents that stay; a run that a kept benchmark case points at is kept too, because the
+    benchmark's result would otherwise lose its runs."""
+    assert CATALOG_IDS is not None
+    prov = {i: json.loads(p or "{}") for i, p in conn.execute("SELECT id, provenance_json FROM incidents")}
+    owner = lambda iid: iid if iid in CATALOG_IDS else prov.get(iid, {}).get("replay_of")  # noqa: E731
+    marks = ",".join("?" * len(FINISHED_RUN_STATUSES))
+    newest: dict[str, tuple[str, str]] = {}
+    for run_id, iid in conn.execute(f"SELECT id, incident_id FROM investigation_runs WHERE status IN ({marks}) ORDER BY created_at, id", FINISHED_RUN_STATUSES):
+        if iid not in excluded_incidents and owner(iid) in CATALOG_IDS:
+            newest[owner(iid)] = (run_id, iid)
+    keep_runs = {r for r, _ in newest.values()}
+    keep_copies = {i for _, i in newest.values()}
+    for iid in prov:
+        if iid not in excluded_incidents and iid not in CATALOG_IDS and iid not in keep_copies:
+            excluded_incidents[iid] = "older_replay"
+    bench_runs = {r for r, b in conn.execute("SELECT run_id, benchmark_id FROM benchmark_cases WHERE run_id IS NOT NULL") if b not in excluded_benchmarks}
+    excluded_runs: dict[str, str] = {}
+    for run_id, iid in conn.execute("SELECT id, incident_id FROM investigation_runs"):
+        if iid not in excluded_incidents and run_id not in keep_runs and run_id not in bench_runs:
+            excluded_runs[run_id] = "older_run"
+    return excluded_runs
+def apply_exclusions(conn: sqlite3.Connection, excluded_incidents: dict[str, str], excluded_benchmarks: dict[str, str], excluded_runs: dict[str, str] | None = None) -> dict[str, int]:
     """Delete rows in the working COPY (never the source). One transaction; foreign keys are off, so every dependent is
     deleted explicitly. Returns deleted row counts per table."""
     deleted = {t: 0 for t in KNOWN_TABLES}
@@ -340,6 +370,7 @@ def apply_exclusions(conn: sqlite3.Connection, excluded_incidents: dict[str, str
         conn.executemany("INSERT INTO x_inc VALUES (?)", [(i,) for i in sorted(excluded_incidents)])
         conn.executemany("INSERT INTO x_bench VALUES (?)", [(i,) for i in sorted(excluded_benchmarks)])
         conn.execute("CREATE TEMP TABLE x_run AS SELECT id FROM investigation_runs WHERE incident_id IN (SELECT id FROM x_inc)")
+        conn.executemany("INSERT OR IGNORE INTO x_run VALUES (?)", [(r,) for r in sorted(excluded_runs or {})])
         conn.execute("CREATE TEMP TABLE x_eval AS SELECT id FROM evaluations WHERE run_id IN (SELECT id FROM x_run)")
         conn.execute("CREATE TEMP TABLE x_prop AS SELECT id FROM improvement_proposals WHERE incident_id IN (SELECT id FROM x_inc) "
                      "OR source_run_id IN (SELECT id FROM x_run) OR source_evaluation_id IN (SELECT id FROM x_eval)")
@@ -356,9 +387,14 @@ def apply_exclusions(conn: sqlite3.Connection, excluded_incidents: dict[str, str
         run("search_records", "DELETE FROM search_records WHERE incident_id IN (SELECT id FROM x_inc)")
         run("evidence", "DELETE FROM evidence WHERE incident_id IN (SELECT id FROM x_inc)")
         run("incidents", "DELETE FROM incidents WHERE id IN (SELECT id FROM x_inc)")
-        for table in EMPTIED_TABLES:
+        for table in emptied_tables():
             if table in table_names(conn):
                 run(table, f"DELETE FROM {_ident(table)}")
+        if CATALOG_IDS is not None:  # keep the recorded run of each catalog incident: its replay incident, the orchestrator run and its events
+            copies = "SELECT id FROM incidents WHERE json_extract(provenance_json, '$.live_replay') IS NOT NULL"
+            run("orchestrator_events", f"DELETE FROM orchestrator_events WHERE run_id NOT IN (SELECT id FROM orchestrator_runs WHERE incident_id IN ({copies}))")
+            run("orchestrator_runs", f"DELETE FROM orchestrator_runs WHERE incident_id IS NULL OR incident_id NOT IN ({copies})")
+            run("live_replays", f"DELETE FROM live_replays WHERE incident_id NOT IN ({copies})")
         # app_settings: keep only allow-listed keys whose value has the expected shape
         for key, value in conn.execute("SELECT key, value FROM app_settings ORDER BY key").fetchall():
             pattern = APP_SETTINGS_ALLOWED.get(key)
@@ -489,7 +525,7 @@ def verify_snapshot(source: Path, snapshot: Path, deleted: dict[str, int], dangl
         except sqlite3.OperationalError:
             pass
         snap_tables = set(table_names(snap))
-        for table in EMPTIED_TABLES:
+        for table in emptied_tables():
             if table in snap_tables and snap.execute(f"SELECT COUNT(*) FROM {_ident(table)}").fetchone()[0]:
                 problems.append(f"table {table} is not empty")
         bad_kinds = snap.execute("SELECT DISTINCT source_kind FROM incidents WHERE source_kind NOT IN ('controlled-synthetic','public-dataset')").fetchall()
@@ -511,7 +547,7 @@ def verify_snapshot(source: Path, snapshot: Path, deleted: dict[str, int], dangl
             for table in sorted(KNOWN_TABLES & src_tables):
                 src_digests[table] = row_digests(src, table)
                 snap_digests[table] = row_digests(snap, table) if table in snap_tables else {}
-            for table in sorted(KEPT_TABLES):
+            for table in sorted(kept_tables()):
                 if table not in src_digests:
                     continue
                 s, d = src_digests[table], snap_digests[table]
@@ -588,8 +624,9 @@ def build(source: Path, out: Path, manifest_path: Path, include_heldout: bool, t
             if version is None or version < MIN_SCHEMA_VERSION:
                 raise UsageProblem(f"source schema version {version} is older than {MIN_SCHEMA_VERSION}; start the backend once to migrate it, then rebuild")
             excluded_incidents, excluded_benchmarks = plan_exclusions(conn, include_heldout)
+            excluded_runs = plan_catalog_runs(conn, excluded_incidents, excluded_benchmarks) if CATALOG_IDS is not None else {}
             dangling_before = dangling(conn)
-            deleted = apply_exclusions(conn, excluded_incidents, excluded_benchmarks)
+            deleted = apply_exclusions(conn, excluded_incidents, excluded_benchmarks, excluded_runs)
             conn.execute(f"PRAGMA user_version = {FIXED_USER_VERSION}")
             conn.execute(f"PRAGMA application_id = {FIXED_APPLICATION_ID}")
             conn.execute("VACUUM INTO ?", (str(built),))
@@ -665,7 +702,7 @@ def build(source: Path, out: Path, manifest_path: Path, include_heldout: bool, t
                        "excluded_rows": src_counts.get(t, 0) - snap_counts.get(t, 0)} for t in sorted(src_counts)},
         "included_ids": ids,
         "excluded": {"incidents": dict(sorted(excluded_incidents.items())), "benchmarks": dict(sorted(excluded_benchmarks.items())),
-                     "emptied_tables": [t for t in EMPTIED_TABLES if t in src_counts],
+                     "emptied_tables": [t for t in emptied_tables() if t in src_counts], "older_runs_excluded": len(excluded_runs),
                      "app_settings_kept_keys": kept_settings,
                      "app_settings_removed_rows": deleted["app_settings"]},
         "verification": verification,

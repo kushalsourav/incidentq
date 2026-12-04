@@ -59,7 +59,7 @@ export function CasesHome() {
   const byId = useMemo(() => new Map(incidents.map(i => [i.id, i])), [incidents])
   const rows = useMemo<Row[]>(() => {
     if (!cat) return []
-    const fixed = cat.incidents.filter((e: CatalogEntry) => e.available).map((e): Row => ({ key: e.id, title: e.title, source: e.dataset, linkId: e.latest?.incident_id ?? e.id, at: e.latest?.at ?? null, n: e.n, answer: e.answer === 'known', dataAt: e.data_at, replayed: !!e.latest && e.latest.incident_id !== e.id }))
+    const fixed = cat.incidents.filter((e: CatalogEntry) => e.available).map((e): Row => ({ key: e.id, title: e.title, source: e.dataset, linkId: e.id, at: e.latest?.at ?? null, n: e.n, answer: e.answer === 'known', dataAt: e.data_at, replayed: !!e.latest && e.latest.incident_id !== e.id }))
     const own = incidents.filter(i => (i.run_count ?? 0) > 0 && (sourceOf(i) === 'upload' || sourceOf(i) === 'outage')).map((i): Row => ({ key: i.id, title: listTitle(i), source: sourceOf(i), linkId: i.id, at: i.created_at, n: 99, answer: false, dataAt: null, replayed: false }))
     return [...fixed, ...own].sort((a, b) => (b.at ? 1 : 0) - (a.at ? 1 : 0) || (b.at ?? '').localeCompare(a.at ?? '') || a.n - b.n)
   }, [cat, incidents])

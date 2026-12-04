@@ -86,7 +86,7 @@ def start_investigation(incident_id: str, background: BackgroundTasks, source=De
 def list_investigations(incident_id: str):
     if not get_incident(incident_id):
         raise HTTPException(404, "Incident not found")
-    items = rs.list_runs(incident_id)
+    items = rs.list_runs_with_replays(incident_id)  # the incident's own runs and the runs of live replays of it
     for item in items:
         item["latest_evaluation"] = evaluation_service.latest_summary(item["id"])
     return {"items": items}

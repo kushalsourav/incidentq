@@ -162,7 +162,8 @@ export function AlertChapter() {
         <div className="mt-4"><PulseChart main={series.main} secondary={series.all} band={band} height={240}
           pin={seen[0] ? { t: seen[0].ms, label: `First signal · ${seen[0].service}` } : null} mainLabel="Errors and warnings per minute" secondaryLabel="All events per minute" /></div></Card></Reveal>}
 
-      {hasText && story && <Reveal><StoryTimeline story={story} replay={replay} title={outage ? 'What the provider said, and when' : 'What the logs say, and when'} /></Reveal>}
+      {hasText && story && !story.start && <Reveal><Card variant="outlined"><CardHeader title="What the logs say, and when" supporting="These log lines carry no clock times, so they cannot be placed on a timeline. The investigator reads them in the order they were written." /></Card></Reveal>}
+      {hasText && story && !!story.start && <Reveal><StoryTimeline story={story} replay={replay} title={outage ? 'What the provider said, and when' : 'What the logs say, and when'} /></Reveal>}
       {hasMetrics && <Reveal><Card variant="outlined"><CardHeader title="Services right now" supporting="Each service against its own earlier readings, as of the alert." />
         <div className="mt-4"><ServiceBoard health={board.health} loading={!board.health && !board.error} /></div></Card></Reveal>}
       {hasMetrics && (multiples.length > 0
