@@ -38,8 +38,9 @@ export function TrainPanel() {
     return () => { window.removeEventListener('iiq:model-call', on); window.clearTimeout(timer) }
   }, [pullBudget])
   const active = shifts?.find(s => s.status === 'running' || s.status === 'awaiting_decision') ?? null
-  const latest = shifts?.[0] ?? null
-  const shownId = shiftId ?? active?.id ?? latest?.id ?? null
+  // Only batches that ran to the end are offered: a batch stopped by a restart or an error says nothing about the agent.
+  const finished = useMemo(() => (shifts ?? []).filter(s => s.status === 'completed'), [shifts])
+  const shownId = shiftId ?? active?.id ?? finished[0]?.id ?? null
   const go = (id: string, reason?: string) => router.replace(`/agent?shift=${encodeURIComponent(id)}${reason ? `&rec=${reason}` : ''}#train`, { scroll: false })
   const train = async () => {
     setError('')
@@ -54,7 +55,7 @@ export function TrainPanel() {
   const shownShift = shifts?.find(s => s.id === shownId)
   const reason = rec && (REASONS as string[]).includes(rec) ? (rec as Reason) : null
   const note = reason && shownShift ? recordingNote(reason, shownShift.created_at) : null
-  const saved = useMemo(() => (shifts ?? []).filter(s => s.status !== 'running' && s.status !== 'awaiting_decision'), [shifts])
+  const saved = finished
   return <div className="flex flex-col gap-4">
     <Card variant="filled" large className="flex flex-wrap items-center gap-4">
       <div className="min-w-[260px] flex-1"><h3 className="m-0 text-title-l text-on-surface">Train it on 3 unseen incidents</h3>
@@ -67,7 +68,7 @@ export function TrainPanel() {
     {error && <Banner icon={<Icon name="error" />}><span role="alert">{error}</span></Banner>}
     {shifts === null ? <Skeleton className="h-48 w-full" />
       : shownId ? <ShowView key={shownId} shiftId={shownId} readOnly={readOnly} note={note} onRunAgain={() => void train()} runAgainBusy={busy || !!active} />
-        : <Card variant="outlined" large className="grid min-h-40 place-items-center text-center"><div className="flex flex-col gap-3"><Icon name="model_training" size={40} className="mx-auto text-primary" /><p className="m-0 max-w-[60ch] text-body-l text-on-surface">{readOnly ? 'No saved batch is in this demo yet.' : 'It has not been trained yet. Train it on 3 unseen incidents to watch it learn.'}</p></div></Card>}
+        : null}
     {saved.length > 0 && <details className="rounded-md border border-outline-variant bg-surface px-4 py-3">
       <summary className="cursor-pointer text-title-s text-on-surface">Earlier batches</summary>
       <Card variant="outlined" className="mt-3 overflow-hidden !p-0"><ul className="m-0 list-none p-0">{saved.map((x, i) => <li key={x.id}>{i > 0 && <hr className="m-0 h-px border-0 bg-outline-variant" />}

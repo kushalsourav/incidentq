@@ -4,7 +4,7 @@
  */
 import type { AgentVersion, Benchmark, VersionEvent } from './api'
 import { toolName } from './machine'
-import { rightCount } from './benchmarks'
+import { rightCount, versionOrder } from './benchmarks'
 
 export const VERSION_NOTES: Record<string, string> = {
   v1: 'The first investigator: four read-only lookups and a short step limit.',
@@ -39,4 +39,23 @@ export function gateDecision(history: VersionEvent[], version: string): 'promote
   if (mine.some(h => h.kind === 'activated' || h.kind === 'activated_without_improvement')) return 'promoted'
   if (mine.some(h => h.kind === 'promotion_blocked')) return 'blocked'
   return null
+}
+const byNumber = (a: AgentVersion, b: AgentVersion) => versionOrder(a.version, b.version)
+/** A version is compared with its own parent, never with the version before it in the numbering. A drafted version records its parent; a version a person wrote records none, so it is read as a child of the first version. The first version has no parent. */
+export function parentOf(version: AgentVersion, items: AgentVersion[]): AgentVersion | null {
+  const valid = items.filter(v => v.valid)
+  const named = version.parent ? valid.find(v => v.version === version.parent) : undefined
+  if (named) return named
+  const first = [...valid].sort(byNumber)[0]
+  return first && first.version !== version.version ? first : null
+}
+/** Measured means a finished benchmark on the practice or unseen incidents, or on the person's own confirmed ones. */
+export const isMeasured = (version: string, benchmarks: Benchmark[]) => benchmarks.some(b => b.agent_version === version && b.status === 'completed' && (b.suite === 'catalog' || b.suite === 'confirmed'))
+/** Which versions the Your agent page lists: those measured on the test sets, the one in use and the newest candidate, with the versions they descend from so the tree stays connected. The rest are counted in one collapsed line. */
+export function visibleVersions(items: AgentVersion[], active: string, benchmarks: Benchmark[]): { shown: AgentVersion[]; hidden: AgentVersion[]; candidate: string | null } {
+  const valid = items.filter(v => v.valid).sort(byNumber)
+  const candidate = [...valid].reverse().find(v => v.author === 'improver agent' && v.version !== active)?.version ?? null
+  const keep = new Set(valid.filter(v => v.version === active || v.version === candidate || isMeasured(v.version, benchmarks)).map(v => v.version))
+  for (const v of [...keep]) { let p = parentOf(valid.find(x => x.version === v)!, valid); while (p && !keep.has(p.version)) { keep.add(p.version); p = parentOf(p, valid) } }
+  return { shown: valid.filter(v => keep.has(v.version)), hidden: valid.filter(v => !keep.has(v.version)), candidate }
 }

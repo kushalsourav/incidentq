@@ -4,9 +4,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { useApp } from '@/components/AppProvider'
 import { BenchmarkBoard } from '@/components/benchmarks/BenchmarkBoard'
 import { MakeActive } from '@/components/live/MakeActive'
-import { VersionTree } from '@/components/live/VersionTree'
 import { ModelPicker } from '@/components/ModelPicker'
 import { FadeUp, Reveal } from '@/components/motion'
+import { FamilyTree } from './FamilyTree'
 import { TrainPanel } from './TrainPanel'
 import { PageHeader, SectionHeader } from '@/components/shell'
 import { Banner, Button, Card, Chip, Skeleton } from '@/components/ui'
@@ -71,7 +71,6 @@ export function AgentScreen() {
   const cur = versions.items.find(v => v.version === current)
   const record = trackRecord(bench, current, mine.length)
   const modelInfo = (health as (typeof health & { model?: { policy: string; model_id: string | null; verified: boolean } }) | null)?.model
-  const history = [...versions.items].filter(v => v.valid).sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }))
   const tools = (cur?.tools ?? []).map(t => TOOL_NAMES[t] ?? t)
   return <div className="flex flex-col gap-8">
     <PageHeader title="Your agent" supporting="The investigator in use, how it has done, and the upgrades it has earned. A new version goes live only if it does no worse on any test set, and only if you say yes." />
@@ -86,20 +85,8 @@ export function AgentScreen() {
     {waiting && <Banner icon={<Icon name="how_to_reg" />} actions={<Button variant="text" onClick={() => document.getElementById('train')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Decide now</Button>}>An upgrade is waiting for your decision. It passed the gate, and nothing changes until you say yes.</Banner>}
     <section id="train" aria-labelledby="train-title" className="flex scroll-mt-24 flex-col gap-3"><SectionHeader id="train-title" title="Train it" supporting="Watch it learn from its own mistakes, then decide whether the new version goes live." />
       <TrainPanel /></section>
-    <section aria-labelledby="history-title" className="flex flex-col gap-3"><SectionHeader id="history-title" title="Every version, and where it came from" supporting="Each was written by a person or drafted by the improver, and measured on the same cases." />
-      <Card variant="outlined" className="flex flex-col gap-4">
-        <VersionTree items={versions.items} champion={current} />
-        <ul className="m-0 flex list-none flex-col gap-3 p-0">{history.map(v => {
-          const rec = trackRecord(bench, v.version, mine.length)
-          return <li key={v.version} className="flex flex-col gap-1 border-t border-outline-variant pt-3 first:border-0 first:pt-0">
-            <div className="flex flex-wrap items-center gap-2"><span className="text-title-s text-on-surface">{versionWord(v.version)}{v.version === current ? ' (in use)' : v.version === history[history.length - 1]?.version ? ' (the first version)' : ''}</span>
-              <Chip>{v.author === 'improver agent' ? 'Drafted by the improver' : 'Written by a person'}</Chip>{v.parent && <Chip>From {versionWord(v.parent)}</Chip>}
-              {v.version !== current && !readOnly && <Button variant="text" onClick={() => setSwitchTo(v.version)}>Switch to this version…</Button>}</div>
-            {v.change_spec?.Change && <p className="m-0 text-body-m text-on-surface-variant">{v.change_spec.Change}</p>}
-            {rec.length > 0 && <p className="m-0 text-label-m text-on-surface-variant">{rec.join(' ')}</p>}
-          </li>
-        })}</ul>
-      </Card></section>
+    <section aria-labelledby="history-title" className="flex flex-col gap-3"><SectionHeader id="history-title" title="Versions" supporting="Each version under the one it was built from, with how it did on the unseen and the practice incidents. A new version goes live only if it does no worse on either." />
+      <Card variant="outlined" className="flex flex-col gap-4"><FamilyTree versions={versions} bench={bench} current={current} readOnly={readOnly} onSwitch={setSwitchTo} /></Card></section>
     <section aria-labelledby="sets-title" className="flex flex-col gap-3"><SectionHeader id="sets-title" title="The incidents every version is tested on" supporting="The track record and the gate use only these. A new version must do no worse on any of them." />
       <FadeUp><Card variant="outlined" className="flex flex-col gap-4">
         {(['unseen', 'practice'] as const).map(set => {
@@ -119,8 +106,9 @@ export function AgentScreen() {
         {budget?.available && budget.limited && budget.remaining != null && <p className="m-0 text-body-m text-on-surface-variant">Free requests left today: <b className="font-medium text-on-surface">{budget.remaining}</b>{budget.limit ? ` of ${budget.limit}` : ''}. They reset at {budget.resets_at ?? '00:00 UTC'}.</p>}
         <ModelPicker />
       </Card></section>
-    <section id="track-record" aria-labelledby="record-title" className="flex scroll-mt-24 flex-col gap-3"><SectionHeader id="record-title" title="Track record" supporting="Every version on the same cases, judged the same way." />
-      <BenchmarkBoard embedded /></section>
+    <section id="track-record" aria-labelledby="record-title" className="scroll-mt-24">
+      <details className="rounded-md border border-outline-variant bg-surface px-4 py-3"><summary className="cursor-pointer text-title-s text-on-surface" id="record-title">Results, incident by incident</summary>
+        <div className="mt-4"><BenchmarkBoard embedded /></div></details></section>
     {switchTo && <MakeActive active={current} candidate={switchTo} open onClose={() => setSwitchTo(null)} onDone={load} />}
     <p className="m-0 text-label-m text-on-surface-variant"><Link href="/how-it-works">How the agent, the referee and the gate fit together</Link>{versions.history[0] ? ` · last change ${when(versions.history[0].at)}` : ''}</p>
   </div>

@@ -5,7 +5,6 @@ import { useApp } from '@/components/AppProvider'
 import { AnimatePresence, DrawLine, motion, Reveal, StaggerList, useInView, useReducedMotion, WordReveal } from '@/components/motion'
 import { PageHeader, SectionHeader } from '@/components/shell'
 import { Button, Card, Chip, Dialog, EmptyState, ListItem, SideSheet, Skeleton, TextField, Tooltip, Verdict, cx, toneContainer, verdictMeta } from '@/components/ui'
-import { EvolutionTree } from './EvolutionTree'
 import { useElementWidth } from '@/components/ui/Chart'
 import { Icon } from '@/components/ui/icons'
 import type { AgentVersions, Benchmark, Comparison, Proposal } from '@/lib/api'
@@ -124,7 +123,7 @@ export function BenchmarkBoard({ embedded = false }: { embedded?: boolean } = {}
   const readOnly = !!health?.read_only
   const [state, setState] = useState<{ status: 'loading' | 'ready' | 'error'; error?: string; versions: AgentVersions | null; data: SectionData[]; proposals: Proposal[]; promo: Promo | null }>({ status: 'loading', versions: null, data: [], proposals: [], promo: null })
   const [tick, setTick] = useState(0)
-  const [focus, setFocus] = useState<string | null>(null)
+  const [focus] = useState<string | null>(null)
   const [dialog, setDialog] = useState(false)
   const [reason, setReason] = useState('')
   const [msg, setMsg] = useState<{ ok: boolean; text: string; reasons?: string[] } | null>(null)
@@ -212,29 +211,26 @@ export function BenchmarkBoard({ embedded = false }: { embedded?: boolean } = {}
     {state.status === 'error' && <EmptyState tone="error" icon={<Icon name="error" size={24} />} title="The benchmarks could not be loaded" action={<Button variant="tonal" onClick={() => setTick(t => t + 1)}>Try again</Button>}>{state.error}</EmptyState>}
     {state.status === 'loading' && <div className="space-y-4"><Skeleton className="h-40 w-full" /><Skeleton className="h-64 w-full" /></div>}
     {state.status === 'ready' && <>
-      {state.versions && <Reveal><Card as="section" large><SectionHeader id="evolution" title="How the investigator evolved" supporting="Each step is a new version file, written by a developer or drafted by the improver agent, and measured on unseen cases." />
-        <EvolutionTree versions={state.versions} sections={state.data.map(d => ({ id: d.section.id, versions: d.versions, bench: d.bench }))} onPick={v => { setFocus(v); document.getElementById('b-' + (state.data.find(d => d.versions.includes(v))?.section.id ?? 'heldout'))?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }} /></Card></Reveal>}
       {state.data.map((d, i) => <Reveal key={d.section.id}><Card as="section" large>
         <SectionHeader id={`b-${d.section.id}`} title={d.section.title} supporting={d.section.note} />
         {sentences[i] && <p className="mb-4 mt-0 text-body-m text-on-surface-variant">{sentences[i]!.head} {sentences[i]!.moves}</p>}
         <Heatmap d={d} titles={titles} focus={focus} /></Card></Reveal>)}
       <Reveal><Card as="section" large><SectionHeader title="Cases solved, by version" /><RightBars data={state.data} /></Card></Reveal>
-      <Reveal><section aria-labelledby="promo">
+      {state.promo && guard && <Reveal><section aria-labelledby="promo">
         <SectionHeader id="promo" title={state.promo ? `Promote ${state.promo.cand}?` : 'Promotion'} />
-        {state.promo && guard ? <Card variant="filled" large className="flex flex-wrap items-center gap-6">
+        <Card variant="filled" large className="flex flex-wrap items-center gap-6">
           <Verdict kind={verdict.kind} size="lg">{verdict.word}</Verdict>
           <div className="min-w-[260px] flex-1"><p className="m-0 text-body-l text-on-surface">{guard.text}</p>
             <p className="mb-0 mt-1 text-body-m text-on-surface-variant">Compared with {state.promo.active}, the version in use now. The guard checks again when you promote.</p></div>
           {!readOnly && <Button variant="filled" onClick={() => { setMsg(null); setDialog(true) }}>Decide</Button>}
-        </Card> : <EmptyState icon={<Icon name="science" size={24} />} title="Nothing to promote yet">A version needs a finished benchmark on the practice cases, next to the one in use, before it can be considered.</EmptyState>}
-      </section></Reveal>
-      <Reveal><section aria-labelledby="next">
+        </Card>
+      </section></Reveal>}
+      {state.proposals.length > 0 && <Reveal><section aria-labelledby="next">
         <SectionHeader id="next" title="What we’ll try next" />
-        {state.proposals.length ? <Card className="overflow-hidden !p-0"><StaggerList gap={0.06}>{state.proposals.map((p, i) => <div key={p.id}>{i > 0 && <hr className="m-0 h-px border-0 bg-outline-variant" />}
+        <Card className="overflow-hidden !p-0"><StaggerList gap={0.06}>{state.proposals.map((p, i) => <div key={p.id}>{i > 0 && <hr className="m-0 h-px border-0 bg-outline-variant" />}
           <ListItem lines={1} onClick={() => openProposal(p)} leading={<Icon name="lightbulb" size={24} />} headline={p.body.title}
             trailing={<Chip>{p.status === 'pending' ? 'to try' : p.status.replace('_', ' ')}</Chip>} /></div>)}</StaggerList></Card>
-          : <EmptyState icon={<Icon name="lightbulb" size={24} />} title="No improvement ideas yet">When the judge catches a failure, a proposal for the next investigator version shows up here.</EmptyState>}
-      </section></Reveal>
+      </section></Reveal>}
     </>}
     <Dialog open={dialog} onClose={() => setDialog(false)} title={state.promo ? `Promote ${state.promo.cand}` : 'Promotion'}
       actions={<><Button variant="text" onClick={rollback} disabled={busy} className="mr-auto">Roll back to the previous version</Button><Button variant="text" onClick={() => setDialog(false)}>Close</Button><Button variant="filled" onClick={activate} disabled={busy || !state.promo}>Promote</Button></>}>

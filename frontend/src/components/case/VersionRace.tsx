@@ -12,6 +12,7 @@ import { fmtDate, plural } from '@/lib/fmt'
 import { foundOf, shortAction, splitPoint } from '@/lib/investigation'
 import { buildReplay, type Replay, type ReplayStep } from '@/lib/replay'
 import { dur, ease } from '@/lib/theme'
+import { parentOf } from '@/lib/evolution'
 import { whatChanged } from '@/lib/versionDiff'
 import { useCase } from './CaseContext'
 const TICK_MS = 750
@@ -160,7 +161,10 @@ export function VersionRace() {
     return () => window.removeEventListener('iiq:tour', h)
   }, [])
   const [older, newer] = a && b && versionOrder(a, b) > 0 ? [b, a] : [a, b]  // the newer version is the one that "added" something
-  const changes = useMemo(() => whatChanged(catalog.find(v => v.version === older), catalog.find(v => v.version === newer)), [catalog, older, newer])
+  // "What v7 added over v4": the newer version is always compared with its own parent, whichever version it is raced against.
+  const newerVersion = catalog.find(v => v.version === newer)
+  const parentVersion = newerVersion ? parentOf(newerVersion, catalog) : null
+  const changes = useMemo(() => whatChanged(parentVersion ?? undefined, newerVersion), [parentVersion, newerVersion])
   // The bottom line is the ten incidents: the five unseen ones (never seen while tuning) and the four practice ones, newer version first.
   const overall = useMemo(() => {
     if (!older || !newer) return null
@@ -186,8 +190,8 @@ export function VersionRace() {
       : <div className={'grid gap-4 max-[900px]:grid-cols-1 ' + (a && b ? 'grid-cols-2' : 'grid-cols-1 max-w-[560px]')}>
         {[a, b].filter(Boolean).map(v => <ResultCard key={v} version={v} lane={lane(v)} outcome={(v === a ? oa : ob)} model={models(v)} winner={winner === v} show={done} />)}</div>}
     {identical && done && <motion.p initial={reduce ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="m-0 rounded-md bg-surface-container-highest px-4 py-3 text-title-m text-on-surface">{a} and {b} did exactly the same on this case, step for step, and ended the same way. Nothing to race here.</motion.p>}
-    {changes.length > 0 && <Card variant="filled" className="flex flex-col gap-2" aria-label={`What ${newer} added over ${older}`}>
-      <h3 className="m-0 text-title-m text-on-surface">What {newer} added over {older}</h3>
+    {changes.length > 0 && <Card variant="filled" className="flex flex-col gap-2" aria-label={`What ${newer} added over ${parentVersion?.version}`}>
+      <h3 className="m-0 text-title-m text-on-surface">What {newer} added over {parentVersion?.version}</h3>
       <ul className="m-0 list-none space-y-1 p-0">{changes.map(c => <li key={c} className="flex items-start gap-2 text-body-m text-on-surface"><Icon name="arrow_right_alt" size={20} className="mt-0.5 text-primary" />{c}</li>)}</ul>
       <Link href="/agent" className="text-label-l">See every version on Your agent</Link>
     </Card>}
