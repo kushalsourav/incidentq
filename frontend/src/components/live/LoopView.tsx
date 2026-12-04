@@ -8,7 +8,7 @@ import { derive, useRun, useRunStream } from '@/lib/live'
 import { decideShift, deriveShift, useShift, useShiftStream } from '@/lib/shift'
 import { dur, ease } from '@/lib/theme'
 import { IncidentPanel } from './IncidentPanel'
-import { LearningPanel } from './LearningPanel'
+import { LearningPanel, type Testing } from './LearningPanel'
 import { ThreeSteps, type StepView } from './ThreeSteps'
 /** One run, top to bottom: the three steps lighting up, the alert and the data, the investigation on the map, the referee, the repair, what the agent learned, your one decision, the re-runs, and the way on. Every part appears when its stage starts. */
 export function LoopView({ shiftId, readOnly, note, paced = null }: { shiftId: string; readOnly: boolean; note?: string | null; paced?: number | null }) {
@@ -27,6 +27,9 @@ export function LoopView({ shiftId, readOnly, note, paced = null }: { shiftId: s
   const views = useMemo(() => derive(runEvents), [runEvents])
   const modelCalls = runEvents.filter(e => e.kind === 'agent_step' || e.kind === 'agent_finished').length + events.filter(e => e.kind === 'drafted' || e.kind === 'benchmark_compared').length
   useEffect(() => { if (modelCalls > 0) window.dispatchEvent(new Event('iiq:model-call')) }, [modelCalls])  // the counter of free requests follows every model call
+  const learnRunId = story.learning ? story.latestRunId : null
+  const { events: learnEvents } = useRunStream(learnRunId && learnRunId !== runId ? learnRunId : null, paced)
+  const testing = useMemo<Testing | null>(() => { const e = [...learnEvents].reverse().find(x => x.kind === 'benchmark_progress'); const d = e?.data; return d ? { version: String(d.version), split: String(d.split), done: Number(d.done ?? 0), total: Number(d.total ?? 0), reused: !!d.reused } : null }, [learnEvents])
   const finished = !!shift && ['completed', 'stopped', 'failed'].includes(shift.status)
   const sample = (story.started?.sample as string | undefined) ?? (shift?.state?.sample as string | undefined) ?? null
   const learnDone = story.chips.find(c => c.key === 'learn')?.tone !== 'active'
@@ -46,7 +49,7 @@ export function LoopView({ shiftId, readOnly, note, paced = null }: { shiftId: s
     {note && <Banner icon={<Icon name="history" />}>{note}</Banner>}
     <ThreeSteps steps={steps} />
     {events.length === 0 ? <Skeleton className="h-10 w-full" /> : runId ? <IncidentPanel run={run} events={runEvents} readOnly={readOnly} caption="The incident" /> : <Skeleton className="h-48 w-full" />}
-    <LearningPanel story={story} canDecide={shift?.status === 'awaiting_decision' && !readOnly && !paced} busy={busy} error={error} onDecide={decide} finishedText={finishedText} titles={titles} />
+    <LearningPanel story={story} canDecide={shift?.status === 'awaiting_decision' && !readOnly && !paced} busy={busy} error={error} onDecide={decide} finishedText={finishedText} titles={titles} testing={testing} />
     {story.finished && noLearning && <Banner icon={<Icon name="info" />}>Not enough free requests are left today for the learning steps.</Banner>}
     {shift?.error && !/^[a-z_]+$/.test(shift.error) && <Banner icon={<Icon name="error" />}>{shift.error}</Banner>}
     {(finished || ended) && sample && <motion.div initial={reduce ? false : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: dur.medium2, ease: ease.decelerate }}>

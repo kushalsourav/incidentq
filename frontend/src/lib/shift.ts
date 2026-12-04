@@ -87,6 +87,8 @@ export type ShiftStory = {
   started?: ShiftEvent['data']; chips: Chip[]; points: Point[]; reruns: Rerun[]; banked: number; promote: Promote | null; decided: { approved: boolean } | null; drafts: { version: string; outcome: string }[]
   latestRunId: string | null; incidentRunId: string | null; sampleRunId: string | null; learning: { failures: number; champion: string } | null; finished?: ShiftEvent['data']; championNow: string | null; notes: string[]
 }
+/** A change sentence as a bullet: no first person, no more than about 240 characters. */
+export const tidyChange = (t: string) => { const s = t.replace(/^I\s+(?:have\s+)?(\w+)/, (_m, v: string) => v[0].toUpperCase() + v.slice(1)).trim(); return s.length > 240 ? `${s.slice(0, 239)}…` : s }
 const shortTitle = (t?: string | null) => (t ?? '').replace(/ at \d\d:\d\d UTC$/, '') || 'Incident'
 export function deriveShift(events: ShiftEvent[]): ShiftStory {
   const out: ShiftStory = { improverStep: null, draftRejected: 0, tests: {}, regressed: {}, learningCases: null, gate: null, changes: [], chips: [], points: [], reruns: [], banked: 0, promote: null, decided: null, drafts: [], latestRunId: null, incidentRunId: null, learning: null, championNow: null, notes: [], sampleRunId: null }
@@ -118,7 +120,7 @@ export function deriveShift(events: ShiftEvent[]): ShiftStory {
       case 'learning_started': out.learning = { failures: d.failures, champion: d.champion }; chip({ key: 'learn', group: 'learning', icon: 'school', text: `Learning from ${d.failures} failures`, tone: 'active' }); break
       case 'learning_run': out.latestRunId = d.run_id; chip({ key: 'learn', group: 'learning', icon: 'school', text: out.learning ? `Learning from ${out.learning.failures} failures` : 'Learning', tone: 'active', runId: d.run_id }); break
       case 'improver_stopped': chip({ key: `imp-${e.id}`, group: 'learning', icon: 'error', text: 'The improver stopped with an error', tone: 'bad', runId: d.run_id }); break
-      case 'drafted': if (d.change_spec?.Change) out.changes = String(d.change_spec.Change).split(/(?<=[.!?])\s+/).map((x: string) => x.trim()).filter(Boolean).slice(0, 4)
+      case 'drafted': if (d.change_spec?.Change) out.changes = String(d.change_spec.Change).split(/(?<=[.!?])\s+/).map((x: string) => x.trim()).filter(Boolean).slice(0, 4).map(tidyChange)
         out.drafts.push({ version: d.version, outcome: 'drafted' }); chip({ key: `draft-${d.version}`, group: 'learning', icon: 'edit_note', text: `Drafted ${d.version}`, tone: 'done', runId: d.run_id }); break
       case 'champion_rerun': chip({ key: `rerun-${d.version}`, group: 'learning', icon: 'refresh', text: `Measured ${d.version} again`, tone: 'idle', title: `${d.reason}. ${d.note ?? ''}`, runId: d.run_id }); break
       case 'improver_step': out.improverStep = { call: d.call, tool: d.tool ?? null }; break
@@ -133,7 +135,7 @@ export function deriveShift(events: ShiftEvent[]): ShiftStory {
         chip({ key: `gate-${e.id}`, group: 'learning', icon: d.allowed ? 'shield_lock' : 'block', text: d.allowed ? 'Gate: allowed to ask' : 'Gate: blocked', tone: d.allowed ? 'done' : 'bad', title: (d.reasons ?? []).join('. '), runId: d.run_id }); break
       }
       case 'gate_retry': out.tests = {}; out.regressed = {}; if (out.gate) out.gate.retried = true; chip({ key: `retry-${e.id}`, group: 'learning', icon: 'replay', text: 'One more try with the gate\u2019s reasons', tone: 'idle', runId: d.run_id }); break
-      case 'promote_ready': out.changes = String(d.change ?? '').split(/(?<=[.!?])\s+/).map(x => x.trim()).filter(Boolean).slice(0, 4)
+      case 'promote_ready': out.changes = String(d.change ?? '').split(/(?<=[.!?])\s+/).map(x => x.trim()).filter(Boolean).slice(0, 4).map(tidyChange)
         out.promote = { runId: d.run_id, candidate: d.candidate, parent: d.parent ?? null, problem: d.problem, change: d.change, expected: d.expected, risks: d.risks, benchmarks: d.benchmarks ?? {}, gate: d.gate }
         chip({ key: 'promote', group: 'learning', icon: 'how_to_reg', text: `Promote ${d.candidate}?`, tone: 'wait', runId: d.run_id }); break
       case 'promotion_decided': out.decided = { approved: !!d.approved }; chip({ key: 'promote', group: 'learning', icon: d.approved ? 'rocket_launch' : 'do_not_disturb_on', text: d.approved ? `${d.candidate} promoted` : `${d.candidate} not promoted`, tone: d.approved ? 'done' : 'bad' }); break

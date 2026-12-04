@@ -15,7 +15,8 @@ const working = (story: ShiftStory, champion: string) => {
   return `${base}${doing}. A free model can be slow.${again}`
 }
 /** Appears when learning starts: what the agent is learning from, what it changed, how it did on the practice and unseen incidents, the gate's decision, the one choice that is yours, and the re-runs. */
-export function LearningPanel({ story, canDecide, busy, error, onDecide, finishedText, titles }: { story: ShiftStory; canDecide: boolean; busy: boolean; error: string; onDecide: (approve: boolean) => void; finishedText: string | null; titles?: Map<string, string> }) {
+export type Testing = { version: string; split: string; done: number; total: number; reused: boolean }
+export function LearningPanel({ story, canDecide, busy, error, onDecide, finishedText, titles, testing }: { story: ShiftStory; canDecide: boolean; busy: boolean; error: string; onDecide: (approve: boolean) => void; finishedText: string | null; titles?: Map<string, string>; testing?: Testing | null }) {
   if (!story.learning) return null
   const l = story.learning
   const lc = story.learningCases
@@ -33,6 +34,9 @@ export function LearningPanel({ story, canDecide, busy, error, onDecide, finishe
       : `It drafted ${versionWord(draft.version)} from ${versionWord(l.champion)}. A draft goes live only if it does no worse on any incident, and only if you agree.`}</p>
     {story.changes.length > 0 && <div className="flex flex-col gap-1"><div className="text-label-l text-on-surface-variant">What changed</div>
       <ul className="m-0 list-disc space-y-0.5 pl-5 text-body-m text-on-surface">{story.changes.map((c, i) => <li key={i}>{c}</li>)}</ul></div>}
+    {testing && !story.gate && !story.promote && <div className="flex flex-col gap-1" aria-live="polite">
+      <p className="m-0 flex items-center gap-2 text-body-m text-on-surface"><Icon name="progress_activity" size={18} className="animate-spin motion-reduce:animate-none text-primary" />Testing {versionWord(testing.version)} on the {testing.split === 'dev' ? 'practice' : 'unseen'} incidents: {testing.done} of {testing.total} done{testing.reused ? ' (saved result)' : ''}</p>
+      <p className="m-0 text-label-m text-on-surface-variant">Both versions are tested on the same nine incidents, practice first, then unseen. Each one is a full investigation, so this takes a few minutes.</p></div>}
     {tests.length > 0 && <div className="flex flex-col gap-1"><div className="text-label-l text-on-surface-variant">How it did on the test incidents, against {versionWord(l.champion)}</div>
       <StaggerList className="space-y-1" gap={0.06}>{tests.map(([k, v]) => <div key={k} className="flex flex-wrap items-center gap-2 text-body-m"><span className="min-w-[200px] text-on-surface">{SUITE_WORDS[k] ?? k}</span>
         <Chip>{v.improved} better</Chip><Chip>{v.regressed} worse</Chip><Chip>{v.unchanged} the same</Chip></div>)}</StaggerList></div>}

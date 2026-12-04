@@ -1,0 +1,24 @@
+{
+  "version": "v11",
+  "system_prompt_file": "system.md",
+  "temperature": 0.0,
+  "limits": {
+    "max_steps": 10,
+    "max_tool_calls": 10,
+    "model_call_timeout_s": 60,
+    "total_timeout_s": 300,
+    "max_output_tokens": 4000
+  },
+  "final_answer_reserve_steps": 2,
+  "repair_turns": 1,
+  "parallel_tool_call_policy": "first_only_ack_ignored",
+  "tools": [
+    "search_evidence",
+    "get_evidence",
+    "list_services",
+    "service_summary",
+    "rank_metric_changes",
+    "compare_windows",
+    "component_neighbors"
+  ]
+}
