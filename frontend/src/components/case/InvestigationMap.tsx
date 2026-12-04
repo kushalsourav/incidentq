@@ -61,8 +61,8 @@ const STYLE = {
   opened: { box: 'fill-surface-container-high stroke-outline', text: 'fill-on-surface' },
 } as const
 /** The service map: the symptom service and only the components the agent has opened so far. Pulsing is where it is looking now. */
-export function InvestigationMap({ nodes, graphEdges, layoutFollowed, story, symptom, looking, highlight, hidden }: {
-  nodes: string[]; graphEdges: G['edges']; /** every connection the whole run followed: the layout uses it, so nothing moves while the run plays */ layoutFollowed: [string, string][]; story: Story; symptom: string | null; looking: Set<string>; highlight: string | null; hidden: number
+export function InvestigationMap({ nodes, graphEdges, layoutFollowed, story, symptom, looking, highlight, hidden, unopened = [] }: {
+  nodes: string[]; graphEdges: G['edges']; /** every connection the whole run followed: the layout uses it, so nothing moves while the run plays */ layoutFollowed: [string, string][]; story: Story; symptom: string | null; looking: Set<string>; highlight: string | null; hidden: number; unopened?: string[]
 }) {
   const reduce = useReducedMotion()
   const { ref, width } = useElementWidth<HTMLDivElement>(640)
@@ -111,7 +111,10 @@ export function InvestigationMap({ nodes, graphEdges, layoutFollowed, story, sym
       </AnimatePresence>
     </svg>
     </div>
-    {hidden > 0 && <div className="mt-2 inline-flex h-8 items-center rounded-full border border-dashed border-outline-variant px-4 text-label-m text-on-surface-variant" aria-label={`${hidden} components not opened`}>+{hidden} not opened</div>}
+    {hidden > 0 && <details className="mt-2 text-label-m text-on-surface-variant">
+      <summary className="inline-flex h-8 cursor-pointer items-center rounded-full border border-dashed border-outline-variant px-4" aria-label={`${hidden} components not opened`}>+{hidden} not opened</summary>
+      <p className="m-0 mt-2 max-w-[60ch]">The agent has a fixed number of lookups and chooses what to read. It never looked at {unopened.length > 0 ? 'these' : 'these components'}, so nothing is claimed about them{unopened.length > 0 ? ':' : '.'}</p>
+      {unopened.length > 0 && <ul className="m-0 mt-1 flex list-none flex-wrap gap-1 p-0">{unopened.map(n => <li key={n} className="rounded-sm border border-outline-variant px-2 py-0.5 text-label-s" title={n}>{prettyComponent(n)}</li>)}</ul>}</details>}
   </div>
 }
 // ---------------------------------------------------------------- the timeline strip

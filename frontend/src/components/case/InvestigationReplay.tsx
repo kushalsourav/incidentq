@@ -159,7 +159,7 @@ export function InvestigationReplay() {
       </div>
       <div className="grid grid-cols-1 min-[1020px]:grid-cols-[3fr_2fr]">
         <div data-tour="stage" className="flex min-w-0 flex-col gap-3 border-t border-outline-variant bg-surface-container-low p-4">
-          <InvestigationMap nodes={nodes} graphEdges={graph?.edges ?? []} layoutFollowed={whole.followed} story={story} symptom={symptom} looking={looking} highlight={topSuspect} hidden={hidden} />
+          <InvestigationMap nodes={nodes} graphEdges={graph?.edges ?? []} layoutFollowed={whole.followed} story={story} symptom={symptom} looking={looking} highlight={topSuspect} hidden={hidden} unopened={(graph?.nodes ?? []).filter(n => !story.opened.has(n)).slice(0, 40)} />
           <TimelineStrip times={allTimes} readTimes={readTimes} nowTimes={nowTimes} alertMs={summary.symptomAt} />
           <MapLegend />
         </div>
