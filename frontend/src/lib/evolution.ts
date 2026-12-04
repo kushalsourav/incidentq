@@ -51,11 +51,11 @@ export function parentOf(version: AgentVersion, items: AgentVersion[]): AgentVer
 }
 /** Measured means a finished benchmark on the practice or unseen incidents, or on the person's own confirmed ones. */
 export const isMeasured = (version: string, benchmarks: Benchmark[]) => benchmarks.some(b => b.agent_version === version && b.status === 'completed' && (b.suite === 'catalog' || b.suite === 'confirmed'))
-/** Which versions the Your agent page lists: those measured on the test sets, the one in use and the newest candidate, with the versions they descend from so the tree stays connected. The rest are counted in one collapsed line. */
+/** Which versions the Your agent page lists: the first version, the one in use, those with test results and the newest draft, with the versions they descend from so the tree stays connected. The rest are counted in one collapsed line. */
 export function visibleVersions(items: AgentVersion[], active: string, benchmarks: Benchmark[]): { shown: AgentVersion[]; hidden: AgentVersion[]; candidate: string | null } {
   const valid = items.filter(v => v.valid).sort(byNumber)
   const candidate = [...valid].reverse().find(v => v.author === 'improver agent' && v.version !== active)?.version ?? null
-  const keep = new Set(valid.filter(v => v.version === active || v.version === candidate || isMeasured(v.version, benchmarks)).map(v => v.version))
+  const keep = new Set(valid.filter((v, i) => i === 0 || v.version === active || v.version === candidate || isMeasured(v.version, benchmarks)).map(v => v.version))  // the first version, the one in use, every version with results, the newest draft
   for (const v of [...keep]) { let p = parentOf(valid.find(x => x.version === v)!, valid); while (p && !keep.has(p.version)) { keep.add(p.version); p = parentOf(p, valid) } }
   return { shown: valid.filter(v => keep.has(v.version)), hidden: valid.filter(v => !keep.has(v.version)), candidate }
 }

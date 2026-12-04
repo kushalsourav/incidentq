@@ -23,7 +23,7 @@ class ShiftError(Exception):
 # Events of a sub-run that the shift story repeats, and the name they get there.
 MIRROR = {"anomaly_detected": "paged", "repair_simulated": "repair_simulated", "repair_left_for_person": "repair_left_for_person", "recovery_checked": "recovery_checked",
           "improver_stopped": "improver_stopped", "draft_ready": "drafted", "champion_rerun": "champion_rerun", "benchmark_compared": "benchmark_compared",
-          "gate_result": "gate_result", "gate_retry": "gate_retry", "validation_result": "draft_checked"}
+          "gate_result": "gate_result", "gate_retry": "gate_retry", "validation_result": "draft_checked", "learning_cases": "learning_cases"}
 def _emit(sid: str, kind: str, **data) -> None:
     store.add_event(sid, kind, data)
 def _stop_requested(sid: str) -> bool:
@@ -135,12 +135,13 @@ def _promote_card(sid: str, run: dict) -> None:
     _emit(sid, "promote_ready", run_id=run["id"], candidate=cand, parent=state.get("active_version"), problem=spec.get("Problem"), change=spec.get("Change"), expected=spec.get("Expected effect"),
           risks=spec.get("Risks"), benchmarks=summaries, gate=state.get("gate"))
     store.update(sid, status="awaiting_decision")
-def _learn(sid: str, bank: list[dict], speed: float, model: str) -> dict:
-    """One round of learning from every banked failure together. Returns {outcome, candidate, activated}."""
+def _learn(sid: str, bank: list[dict], speed: float, model: str, extra: dict | None = None) -> dict:
+    """One round of learning from every banked failure together. Returns {outcome, candidate, activated, practice}. `extra` adds options to the learning run (the loop of one sample asks it to
+    read the version's failures on the practice incidents too, and to try for a cheaper version when nothing failed)."""
     champion = versions.active_version()
     _emit(sid, "learning_started", failures=len(bank), champion=champion, test_set=shift_plan.test_set_size(), note="The improver reads all the banked failures together. It sees how the champion worked, not the right answers.")
     options = {"failure_cases": [{"incident_id": b["incident_id"], "run_id": b["investigation_run_id"], "evaluation_id": b["evaluation_id"]} for b in bank],
-               "test_set": [list(t) for t in shift_plan.test_set()], "test_exclude": [b["source"] for b in bank], "gate_retry": True, "shift": True, "shift_id": sid, "model": model, "full_loop": True}
+               "test_set": [list(t) for t in shift_plan.test_set()], "test_exclude": [b["source"] for b in bank], "gate_retry": True, "shift": True, "shift_id": sid, "model": model, "full_loop": True, **(extra or {})}
     run = service.start("improve_only", options=options)
     store.update(sid, current_run_id=run["id"])
     _emit(sid, "learning_run", run_id=run["id"])
@@ -165,7 +166,7 @@ def _learn(sid: str, bank: list[dict], speed: float, model: str) -> dict:
         "failed": done.get("error") or "The learning round stopped because of an error.",
     }.get(outcome, "The learning round ended.")
     _emit(sid, "learning_finished", outcome=outcome, candidate=state.get("candidate_version"), text=text, run_id=run["id"])
-    return {"outcome": outcome, "candidate": state.get("candidate_version"), "activated": outcome == "activated"}
+    return {"outcome": outcome, "candidate": state.get("candidate_version"), "activated": outcome == "activated", "practice": list(state.get("practice_failures") or [])}
 def _summary(results: list[dict], bank_n: int, learned: dict | None, reruns: list[dict], champion_start: str, champion_end: str, stopped: str | None, unlearned: int = 0) -> str:
     solved = sum(1 for r in results if r["passed"])
     scored = [r for r in results if r["verdict"] != "no_alert"]
@@ -233,6 +234,90 @@ def _run(sid: str, sources: list[str], target: int, speed: float, model: str) ->
         plain = str(exc) if isinstance(exc, (ShiftError, service.OrchestratorError, replay.ReplayError)) else "The batch stopped because of an internal error."
         _emit(sid, "shift_finished", summary=plain, champion_start=champion_start, champion_end=versions.active_version(), stopped=True, outcome="failed", technical=f"{type(exc).__name__}: {str(exc)[:300]}")
         store.update(sid, status="failed", error=plain, summary=plain, champion_end=versions.active_version(), current_run_id=None)
+def _run_loop(sid: str, sample: str, speed: float, model: str, learn: bool) -> None:
+    """One sample, the whole loop: stream, page, wait, investigate, referee, repair, then the improver always (the current version's failures on the practice incidents, or a cheaper version when
+    nothing failed), validator, the practice and unseen tests, the gate, the person's decision, and the re-runs of this sample and of the practice incidents the old version got wrong."""
+    results: list[dict] = []
+    reruns: list[dict] = []
+    learned: dict | None = None
+    stopped: str | None = None
+    champion_start = versions.active_version()
+    try:
+        r = _solve(sid, 0, 1, sample, speed, model, "incident")
+        results.append(r)
+        _finish_incident(sid, r)
+        if r["verdict"] == "stopped":
+            stopped = r["message"] or "The run stopped because a step could not run."
+        from .. import catalog
+        keyed = (catalog.by_id(sample) or {}).get("answer") == "known"  # a sample with no answer key is not a failure: nothing says it was wrong
+        bank = [r] if keyed and r["verdict"] in ("not_proven", "declined", "ran_out") else []
+        if learn and not stopped and not _stop_requested(sid):
+            learned = _learn(sid, bank, speed, model, {"learn_from_practice": True})
+        elif not learn and not stopped:
+            stopped = "Not enough free requests were left today for the learning steps."
+        if learned and learned["activated"] and not _stop_requested(sid):
+            targets = ([(sample, r["passed"])] if r["verdict"] != "no_alert" else []) + [(p, False) for p in learned["practice"] if p != sample]
+            for j, (src, before) in enumerate(targets):
+                rr_run = _solve(sid, j, len(targets), src, speed, model, "rerun")
+                rr = {"index": j, "before": before, "after": rr_run["passed"], "title": rr_run["title"], "run_id": rr_run["run_id"], "incident_id": rr_run["incident_id"], "verdict": rr_run["verdict"]}
+                reruns.append(rr)
+                _emit(sid, "rerun_finished", **rr)
+        champion_end = versions.active_version()
+        text = _summary(results, len(bank), learned, [x for x in reruns if not x["before"]], champion_start, champion_end, stopped, 0)
+        _emit(sid, "shift_finished", summary=text, champion_start=champion_start, champion_end=champion_end, stopped=bool(stopped), outcome=(learned or {}).get("outcome"))
+        store.update(sid, status="stopped" if stopped and not learn else "completed", summary=text, champion_end=champion_end, current_run_id=None,
+                     state={"results": [{k: v for k, v in x.items() if k not in ("investigation_run_id", "evaluation_id")} for x in results], "reruns": reruns, "learned": learned, "kind": "loop", "sample": sample})
+    except Exception as exc:  # noqa: BLE001 - recorded on the run, in plain words first
+        plain = str(exc) if isinstance(exc, (ShiftError, service.OrchestratorError, replay.ReplayError)) else "The run stopped because of an internal error."
+        _emit(sid, "shift_finished", summary=plain, champion_start=champion_start, champion_end=versions.active_version(), stopped=True, outcome="failed", technical=f"{type(exc).__name__}: {str(exc)[:300]}")
+        store.update(sid, status="failed", error=plain, summary=plain, champion_end=versions.active_version(), current_run_id=None)
+LOOP_MIN_REQUESTS = 15      # below this a run does not start: the latest recording of the sample plays
+LOOP_LEARNING_REQUESTS = 250  # below this only the investigation, the referee and the repair run
+LOOP_TYPICAL = (150, 250)
+def plan_loop(sample: str, model: str = "auto") -> dict:
+    """What a run of this sample can do today: the whole loop, the first three steps only, or nothing (a recording plays instead). Reads the model's daily allowance."""
+    from .. import catalog
+    from ..investigator import model_policy as mp
+    from ..investigator.provider import ProviderUnavailable, get_provider
+    entry = catalog.by_id(sample)
+    out: dict = {"sample": sample, "known": entry is not None, "typical": list(LOOP_TYPICAL), "champion": versions.active_version(), "remaining": None, "limit": None, "mode": "full", "reason": None, "recording": None}
+    saved = next((s for s in store.list_shifts(60) if s["status"] == "completed" and (s["state"] or {}).get("sample") == sample), None)
+    if saved:
+        out["recording"] = {"shift_id": saved["id"], "at": saved["created_at"]}
+    if entry is None:
+        return {**out, "mode": "none", "reason": "unknown_sample"}
+    try:
+        provider = get_provider(choice=model)
+    except ProviderUnavailable as exc:
+        return {**out, "mode": "recording" if saved else "none", "reason": "model", "detail": "No investigator model is set up on this machine." if "INCIDENTIQ_" in str(exc) else str(exc)[:200]}
+    out["model_id"] = provider.model_id
+    if not mp.is_remote_free(provider):
+        return out
+    cap = provider.capacity() if hasattr(provider, "capacity") else {"available": False}
+    if not cap.get("available"):
+        return {**out, "mode": "recording" if saved else "none", "reason": "budget"}
+    free = cap["free_model_daily_requests"]
+    remaining = free["remaining"]
+    out.update(remaining=remaining, limit=free.get("limit"))
+    if remaining < LOOP_MIN_REQUESTS:
+        return {**out, "mode": "recording" if saved else "none", "reason": "budget"}
+    if remaining < LOOP_LEARNING_REQUESTS:
+        return {**out, "mode": "investigate", "reason": "budget"}
+    return out
+def start_loop(sample: str, model: str = "auto", speed: float = 4.0) -> dict:
+    """Starts one sample's whole loop in a thread. Raises ShiftError (conflict, unavailable, budget, empty) with a plain message."""
+    if store.active_shift() or orch.running_run() or any(r["status"] == "awaiting_approval" for r in orch.list_runs(20)):
+        raise ShiftError("conflict", "A run is still active or waiting for a decision. Finish it first.")
+    plan = plan_loop(sample, model)
+    if plan["mode"] in ("none", "recording"):
+        raise ShiftError("budget" if plan["reason"] == "budget" else "unavailable" if plan["reason"] == "model" else "empty", plan.get("detail") or "This sample cannot run now.")
+    learn = plan["mode"] == "full"
+    champion = versions.active_version()
+    sh = store.create(1, speed, champion, {"model": model, "sources": [sample], "target": 1, "kind": "loop", "sample": sample, "learn": learn, "test_set": [list(t) for t in shift_plan.test_set()]})
+    _emit(sh["id"], "shift_started", incidents=1, spares=0, champion=champion, model_id=plan.get("model_id"), test_set=shift_plan.test_set_size(), speed=speed, kind="loop", sample=sample, learn=learn, remaining=plan.get("remaining"),
+          note="One sample, the whole loop." if learn else "Not enough free requests are left today for the learning steps, so this run stops after the repair.")
+    threading.Thread(target=_run_loop, args=(sh["id"], sample, speed, model, learn), daemon=True).start()
+    return store.get(sh["id"])  # type: ignore[return-value]
 def start(n: int, speed: float, model: str = "auto", scenario: str | None = None, shuffle: bool = False) -> dict:
     """Checks that a shift can run now, then starts it in a thread. Raises ShiftError with a plain message and a code (conflict, unavailable, budget, empty)."""
     from ..investigator.provider import ProviderUnavailable, get_provider

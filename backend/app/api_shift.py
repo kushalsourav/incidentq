@@ -55,6 +55,29 @@ def start_shift(body: ShiftIn):
         if counted:
             judge.refund("shift")
         raise
+class LoopIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sample: str = Field(min_length=1, max_length=120, pattern=r"^[A-Za-z0-9_\-]+$")
+    model: Literal["auto", "openrouter", "gemini"] = "auto"
+    speed: float = Field(default=4.0, ge=1.0, le=120.0)
+@router.get("/api/loops/plan")
+def loop_plan(sample: str = Query(..., max_length=120, pattern=r"^[A-Za-z0-9_\-]+$"), model: Literal["auto", "openrouter", "gemini"] = Query(default="auto")):
+    """What a run of one sample can do today: the whole loop, the first three steps only, or a recording."""
+    return {**driver.plan_loop(sample, model), "judge": _judge()}
+@router.post("/api/loops", status_code=202)
+def start_loop(body: LoopIn):
+    """One sample, the whole loop (stream, investigate, referee, repair, learn, test, gate, your decision, re-runs). Watch it through the shift routes."""
+    counted = judge.reserve("shift")
+    try:
+        return _view(driver.start_loop(body.sample, body.model, body.speed))
+    except driver.ShiftError as exc:
+        if counted:
+            judge.refund("shift")
+        raise HTTPException(CODES.get(exc.code, 422), str(exc)) from exc
+    except BaseException:
+        if counted:
+            judge.refund("shift")
+        raise
 @router.get("/api/shifts")
 def list_shifts():
     return {"items": [_view(s) for s in store.list_shifts(30)]}

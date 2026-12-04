@@ -18,7 +18,7 @@ export const oldRoutes = [
   { source: '/improvements', destination: '/agent' },
   { source: '/sources', destination: '/agent' },
   { source: '/notifications', destination: '/agent' },
-  { source: '/benchmarks', destination: '/agent#track-record' },
+  { source: '/benchmarks', destination: '/agent' },
   { source: '/about', destination: '/how-it-works' },
   { source: '/lab', destination: '/how-it-works' },
   { source: '/live', destination: '/' },

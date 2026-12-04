@@ -68,7 +68,7 @@ function lookingAt(step: ReplayStep | null): Set<string> {
   return out
 }
 export function InvestigationReplay() {
-  const { incident, summary, runs, run, setRunId, steps, replay, playRequest, focus, evalByRun, skipRequest } = useCase()
+  const { incident, summary, runs, run, setRunId, steps, replay, playRequest, focus, evalByRun, skipRequest, live } = useCase()
   const reduce = useReducedMotion()
   const total = replay.steps.length
   const player = usePlayer(total, run?.id ?? 'none')
@@ -96,11 +96,15 @@ export function InvestigationReplay() {
   const topSuspect = player.finished ? (facts?.component ?? story.suspects[0]?.name ?? null) : null
   // autoplay when the chapter scrolls into view (not under reduced motion), once per run
   useEffect(() => {
-    if (!run || reduce || !inView || total === 0 || steps.status !== 'ready') return
+    if (!run || reduce || !inView || total === 0 || steps.status !== 'ready' || live) return
     if (startedFor.current === run.id) return
     startedFor.current = run.id
     player.play()
   }, [inView, run, reduce, total, steps.status, player])
+  // a running investigation: the player stays on the newest step, and settles at the end when the run finishes
+  const seek = player.seek, skipNow = player.skip, wasLive = useRef(live)
+  useEffect(() => { if (live && total > 0) seek(total) }, [live, total, seek])
+  useEffect(() => { if (wasLive.current && !live) skipNow(); wasLive.current = live }, [live, skipNow])
   // "Watch the investigation" from chapter 1
   const lastReq = useRef(playRequest)
   useEffect(() => { if (playRequest !== lastReq.current) { lastReq.current = playRequest; if (run) { startedFor.current = run.id; player.restart() } } }, [playRequest, run, player])

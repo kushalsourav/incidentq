@@ -2,6 +2,7 @@
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { useApp } from '@/components/AppProvider'
+import { LoopView } from '@/components/live/LoopView'
 import { SingleRun } from '@/components/live/SingleRun'
 import { motion, Reveal, StaggerList, useReducedMotion, WordReveal } from '@/components/motion'
 import { SectionHeader } from '@/components/shell'
@@ -10,11 +11,15 @@ import { Icon } from '@/components/ui/icons'
 import { ensureJudgeCode } from '@/lib/judgeCode'
 import { useModels } from '@/lib/models'
 import { recordedNote, runSample, type SampleTarget } from '@/lib/sample'
+import { planLoop, recordingFrom, startLoop } from '@/lib/loop'
+import { getShift, listShifts, stopShift } from '@/lib/shift'
+import { getCatalog } from '@/lib/catalog'
 import { dur, ease } from '@/lib/theme'
 import type { CatalogEntry } from '@/lib/catalog'
 import { HowInvestigates, HowItWorksStrip, WhatIs } from './Explainer'
+import { RunControls } from './RunControls'
 import { SampleGroups } from './SampleGroups'
-/** Investigate: three ways to bring an incident. Pick a sample, and that one incident is investigated right here, ending with the verdict and the way on to the full page. */
+/** Investigate: three ways to bring an incident. Pick a sample and press Run: one run is the whole loop, from the stream to the improver's new version and your decision. */
 export function StartScreen() {
   const { connected, health } = useApp()
   const router = useRouter()
@@ -22,23 +27,50 @@ export function StartScreen() {
   const reduce = useReducedMotion()
   const { choice: model } = useModels()
   const readOnly = !!health?.read_only
+  const loopId = params.get('loop')
   const runId = params.get('run')
   const rec = params.get('rec')
   const at = params.get('at')
+  const [sample, setSample] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  useEffect(() => { if (runId) document.getElementById('this-incident')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, [runId])
-  const pick = async (s: CatalogEntry) => {
+  const [running, setRunning] = useState(false)
+  useEffect(() => { getCatalog().then(c => setSample(s => s || (c.incidents.find(e => e.sample && e.available)?.id ?? ''))).catch(() => undefined) }, [])
+  // reloading the page reconnects to the run that is going
+  useEffect(() => {
+    if (loopId || runId) return
+    listShifts().then(all => { const live = all.find(s => (s.state?.kind === 'loop' || (s as unknown as { options?: { kind?: string } }).options?.kind === 'loop' || s.incidents === 1) && (s.status === 'running' || s.status === 'awaiting_decision')); if (live) router.replace(`/?loop=${encodeURIComponent(live.id)}`, { scroll: false }) }).catch(() => undefined)
+  }, [loopId, runId, router])
+  useEffect(() => {  // is the run still going?
+    if (!loopId) { setRunning(false); return }
+    let live = true
+    const pull = () => getShift(loopId).then(s => { if (live) setRunning(s.status === 'running' || s.status === 'awaiting_decision') }).catch(() => undefined)
+    void pull()
+    const t = window.setInterval(pull, 3000)
+    return () => { live = false; window.clearInterval(t) }
+  }, [loopId])
+  useEffect(() => { if (loopId || runId) document.getElementById('this-incident')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, [loopId, runId])
+  const choose = (s: CatalogEntry) => { setSample(s.id); document.getElementById('run-controls')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }
+  const run = async () => {
     setError('')
     if (health?.judge?.enabled && !(await ensureJudgeCode())) return
     setBusy(true)
     try {
-      const t: SampleTarget = await runSample(s, { model, readOnly })
-      if (t.runId === null) { setError(t.reason === 'readonly' ? 'This read-only demo has no saved run of that sample yet.' : 'That sample cannot run now, and it has no saved run to play. Try another one.'); return }
-      router.replace(`/?run=${encodeURIComponent(t.runId)}${t.recording ? `&rec=${t.reason}&at=${encodeURIComponent(t.at)}` : ''}`, { scroll: false })
+      const entry = (await getCatalog()).incidents.find(e => e.id === sample)
+      const plan = await planLoop(sample, model).catch(() => null)
+      if (readOnly || !plan || plan.mode === 'recording' || plan.mode === 'none') {
+        if (plan?.recording) { router.replace(`/?loop=${encodeURIComponent(plan.recording.shift_id)}&rec=1&at=${encodeURIComponent(plan.recording.at)}`, { scroll: false }); return }
+        const t: SampleTarget = entry ? await runSample(entry, { model, readOnly }) : { runId: null, reason: 'none' }
+        if (t.runId === null) { setError('That sample cannot run now, and it has no recording to play. Try another one.'); return }
+        router.replace(`/?run=${encodeURIComponent(t.runId)}${t.recording ? `&rec=${t.reason}&at=${encodeURIComponent(t.at)}` : ''}`, { scroll: false })
+        return
+      }
+      const shift = await startLoop(sample, model)
+      router.replace(`/?loop=${encodeURIComponent(shift.id)}`, { scroll: false })
     } catch (e) { setError(e instanceof Error ? e.message : String(e)) } finally { setBusy(false) }
   }
-  const note = rec && at && (rec === 'budget' || rec === 'model' || rec === 'readonly') ? recordedNote(rec, at) : null
+  const stop = () => { if (loopId) void stopShift(loopId) }
+  const note = rec && at ? (rec === '1' ? recordingFrom(at) : rec === 'budget' || rec === 'model' || rec === 'readonly' ? recordedNote(rec, at) : null) : null
   return <div className="flex flex-col gap-10">
     <section className="max-w-[860px]" aria-labelledby="start-title">
       <h1 id="start-title" className="m-0 text-headline-m text-on-surface"><WordReveal text="What broke?" /></h1>
@@ -66,14 +98,15 @@ export function StartScreen() {
           <div className="pt-1"><LinkButton variant="outlined" href="/new/outage" icon={<Icon name="edit_note" size={18} />}>Paste updates</LinkButton></div></Card>
       </StaggerList>
     </section>
+    <section id="run-controls" aria-label="Run" className="scroll-mt-24"><RunControls sample={sample} onSample={setSample} running={running} busy={busy} disabled={(!connected && !readOnly) || !sample} onRun={() => void run()} onStop={stop} readOnly={readOnly} /></section>
     <section id="samples" aria-labelledby="samples-title" className="flex scroll-mt-24 flex-col gap-4">
-      <Reveal><SectionHeader id="samples-title" title="Sample incidents" supporting="Six incidents from four public sources. Run one and watch the investigation." /></Reveal>
-      <SampleGroups onRun={s => void pick(s)} busy={busy} readOnly={readOnly} />
+      <Reveal><SectionHeader id="samples-title" title="Sample incidents" supporting="Six incidents from four public sources. Pick one to select it above." /></Reveal>
+      <SampleGroups onRun={choose} busy={busy || running} readOnly={readOnly} selected={sample} />
     </section>
-    {runId && <section id="this-incident" aria-labelledby="this-title" className="flex scroll-mt-24 flex-col gap-4">
-      <Reveal><SectionHeader id="this-title" title="This incident" supporting="Watch the investigation, then the referee's verdict." /></Reveal>
-      {note && <Banner icon={<Icon name="history" />}>{note}</Banner>}
-      <SingleRun key={runId} runId={runId} readOnly={readOnly} paced={rec ? 6 : null} />
+    {(loopId || runId) && <section id="this-incident" aria-labelledby="this-title" className="flex scroll-mt-24 flex-col gap-4">
+      <Reveal><SectionHeader id="this-title" title="This run" supporting="The investigation, the referee, the repair, and what the agent learned from it." /></Reveal>
+      {loopId ? <LoopView key={loopId} shiftId={loopId} readOnly={readOnly} note={note} paced={rec ? 6 : null} />
+        : <><Banner icon={<Icon name="history" />}>{note ?? 'Replay of a saved run.'}</Banner><SingleRun key={runId} runId={runId!} readOnly={readOnly} paced={rec ? 6 : null} /></>}
     </section>}
     <WhatIs />
     <HowItWorksStrip />

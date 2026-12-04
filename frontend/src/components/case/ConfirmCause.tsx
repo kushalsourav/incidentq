@@ -71,6 +71,6 @@ export function LearnsFromThis() {
     <Icon name="trending_up" className="text-primary" />
     <div className="min-w-[240px] flex-1"><div className="text-title-m text-on-surface">Your agent learns from mistakes like this</div>
       <p className="m-0 text-body-m text-on-surface-variant">When it gets incidents wrong, the improver writes a better version of the agent. That version is tested on cases it was not tuned on, and goes live only if you approve it.</p></div>
-    <LinkButton variant="tonal" href="/agent#train" icon={<Icon name="model_training" size={18} />}>See how it learns</LinkButton>
+    <LinkButton variant="tonal" href="/agent" icon={<Icon name="model_training" size={18} />}>See how it learns</LinkButton>
   </Card>
 }

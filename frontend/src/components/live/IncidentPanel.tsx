@@ -10,7 +10,7 @@ import { Icon } from '@/components/ui/icons'
 import { RAN_OUT_TIP, ranOutLabel } from '@/lib/outcome'
 import { useLookupLimit } from '@/lib/limits'
 import { derive, lastOf, repairFromEvents, type OrchEvent, type OrchRun } from '@/lib/live'
-import { FinishedInvestigation } from './FinishedInvestigation'
+import { LiveInvestigation } from './LiveInvestigation'
 import { IncomingChart } from './IncomingChart'
 /** How an incident ended, in the referee's words. */
 export function verdictOfEvents(events: OrchEvent[], limit?: number | null): { word: string; tone: 'good' | 'bad' | 'idle'; icon: string; scored: boolean; tip?: string } | null {
@@ -36,7 +36,6 @@ export function IncidentPanel({ run, events, readOnly, caption }: { run: OrchRun
   const finished = run?.status === 'completed' || run?.status === 'failed' || !!finishedEv
   const streaming = run?.replay?.status === 'running'
   const band = anomaly?.window_start ? { from: Date.parse(anomaly.window_start) - 2 * 60_000, to: Date.parse(anomaly.window_end ?? anomaly.window_start) + 5 * 60_000 } : null
-  const feed = views.investigate.feed.filter(f => f.kind !== 'thought').slice(-6)
   const noAlert = finishedEv?.outcome === 'no_anomaly'
   if (!run && events.length === 0) return <Skeleton className="h-64 w-full" />
   return <div className="flex flex-col gap-6">
@@ -51,10 +50,9 @@ export function IncidentPanel({ run, events, readOnly, caption }: { run: OrchRun
     </section>
     {(views.investigate.state !== 'idle' || finished) && !noAlert && <section aria-labelledby="inv-title" className="flex flex-col gap-3">
       <SectionHeader id="inv-title" title="The investigation" supporting="What the agent looked at, step by step." />
-      {!finished ? <Card variant="outlined"><ul className="m-0 list-none space-y-1 p-0 text-body-m text-on-surface" aria-live="polite">
-        {feed.length === 0 ? <li className="flex items-center gap-2"><Icon name="progress_activity" className="animate-spin motion-reduce:animate-none text-primary" />The agent is getting started…</li>
-          : feed.map((f, i) => <li key={`${i}-${f.text}`} className="flex items-start gap-2"><Icon name="chevron_right" size={18} className="mt-0.5 text-outline" />{f.text}</li>)}</ul></Card>
-        : run?.incident_id && investigated ? <FinishedInvestigation incidentId={run.incident_id} /> : <Card variant="outlined" className="text-body-m text-on-surface-variant">The agent ended without an answer.</Card>}
+      {run?.incident_id && (views.investigate.state !== 'idle' || investigated) ? <LiveInvestigation incidentId={run.incident_id} running={!finished && !investigated} />
+        : finished ? <Card variant="outlined" className="text-body-m text-on-surface-variant">The agent ended without an answer.</Card>
+        : <Card variant="outlined"><p className="m-0 flex items-center gap-2 text-body-m text-on-surface" aria-live="polite"><Icon name="progress_activity" className="animate-spin motion-reduce:animate-none text-primary" />The agent is getting started…</p></Card>}
     </section>}
     {verdict && <FadeUp><section aria-labelledby="verdict-title" className="flex flex-col gap-3">
       <SectionHeader id="verdict-title" title="The referee" supporting="Plain code, no AI. It tests every claim against the evidence." />

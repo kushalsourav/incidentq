@@ -29,7 +29,7 @@ export const listShifts = () => api<{ items: Shift[] }>('/api/shifts').then(r =>
 export const decideShift = (id: string, approved: boolean, reason: string) => postJson<Shift>(`/api/shifts/${encodeURIComponent(id)}/decision`, { approved, reason })
 export const stopShift = (id: string) => postJson<Shift>(`/api/shifts/${encodeURIComponent(id)}/stop`, {})
 const KINDS = ['shift_started', 'incident_started', 'paged', 'incident_finished', 'repair_simulated', 'repair_left_for_person', 'recovery_checked', 'bank_changed', 'learning_started', 'learning_run', 'improver_stopped', 'drafted', 'draft_checked',
-  'champion_rerun', 'benchmark_compared', 'gate_result', 'gate_retry', 'promote_ready', 'promotion_decided', 'learning_finished', 'rerun_started', 'rerun_finished', 'shift_finished']
+  'champion_rerun', 'learning_cases', 'benchmark_compared', 'gate_result', 'gate_retry', 'promote_ready', 'promotion_decided', 'learning_finished', 'rerun_started', 'rerun_finished', 'shift_finished']
 /** Subscribes to a shift's events. `paced` replays stored events with their original timing (for a finished shift). Reconnects from the last event id. */
 export function useShiftStream(shiftId: string | null, paced: number | null) {
   const [events, setEvents] = useState<ShiftEvent[]>([])
@@ -78,16 +78,17 @@ export type Chip = { key: string; icon: string; text: string; tone: Tone; runId?
 export const VERDICT_WORD: Record<string, string> = { proven: 'Proven', not_proven: 'Not proven', declined: 'Declined to name a cause', ran_out: 'Stopped without an answer', stopped: 'Stopped', no_alert: 'No alert' }
 export type Point = { n: number; proven: boolean; cumulative: number; version: string | null; title: string | null; verdict: string }
 export type Rerun = { index: number; title: string | null; before: boolean; after: boolean; verdict: string; incidentId?: string }
+export type LearningCases = { thisRun: number; practice: number; cheaper: boolean }
 export type Promote = { runId: string; candidate: string; parent: string | null; problem?: string; change?: string; expected?: string; risks?: string; benchmarks: Record<string, { improved: number; regressed: number; unchanged: number }>; gate?: { allowed: boolean; reasons: string[] } | null }
 export type TestRow = { improved: number; regressed: number; unchanged: number }
 export type ShiftStory = {
-  tests: Record<string, TestRow>; gate: { allowed: boolean; reasons: string[]; retried: boolean } | null; changes: string[]
+  tests: Record<string, TestRow>; regressed: Record<string, string[]>; learningCases: LearningCases | null; gate: { allowed: boolean; reasons: string[]; retried: boolean } | null; changes: string[]
   started?: ShiftEvent['data']; chips: Chip[]; points: Point[]; reruns: Rerun[]; banked: number; promote: Promote | null; decided: { approved: boolean } | null; drafts: { version: string; outcome: string }[]
-  latestRunId: string | null; incidentRunId: string | null; learning: { failures: number; champion: string } | null; finished?: ShiftEvent['data']; championNow: string | null; notes: string[]
+  latestRunId: string | null; incidentRunId: string | null; sampleRunId: string | null; learning: { failures: number; champion: string } | null; finished?: ShiftEvent['data']; championNow: string | null; notes: string[]
 }
 const shortTitle = (t?: string | null) => (t ?? '').replace(/ at \d\d:\d\d UTC$/, '') || 'Incident'
 export function deriveShift(events: ShiftEvent[]): ShiftStory {
-  const out: ShiftStory = { tests: {}, gate: null, changes: [], chips: [], points: [], reruns: [], banked: 0, promote: null, decided: null, drafts: [], latestRunId: null, incidentRunId: null, learning: null, championNow: null, notes: [] }
+  const out: ShiftStory = { tests: {}, regressed: {}, learningCases: null, gate: null, changes: [], chips: [], points: [], reruns: [], banked: 0, promote: null, decided: null, drafts: [], latestRunId: null, incidentRunId: null, learning: null, championNow: null, notes: [], sampleRunId: null }
   const chip = (c: Chip) => { const i = out.chips.findIndex(x => x.key === c.key); if (i >= 0) out.chips[i] = c; else out.chips.push(c) }
   let proven = 0
   let quiet = 0
@@ -95,7 +96,7 @@ export function deriveShift(events: ShiftEvent[]): ShiftStory {
     const d = e.data
     switch (e.kind) {
       case 'shift_started': out.started = d; out.championNow = d.champion ?? null; break
-      case 'incident_started': out.latestRunId = d.run_id; out.incidentRunId = d.run_id; out.championNow = d.version ?? out.championNow
+      case 'incident_started': out.latestRunId = d.run_id; out.incidentRunId = d.run_id; if (!out.sampleRunId) out.sampleRunId = d.run_id; out.championNow = d.version ?? out.championNow
         chip({ key: `inc-${e.id}`, group: 'incident', icon: 'sensors', text: `Incident ${d.index + 1} of ${d.total}`, tone: 'active', runId: d.run_id }); break
       case 'paged': { const k = [...out.chips].reverse().find(c => c.group === 'incident' && c.tone === 'active'); if (k) chip({ ...k, icon: 'notifications_active', text: shortTitle(d.summary), title: String(d.summary) }); break }
       case 'incident_finished': {
@@ -119,21 +120,23 @@ export function deriveShift(events: ShiftEvent[]): ShiftStory {
       case 'drafted': if (d.change_spec?.Change) out.changes = String(d.change_spec.Change).split(/(?<=[.!?])\s+/).map((x: string) => x.trim()).filter(Boolean).slice(0, 4)
         out.drafts.push({ version: d.version, outcome: 'drafted' }); chip({ key: `draft-${d.version}`, group: 'learning', icon: 'edit_note', text: `Drafted ${d.version}`, tone: 'done', runId: d.run_id }); break
       case 'champion_rerun': chip({ key: `rerun-${d.version}`, group: 'learning', icon: 'refresh', text: `Measured ${d.version} again`, tone: 'idle', title: `${d.reason}. ${d.note ?? ''}`, runId: d.run_id }); break
-      case 'benchmark_compared': { const s = d.summary ?? {}; out.tests[`${d.suite}/${d.split}`] = { improved: s.improved ?? 0, regressed: s.regressed ?? 0, unchanged: s.unchanged ?? 0 }; break }
+      case 'learning_cases': out.learningCases = { thisRun: d.this_run ?? 0, practice: d.practice ?? 0, cheaper: !!d.cheaper }; break
+      case 'benchmark_compared': { const s = d.summary ?? {}; out.tests[`${d.suite}/${d.split}`] = { improved: s.improved ?? 0, regressed: s.regressed ?? 0, unchanged: s.unchanged ?? 0 }
+        out.regressed[`${d.suite}/${d.split}`] = ((d.cases ?? []) as { incident_id: string; outcome: string }[]).filter(c => c.outcome === 'regressed').map(c => c.incident_id); break }
       case 'gate_result': {
         out.gate = { allowed: !!d.allowed, reasons: d.reasons ?? [], retried: out.gate?.retried ?? false }
         const v = [...out.drafts].reverse()[0]
         if (v) v.outcome = d.allowed ? 'allowed' : 'blocked'
         chip({ key: `gate-${e.id}`, group: 'learning', icon: d.allowed ? 'shield_lock' : 'block', text: d.allowed ? 'Gate: allowed to ask' : 'Gate: blocked', tone: d.allowed ? 'done' : 'bad', title: (d.reasons ?? []).join('. '), runId: d.run_id }); break
       }
-      case 'gate_retry': out.tests = {}; if (out.gate) out.gate.retried = true; chip({ key: `retry-${e.id}`, group: 'learning', icon: 'replay', text: 'One more try with the gate\u2019s reasons', tone: 'idle', runId: d.run_id }); break
+      case 'gate_retry': out.tests = {}; out.regressed = {}; if (out.gate) out.gate.retried = true; chip({ key: `retry-${e.id}`, group: 'learning', icon: 'replay', text: 'One more try with the gate\u2019s reasons', tone: 'idle', runId: d.run_id }); break
       case 'promote_ready': out.changes = String(d.change ?? '').split(/(?<=[.!?])\s+/).map(x => x.trim()).filter(Boolean).slice(0, 4)
         out.promote = { runId: d.run_id, candidate: d.candidate, parent: d.parent ?? null, problem: d.problem, change: d.change, expected: d.expected, risks: d.risks, benchmarks: d.benchmarks ?? {}, gate: d.gate }
         chip({ key: 'promote', group: 'learning', icon: 'how_to_reg', text: `Promote ${d.candidate}?`, tone: 'wait', runId: d.run_id }); break
       case 'promotion_decided': out.decided = { approved: !!d.approved }; chip({ key: 'promote', group: 'learning', icon: d.approved ? 'rocket_launch' : 'do_not_disturb_on', text: d.approved ? `${d.candidate} promoted` : `${d.candidate} not promoted`, tone: d.approved ? 'done' : 'bad' }); break
       case 'learning_finished': chip({ key: 'learn', group: 'learning', icon: 'school', text: String(d.text), tone: d.outcome === 'activated' ? 'done' : 'idle', runId: d.run_id }); if (d.outcome === 'activated') out.championNow = d.candidate; break
       case 'rerun_started': out.latestRunId = d.run_id; out.incidentRunId = d.run_id; chip({ key: `re-${d.index}`, group: 'rerun', icon: 'history', text: `Trying case ${d.index + 1} again`, tone: 'active', runId: d.run_id }); break
-      case 'rerun_finished': out.reruns.push({ index: d.index, title: d.title, before: false, after: !!d.after, verdict: d.verdict, incidentId: d.incident_id })
+      case 'rerun_finished': out.reruns.push({ index: d.index, title: d.title, before: !!d.before, after: !!d.after, verdict: d.verdict, incidentId: d.incident_id })
         chip({ key: `re-${d.index}`, group: 'rerun', icon: d.after ? 'verified' : 'cancel', text: `${shortTitle(d.title)}: ${d.after ? 'now proven' : 'still not proven'}`, tone: d.after ? 'done' : 'bad', runId: d.run_id }); break
       case 'shift_finished': out.finished = d; out.championNow = d.champion_end ?? out.championNow; break
       default: break
@@ -149,13 +152,16 @@ export const SUITE_WORDS: Record<string, string> = {
   'petshop/dev': 'Practice cases, real AWS', 'petshop/heldout': 'Unseen cases, real AWS', 'controlled/dev': 'Practice cases, training', 'controlled/heldout': 'Unseen cases, training',
 }
 /** What the gate decided, in one sentence. */
-export function gateSentence(story: ShiftStory): string | null {
+export function gateSentence(story: ShiftStory, titles?: Map<string, string>): string | null {
   const g = story.gate
   if (!g) return null
   const rows = Object.values(story.tests)
   const worse = rows.reduce((n, r) => n + r.regressed, 0)
   const better = rows.reduce((n, r) => n + r.improved, 0)
-  if (g.allowed) return 'The gate allows it: nothing got worse on the test cases and something got better.'
-  const why = worse > 0 ? 'it did worse on some test cases' : better === 0 ? 'nothing got better' : 'it did not meet the rules'
-  return `The gate blocked it: ${why}.${g.retried ? ' The improver tried once more.' : ''}`
+  const name = (id: string) => titles?.get(id) ?? 'one incident'
+  const worseIds = [...new Set(Object.values(story.regressed).flat())]
+  if (g.allowed) return better > 0 ? 'The gate allows it: it got worse on no incident and better on at least one.' : 'The gate allows it: it did as well everywhere, with fewer lookups.'
+  const why = worse > 0 ? `the new version got worse on ${worse} incident${worse === 1 ? '' : 's'}${worseIds.length ? `: ${worseIds.slice(0, 3).map(name).join(', ')}` : ''}`
+    : better === 0 ? 'the new version did not do better on any incident' : 'it did not meet the rules'
+  return `The gate blocked it: ${why}.${g.retried ? ' The improver tried once more.' : ''} The current version stays.`
 }

@@ -61,6 +61,8 @@ class State(TypedDict, total=False):
     approval: dict
     outcome: str
     failure_cases: list
+    practice_failures: list
+    cheaper: bool
     gate_attempt: int
     gate_feedback: list
     improver_failed: bool
@@ -509,7 +511,21 @@ def improve(state: State) -> dict:
         emit("draft_prefilled", "improve", parent=parent, planned=planned, note="The draft starts as a copy of the parent version, so it always loads.")
     task = (f"The current investigator version is {parent}. Write the next version as {planned}. "
             "A draft is already in place as a copy of it. Look at the development failures with list_failures, then follow your instructions.")
-    cases = state.get("failure_cases") or (state.get("options") or {}).get("failure_cases") or []
+    cases = list(state.get("failure_cases") or (state.get("options") or {}).get("failure_cases") or [])
+    practice_ids: list[str] = state.get("practice_failures") or []
+    cheaper = bool(state.get("cheaper"))
+    if (state.get("options") or {}).get("learn_from_practice") and not practice_ids and not cheaper:
+        extra = _practice_failures(parent, provider, emit)  # the current version's own failures on the practice incidents, each with its data type
+        known = {c["incident_id"] for c in cases}
+        cases += [c for c in extra if c["incident_id"] not in known]
+        practice_ids = [c["source"] for c in extra]
+        cheaper = not cases
+        emit("learning_cases", "improve", this_run=len(cases) - len(extra), practice=len(extra), cheaper=cheaper,
+             note=("Nothing failed, so the improver tries to make the version cheaper: fewer lookups, the same results." if cheaper else
+                   f"The improver learns from {len(cases)} failure{'s' if len(cases) != 1 else ''}: this run and the practice incidents the version got wrong."))
+    if cheaper:
+        task += (" Nothing failed: this run was proven and so was every practice incident. There is no failure to fix, so make the version CHEAPER: fewer lookups (a lower max_steps or max_tool_calls, or a clearer instruction"
+                 " that stops searching once the evidence is enough) with the same results. Say so in CHANGE_SPEC.md: the Problem is the cost, not a failure. Do not remove a tool the version needs.")
     if cases:
         task += (f" This is a batch: the failures to learn from are {len(cases)} incident{'s' if len(cases) != 1 else ''} that the current version did not solve, banked together. list_failures shows them all."
                  " Look for the pattern they share, and make one general change. Do not copy anything specific to one incident.")
@@ -531,9 +547,21 @@ def improve(state: State) -> dict:
     if failed:
         emit("improver_stopped", "improve", message="The improver stopped with an error.", technical=result.get("technical"), budget=result.get("stopped_because") == "model_budget",
              note="The last valid draft is used if there is one. Otherwise the round ends.")
-    return {"attempt": attempt, "planned_version": planned, "draft_path": str(draft), "improver": result, "improver_failed": failed, "_summary": {"attempt": attempt, "valid": result["valid"], "model_calls": result["model_calls"]}}
+    return {"attempt": attempt, "planned_version": planned, "draft_path": str(draft), "improver": result, "improver_failed": failed, "practice_failures": practice_ids, "cheaper": cheaper, "failure_cases": cases, "_summary": {"attempt": attempt, "valid": result["valid"], "model_calls": result["model_calls"]}}
 
 
+def _practice_failures(version: str, provider, emit: Emitter) -> list[dict]:
+    """The version's failures on the practice incidents, as improver cases: {incident_id, run_id, evaluation_id, source}. Its practice benchmark is read from the saved result, or run first when
+    that result used another model, referee or case set (the benchmark nodes reuse it afterwards, so nothing is paid for twice)."""
+    bm = _run_benchmark(version, "catalog", "dev", provider, emit, "benchmark_dev", show_cases=False, max_cases=None)
+    out = []
+    for c in benchmark.view(bm["id"])["cases"]:
+        if not c.get("run_id") or not c.get("evaluation_id"):
+            continue
+        passed = not (set(c.get("failures") or []) & cmp.CRITICAL) and (c.get("root_cause_accuracy") == "pass" or c.get("insufficient_evidence_handling") == "pass")
+        if not passed:
+            out.append({"incident_id": c["incident_id"], "run_id": c["run_id"], "evaluation_id": c["evaluation_id"], "source": c["incident_id"]})
+    return out
 @node("validate")
 def validate(state: State) -> dict:
     """Deterministic final check of the draft. Plain code."""
@@ -670,7 +698,7 @@ def _benchmark_pairs(state: State, plan: list[tuple[str, str | None, int | None]
     with proposals.excluding((state.get("options") or {}).get("test_exclude")):
         return _benchmark_pairs_inner(state, plan, kind)
 def _benchmark_pairs_inner(state: State, plan: list[tuple[str, str | None, int | None]], kind: str) -> dict:
-    provider = get_provider()
+    provider = get_provider(choice=_choice(state))  # the model picked for this run answers every agent, including the benchmarks
     emit = _emitter(state)
     parent, cand = state["active_version"], state["candidate_version"]
     results = {}
@@ -679,8 +707,8 @@ def _benchmark_pairs_inner(state: State, plan: list[tuple[str, str | None, int |
         parent_bm = _run_benchmark(parent, suite, eff, provider, emit, f"benchmark_{kind}", show_cases=(kind == "dev"), max_cases=max_cases)
         cand_bm = _run_benchmark(cand, suite, eff, provider, emit, f"benchmark_{kind}", show_cases=(kind == "dev"), max_cases=max_cases)
         result = _compare(parent_bm, cand_bm)
-        results[f"{suite}/{eff}"] = {"parent_id": parent_bm["id"], "candidate_id": cand_bm["id"], **_summarize(result, show_cases=(kind == "dev"))}
-        emit("benchmark_compared", f"benchmark_{kind}", suite=suite, split=eff, parent=parent, candidate=cand, **_summarize(result, show_cases=(kind == "dev")))
+        results[f"{suite}/{eff}"] = {"parent_id": parent_bm["id"], "candidate_id": cand_bm["id"], **_summarize(result, show_cases=True)}
+        emit("benchmark_compared", f"benchmark_{kind}", suite=suite, split=eff, parent=parent, candidate=cand, **_summarize(result, show_cases=True))  # which incidents got better or worse, so the gate's sentence can name them
     return results
 
 
@@ -711,6 +739,10 @@ def benchmark_heldout(state: State) -> dict:
     return {"benchmarks": {**(state.get("benchmarks") or {}), "heldout": res}, "_summary": {"pairs": len(res)}}
 
 
+def _lookups(benchmark_id: str) -> int:
+    """The tool calls a benchmark's runs made: what a version costs on the test incidents."""
+    bm = benchmark.get(benchmark_id) or {"cases": []}
+    return sum(sum(1 for s in rs.list_steps(c["run_id"]) if s["kind"] == "tool_call") for c in bm["cases"] if c.get("run_id"))
 @node("gate")
 def gate(state: State) -> dict:
     """Promotion rules. Plain code. No regression on dev or held-out, at least one improvement, held-out must have run. A person still has to approve."""
@@ -735,12 +767,25 @@ def gate(state: State) -> dict:
         reasons.append("held-out cases were not run, so promotion cannot be allowed")
     elif "petshop/heldout" not in bms["heldout"]:
         notes.append("Held-out real AWS cases were not run in this loop. Only the held-out training cases were.")
-    if improved == 0:
+    cheaper_note = None
+    if improved == 0 and state.get("cheaper") and not regressed:
+        # A cheaper version cannot do better than a version that already solves everything: it passes when it does as well with fewer lookups.
+        lookups = {"parent": 0, "candidate": 0}
+        for part in ("dev", "heldout"):
+            for pair in (bms.get(part) or {}).values():
+                lookups["parent"] += _lookups(pair["parent_id"])
+                lookups["candidate"] += _lookups(pair["candidate_id"])
+        if lookups["candidate"] < lookups["parent"]:
+            cheaper_note = f"It used {lookups['candidate']} lookups on the test incidents where {parent} used {lookups['parent']}, with the same results."
+            notes.append(cheaper_note)
+        else:
+            reasons.append(f"it did not use fewer lookups than {parent} ({lookups['candidate']} against {lookups['parent']})")
+    elif improved == 0:
         reasons.append("no case improved on dev or held-out")
     if regressed:
         reasons.append(f"{regressed} case(s) regressed")
     allowed = not reasons
-    result = {"allowed": allowed, "reasons": reasons, "improved": improved, "regressed": regressed, "notes": notes}
+    result = {"allowed": allowed, "reasons": reasons, "improved": improved, "regressed": regressed, "notes": notes, "cheaper": cheaper_note}
     emit("gate_result", "gate", **result, note="The gate allows a request for approval. It never activates a version.")
     update: dict = {"gate": result, "_summary": {"allowed": allowed}}
     if not allowed:

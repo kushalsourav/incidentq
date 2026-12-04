@@ -45,6 +45,8 @@ export type CaseData = {
   playRequest: number
   requestPlay: () => void
   scrollToChapter: (id: ChapterId) => void
+  /** The investigation is still running: the player follows the newest step instead of playing from the start. */
+  live: boolean
 }
 const Ctx = createContext<CaseData | null>(null)
 export const useCase = () => { const v = useContext(Ctx); if (!v) throw new Error('useCase must be used inside <CaseProvider>'); return v }
@@ -53,7 +55,7 @@ export function scrollToChapter(id: ChapterId) {
   document.getElementById(`chapter-${id}`)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })
 }
 
-export function CaseProvider({ incident, summary, children }: { incident: Incident; summary: CaseSummary; children: ReactNode }) {
+export function CaseProvider({ incident, summary, children, live = false }: { incident: Incident; summary: CaseSummary; children: ReactNode; live?: boolean }) {
   const [tick, setTick] = useState(0)
   const refresh = useCallback(() => { clearCaseCache(); setTick(t => t + 1) }, [])
   const runs = useMemo(() => [...summary.runs].sort((a, b) => b.created_at.localeCompare(a.created_at)), [summary.runs])
@@ -75,7 +77,7 @@ export function CaseProvider({ incident, summary, children }: { incident: Incide
   useEffect(() => {
     if (!run) { setSteps({ status: 'ready', data: [] }); setEvaluation({ status: 'ready', data: null }); return }
     let cancelled = false
-    setSteps({ status: 'loading', data: null }); setEvaluation({ status: 'loading', data: null })
+    setSteps(prev => (live && prev.status === 'ready' ? prev : { status: 'loading', data: null })); setEvaluation(prev => (live && prev.status === 'ready' ? prev : { status: 'loading', data: null }))  // a running investigation refreshes in place
     const id = encodeURIComponent(run.id)
     cachedGet<{ items: Step[] }>(`/api/investigations/${id}/steps`)
       .then(r => { if (!cancelled) setSteps({ status: 'ready', data: [...r.items].sort((a, b) => a.ordinal - b.ordinal) }) })
@@ -89,7 +91,7 @@ export function CaseProvider({ incident, summary, children }: { incident: Incide
       })
       .catch(e => { if (!cancelled) setEvaluation({ status: 'error', data: null, error: String(e instanceof Error ? e.message : e) }) })
     return () => { cancelled = true }
-  }, [run, tick])
+  }, [run, tick, live])
 
   useEffect(() => {
     let cancelled = false
@@ -110,7 +112,7 @@ export function CaseProvider({ incident, summary, children }: { incident: Incide
   const requestPlay = useCallback(() => setPlayRequest(n => n + 1), [])
 
   const replay = useMemo(() => buildReplay(run, steps.data ?? []), [run, steps.data])
-  const value = useMemo<CaseData>(() => ({ incident, summary, runs, run, setRunId, steps, replay, evaluation, evalByRun, skipRequest, skipReplay, scoring, refresh, evidence, ensureEvidence, focus, focusEvidence, playRequest, requestPlay, scrollToChapter }),
-    [incident, summary, runs, run, steps, replay, evaluation, evalByRun, skipRequest, skipReplay, scoring, refresh, evidence, ensureEvidence, focus, focusEvidence, playRequest, requestPlay])
+  const value = useMemo<CaseData>(() => ({ incident, summary, runs, run, setRunId, steps, replay, evaluation, evalByRun, skipRequest, skipReplay, scoring, refresh, evidence, ensureEvidence, focus, focusEvidence, playRequest, requestPlay, scrollToChapter, live }),
+    [live, incident, summary, runs, run, steps, replay, evaluation, evalByRun, skipRequest, skipReplay, scoring, refresh, evidence, ensureEvidence, focus, focusEvidence, playRequest, requestPlay])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
