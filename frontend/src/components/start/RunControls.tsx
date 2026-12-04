@@ -8,7 +8,7 @@ import { planLoop, type LoopPlan } from '@/lib/loop'
 import { useModels, type ModelChoice, type ModelChoiceId } from '@/lib/models'
 const GROUP: Record<string, string> = { petshop: 'Amazon PetShop', rcaeval: 'RCAEval', loghub: 'LogHub', example: 'Example cases' }
 /** The label of one model in the menu: Automatic, or the model's own id and who serves it. */
-const modelLabel = (c: ModelChoice) => (c.id === 'auto' ? 'Automatic (Gemini, then OpenRouter)' : `${c.model ?? c.label} \u00b7 ${providerName(c.provider ?? c.id)}`)
+const modelLabel = (c: ModelChoice) => (c.id === 'auto' ? 'Automatic (OpenRouter, then Gemini)' : `${c.model ?? c.label} \u00b7 ${providerName(c.provider ?? c.id)}`)
 /** The only two choices for a run, the one button, and what it will cost. While a run goes, the choices are locked and a link stops it after the current step. */
 export function RunControls({ sample, onSample, running, busy, disabled, onRun, onStop, readOnly }: { sample: string; onSample: (id: string) => void; running: boolean; busy: boolean; disabled: boolean; onRun: () => void; onStop: () => void; readOnly: boolean }) {
   const { list, choice, setChoice } = useModels()

@@ -41,7 +41,7 @@ class StartInvestigationIn(BaseModel):
     """Optional body. `agent_version` runs that version for this one run only; it never activates it. Omitted means the active version."""
     model_config = ConfigDict(extra="forbid")
     agent_version: str | None = Field(default=None, max_length=40)
-    model: Literal["auto", "openrouter", "gemini"] | None = None  # which model answers; omitted or "auto": Gemini first, OpenRouter as backup
+    model: Literal["auto", "openrouter", "gemini"] | None = None  # which model answers; omitted or "auto": OpenRouter first, Gemini as backup
     @field_validator("agent_version")
     @classmethod
     def _not_null(cls, value):  # runs only when the key is sent, so an explicit null is refused instead of silently meaning "active"

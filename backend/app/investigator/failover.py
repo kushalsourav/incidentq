@@ -176,8 +176,6 @@ def wrap_with_fallback(primary):
     remote = mp.endpoint_kind(getattr(primary, "_base_url", "")) == "openrouter"
     if not fallbacks and not remote:
         return primary
-    if fallbacks and remote:  # Automatic: Gemini key 1, key 2, ... first, and OpenRouter takes over when they are rate limited or used up
-        return FailoverProvider(fallbacks[0], [*fallbacks[1:], primary])
     return FailoverProvider(primary, fallbacks)
 def choices() -> dict:
     """The models a person can pick for a run, from configuration and this server's own counts. No network access, no keys."""
@@ -193,7 +191,7 @@ def choices() -> dict:
     both = ok and cfg["enabled"]
     out = [
         {"id": "auto", "label": "Automatic", "available": ok or cfg["enabled"], "provider": None, "model": None,
-         "detail": "Gemini first. OpenRouter takes over when Gemini is rate limited." if both else ("OpenRouter" if ok else "Gemini" if cfg["enabled"] else None),
+         "detail": "OpenRouter first. Gemini takes over when OpenRouter is rate limited." if both else ("OpenRouter" if ok else "Gemini" if cfg["enabled"] else None),
          "reason": None if (ok or cfg["enabled"]) else "No investigator model is set up on this machine."},
         {"id": "openrouter", "label": "OpenRouter", "provider": "openrouter", "model": os.environ.get("INCIDENTIQ_MODEL_ID", "").strip() or None, "available": ok,
          "reason": None if ok else "No investigator model is set up on this machine.", "remaining": left("openrouter"), "configured": ok},

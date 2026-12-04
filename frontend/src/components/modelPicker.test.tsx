@@ -5,7 +5,7 @@ import { getBudget, startLive } from '@/lib/live'
 import { storedChoice, type ModelList } from '@/lib/models'
 import { ModelPicker, NOT_BENCHMARKED } from './ModelPicker'
 const base: ModelList = { default: 'auto', choices: [
-  { id: 'auto', label: 'Automatic', available: true, detail: 'Gemini first. OpenRouter takes over when Gemini is rate limited.' },
+  { id: 'auto', label: 'Automatic', available: true, detail: 'OpenRouter first. Gemini takes over when OpenRouter is rate limited.' },
   { id: 'openrouter', label: 'OpenRouter', available: true, provider: 'openrouter', model: 'vendor/model-a:free', remaining: 880, configured: true },
   { id: 'gemini', label: 'Gemini', available: true, provider: 'google_ai_studio', model: 'gemini-3.5-flash-lite', remaining: 240, keys: 2, configured: true }] }
 const serve = (list: ModelList) => vi.stubGlobal('fetch', vi.fn(async (url: string) => url === '/api/models' ? new Response(JSON.stringify(list)) : new Response('{}', { status: 404 })))
@@ -22,10 +22,10 @@ describe('ModelPicker', () => {
     serve(base)
     render(<ModelPicker />)
     const button = await screen.findByRole('button', { name: 'Model for the next run' })
-    expect(button).toHaveTextContent('Automatic: Gemini, then OpenRouter')
+    expect(button).toHaveTextContent('Automatic: OpenRouter, then Gemini')
     await userEvent.click(button)
     const options = screen.getAllByRole('option')
-    expect(options.map(o => o.textContent?.replace(/check$/, ''))).toEqual(['Automatic: Gemini, then OpenRouter', 'vendor/model-a:free · OpenRouter · 880 left today', 'gemini-3.5-flash-lite · Google AI Studio · 240 left today'])
+    expect(options.map(o => o.textContent?.replace(/check$/, ''))).toEqual(['Automatic: OpenRouter, then Gemini', 'vendor/model-a:free · OpenRouter · 880 left today', 'gemini-3.5-flash-lite · Google AI Studio · 240 left today'])
     expect(screen.queryByText(NOT_BENCHMARKED)).toBeNull()
   })
   it('picking Gemini is remembered for the tab and says the benchmarks did not measure it', async () => {

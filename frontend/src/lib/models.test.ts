@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { choiceLine, modelField, showPicker, storedChoice, storeChoice, usableChoice, type ModelChoice, type ModelList } from './models'
-const auto: ModelChoice = { id: 'auto', label: 'Automatic', available: true, detail: 'Gemini first. OpenRouter takes over when Gemini is rate limited.' }
+const auto: ModelChoice = { id: 'auto', label: 'Automatic', available: true, detail: 'OpenRouter first. Gemini takes over when OpenRouter is rate limited.' }
 const or: ModelChoice = { id: 'openrouter', label: 'OpenRouter', available: true, provider: 'openrouter', model: 'vendor/model-a:free', remaining: 880, configured: true }
 const gem: ModelChoice = { id: 'gemini', label: 'Gemini', available: true, provider: 'google_ai_studio', model: 'gemini-3.5-flash-lite', remaining: 240, keys: 2, configured: true }
 const list = (...choices: ModelChoice[]): ModelList => ({ default: 'auto', choices })
@@ -11,7 +11,7 @@ describe('choiceLine', () => {
     expect(choiceLine(or)).toBe('vendor/model-a:free · OpenRouter · 880 left today')
     expect(choiceLine(gem)).toBe('gemini-3.5-flash-lite · Google AI Studio · 240 left today')
   })
-  it('describes Automatic as Gemini, then OpenRouter', () => { expect(choiceLine(auto)).toBe('Automatic: Gemini, then OpenRouter') })
+  it('describes Automatic as OpenRouter, then Gemini', () => { expect(choiceLine(auto)).toBe('Automatic: OpenRouter, then Gemini') })
   it('gives the reason for a model that cannot be used, in the server\u2019s plain words', () => {
     expect(choiceLine({ ...gem, available: false, reason: 'No Gemini key has been added on this machine.' })).toBe('Gemini: No Gemini key has been added on this machine.')
     expect(choiceLine({ ...auto, available: false, reason: 'No investigator model is set up on this machine.' })).toBe('Automatic: No investigator model is set up on this machine.')
