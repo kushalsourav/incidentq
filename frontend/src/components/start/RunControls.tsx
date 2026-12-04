@@ -42,7 +42,7 @@ export function RunControls({ sample, onSample, running, busy, disabled, onRun, 
     </div>
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <div className="min-w-[240px] flex-1">
-        <p className="m-0 text-body-m text-on-surface">This run uses about {lo}\u2013{hi} free requests{plan?.remaining != null ? ` \u00b7 ${plan.remaining} left today` : ''}</p>
+        <p className="m-0 text-body-m text-on-surface">This run uses about {lo}–{hi} free requests{plan?.remaining != null ? ` \u00b7 ${plan.remaining} left today` : ''}</p>
         {note && <p className="m-0 text-label-m text-on-surface-variant">{note}</p>}
         {readOnly && <p className="m-0 text-label-m text-on-surface-variant">This is a read-only demo: a recording plays.</p>}
       </div>
