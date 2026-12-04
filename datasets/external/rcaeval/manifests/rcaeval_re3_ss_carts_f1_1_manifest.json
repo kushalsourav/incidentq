@@ -1,0 +1,34 @@
+{
+  "schema_version": 2,
+  "case_id": "rcaeval/RE3/rcaeval_re3_ss_carts_f1_1",
+  "incident_id": "rcaeval_re3_ss_carts_f1_1",
+  "title": "RCAEval RE3 Sock Shop",
+  "kind": "public-dataset",
+  "suite": "rcaeval",
+  "split": "dev",
+  "evidence_file": "../raw/cases/rcaeval_re3_ss_carts_f1_1/inject_time.txt",
+  "expected_outcome": "root_cause",
+  "ground_truth": {
+    "root_cause": {
+      "text": "carts",
+      "component": "carts",
+      "aliases": [],
+      "match_policy": "component_only",
+      "metric": "code-level fault f1"
+    },
+    "evidence": {
+      "supporting": [],
+      "contradicting": [],
+      "context": []
+    }
+  },
+  "provenance": {
+    "dataset": "rcaeval",
+    "upstream": "https://github.com/phamquiluan/RCAEval",
+    "commit": "10.5281/zenodo.14504481",
+    "path": "RE3/RE3-SS/carts_f1/1",
+    "license": "CC-BY-4.0",
+    "citation": "Pham, Zhang, Ha, Salim, Zhang (2025). RCAEval: A Benchmark for Root Cause Analysis of Microservice Systems with Telemetry Data. WWW 2025 Companion."
+  },
+  "notes": "Evaluator-only. Ground truth from the RCAEval case folder name (root-cause service and fault)."
+}

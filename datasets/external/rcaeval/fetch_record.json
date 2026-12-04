@@ -1,0 +1,18 @@
+{
+  "record": "https://zenodo.org/records/14504481",
+  "doi": "10.5281/zenodo.14504481",
+  "files": {
+    "RE1.zip": {
+      "size": 389732387,
+      "md5": "53376fb562ea030c49c5ff31f604323d"
+    },
+    "RE3.zip": {
+      "size": 534045062,
+      "md5": "fd921c32149e4e29b2f3c0d342f89662"
+    }
+  },
+  "cases": [
+    "rcaeval_re1_ob_checkoutservice_delay_1",
+    "rcaeval_re3_ss_carts_f1_1"
+  ]
+}

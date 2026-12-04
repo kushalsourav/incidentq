@@ -1,0 +1,44 @@
+{
+  "schema_version": 2,
+  "case_id": "petshop/low_traffic/test/issue_0",
+  "incident_id": "petshop_low_traffic_test_issue_0",
+  "title": "PetShop low_traffic issue_0",
+  "kind": "public-dataset",
+  "suite": "petshop",
+  "split": "heldout",
+  "evidence_file": "../raw/dataset/low_traffic/test/issue_0/metrics.csv",
+  "expected_outcome": "root_cause",
+  "ground_truth": {
+    "root_cause": {
+      "text": "petInfo_AWS::DynamoDB::Table",
+      "component": "petInfo_AWS::DynamoDB::Table",
+      "aliases": [
+        "petInfo",
+        "petInfo AWS::DynamoDB::Table"
+      ],
+      "match_policy": "component_only",
+      "metric": null
+    },
+    "evidence": {
+      "supporting": [],
+      "contradicting": [],
+      "context": []
+    },
+    "reproducibility": {
+      "command": "python -m issue_dynamo_db_requests -num_iterations=800"
+    }
+  },
+  "provenance": {
+    "dataset": "petshop",
+    "upstream": "https://github.com/amazon-science/petshop-root-cause-analysis",
+    "commit": "2e96f937c4c044b8b4aad03217592cd52e66db5d",
+    "path": "dataset/low_traffic/test/issue_0",
+    "license": "CC-BY-4.0",
+    "citation": "Hardt, Orchard, Bl\u00f6baum, Kirschbaum, Kasiviswanathan (2024). The PetShop Dataset \u2014 Finding Causes of Performance Issues across Microservices. CLeaR 2024, PMLR 236:957-978.",
+    "sha256": {
+      "metrics.csv": "50e38f529082569d41386a863e27491908773bad879975149baa0ade06137dfa",
+      "target.json": "6b032851ae05869b59c6b5b852c28fd938a2224fef31d4a8f55460c9ecfdd444"
+    }
+  },
+  "notes": "Evaluator-only. Ground truth from the dataset's target.json root_cause; the reproducibility command is evaluator-only."
+}

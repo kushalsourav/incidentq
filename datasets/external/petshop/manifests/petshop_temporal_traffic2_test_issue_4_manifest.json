@@ -1,0 +1,44 @@
+{
+  "schema_version": 2,
+  "case_id": "petshop/temporal_traffic2/test/issue_4",
+  "incident_id": "petshop_temporal_traffic2_test_issue_4",
+  "title": "PetShop temporal_traffic2 issue_4",
+  "kind": "public-dataset",
+  "suite": "petshop",
+  "split": "heldout",
+  "evidence_file": "../raw/dataset/temporal_traffic2/test/issue_4/metrics.csv",
+  "expected_outcome": "root_cause",
+  "ground_truth": {
+    "root_cause": {
+      "text": "petlistadoptions_AWS::ECS::Fargate",
+      "component": "petlistadoptions_AWS::ECS::Fargate",
+      "aliases": [
+        "petlistadoptions",
+        "petlistadoptions AWS::ECS::Fargate"
+      ],
+      "match_policy": "component_only",
+      "metric": null
+    },
+    "evidence": {
+      "supporting": [],
+      "contradicting": [],
+      "context": []
+    },
+    "reproducibility": {
+      "command": "aws ssm put-parameter --name '/petstore/petlisterrorpercent' --value '10' --overwrite"
+    }
+  },
+  "provenance": {
+    "dataset": "petshop",
+    "upstream": "https://github.com/amazon-science/petshop-root-cause-analysis",
+    "commit": "2e96f937c4c044b8b4aad03217592cd52e66db5d",
+    "path": "dataset/temporal_traffic2/test/issue_4",
+    "license": "CC-BY-4.0",
+    "citation": "Hardt, Orchard, Bl\u00f6baum, Kirschbaum, Kasiviswanathan (2024). The PetShop Dataset \u2014 Finding Causes of Performance Issues across Microservices. CLeaR 2024, PMLR 236:957-978.",
+    "sha256": {
+      "metrics.csv": "3dea36201f61043b2048a45ef902fcb4373c6bce7b3261eeb5995d3d481948e6",
+      "target.json": "13c162c2ba8a50c9c5cf79c0ab83e18cebde42607d92461fc62eaa8516380401"
+    }
+  },
+  "notes": "Evaluator-only. Ground truth from the dataset's target.json root_cause; the reproducibility command is evaluator-only."
+}

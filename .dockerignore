@@ -11,5 +11,4 @@ backend/.env
 backend/.env.*
 !backend/.env.example
 frontend/.env
-datasets/external
 .git

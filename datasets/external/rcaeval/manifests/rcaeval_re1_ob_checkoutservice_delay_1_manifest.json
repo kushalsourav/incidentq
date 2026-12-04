@@ -1,0 +1,34 @@
+{
+  "schema_version": 2,
+  "case_id": "rcaeval/RE1/rcaeval_re1_ob_checkoutservice_delay_1",
+  "incident_id": "rcaeval_re1_ob_checkoutservice_delay_1",
+  "title": "RCAEval RE1 Online Boutique",
+  "kind": "public-dataset",
+  "suite": "rcaeval",
+  "split": "heldout",
+  "evidence_file": "../raw/cases/rcaeval_re1_ob_checkoutservice_delay_1/inject_time.txt",
+  "expected_outcome": "root_cause",
+  "ground_truth": {
+    "root_cause": {
+      "text": "checkoutservice",
+      "component": "checkoutservice",
+      "aliases": [],
+      "match_policy": "component_only",
+      "metric": "delay"
+    },
+    "evidence": {
+      "supporting": [],
+      "contradicting": [],
+      "context": []
+    }
+  },
+  "provenance": {
+    "dataset": "rcaeval",
+    "upstream": "https://github.com/phamquiluan/RCAEval",
+    "commit": "10.5281/zenodo.14504481",
+    "path": "RE1/RE1-OB/checkoutservice_delay/1",
+    "license": "CC-BY-4.0",
+    "citation": "Pham, Zhang, Ha, Salim, Zhang (2025). RCAEval: A Benchmark for Root Cause Analysis of Microservice Systems with Telemetry Data. WWW 2025 Companion."
+  },
+  "notes": "Evaluator-only. Ground truth from the RCAEval case folder name (root-cause service and fault)."
+}

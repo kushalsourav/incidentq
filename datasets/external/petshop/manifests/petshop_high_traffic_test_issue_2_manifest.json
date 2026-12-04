@@ -1,0 +1,44 @@
+{
+  "schema_version": 2,
+  "case_id": "petshop/high_traffic/test/issue_2",
+  "incident_id": "petshop_high_traffic_test_issue_2",
+  "title": "PetShop high_traffic issue_2",
+  "kind": "public-dataset",
+  "suite": "petshop",
+  "split": "heldout",
+  "evidence_file": "../raw/dataset/high_traffic/test/issue_2/metrics.csv",
+  "expected_outcome": "root_cause",
+  "ground_truth": {
+    "root_cause": {
+      "text": "lambdastatusupdater_AWS::Lambda::Function",
+      "component": "lambdastatusupdater_AWS::Lambda::Function",
+      "aliases": [
+        "lambdastatusupdater",
+        "lambdastatusupdater AWS::Lambda::Function"
+      ],
+      "match_policy": "component_only",
+      "metric": null
+    },
+    "evidence": {
+      "supporting": [],
+      "contradicting": [],
+      "context": []
+    },
+    "reproducibility": {
+      "command": "sed -E -i 's/sleep\\(([0-9]+)/sleep(250/g' ../../petstatusupdater/index.js && cdk deploy --context admin_role=arn:aws:iam::XXX:role/observabilityworkshop-admin Services --context dashboard_role_arn= --require-approval never"
+    }
+  },
+  "provenance": {
+    "dataset": "petshop",
+    "upstream": "https://github.com/amazon-science/petshop-root-cause-analysis",
+    "commit": "2e96f937c4c044b8b4aad03217592cd52e66db5d",
+    "path": "dataset/high_traffic/test/issue_2",
+    "license": "CC-BY-4.0",
+    "citation": "Hardt, Orchard, Bl\u00f6baum, Kirschbaum, Kasiviswanathan (2024). The PetShop Dataset \u2014 Finding Causes of Performance Issues across Microservices. CLeaR 2024, PMLR 236:957-978.",
+    "sha256": {
+      "metrics.csv": "b3d703029d12642ba98733fe97c14be3e7ce1df84a68fb03426d74becb3fc124",
+      "target.json": "8447a9de6f433c72ad8db41f6c09caf0e7745ad9e525ac6fbc5c2e8e41fb8750"
+    }
+  },
+  "notes": "Evaluator-only. Ground truth from the dataset's target.json root_cause; the reproducibility command is evaluator-only."
+}

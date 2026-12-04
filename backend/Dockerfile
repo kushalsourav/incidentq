@@ -9,6 +9,7 @@ RUN pip install -r backend/requirements.txt
 COPY backend/ backend/
 COPY datasets/controlled/ datasets/controlled/
 COPY datasets/public/ datasets/public/
+COPY datasets/external/ datasets/external/
 RUN mkdir -p /data && chown incidentiq /data
 COPY deploy/snapshot/incidentiq.demo.db /snapshot/incidentiq.demo.sqlite
 USER incidentiq

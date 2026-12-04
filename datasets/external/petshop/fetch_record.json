@@ -1,0 +1,848 @@
+{
+  "repository": "https://github.com/amazon-science/petshop-root-cause-analysis",
+  "commit": "2e96f937c4c044b8b4aad03217592cd52e66db5d",
+  "fetched_at": "2026-12-01T04:53:08.187901+00:00",
+  "license": "CC-BY-4.0 (data)",
+  "files": [
+    {
+      "path": "dataset/high_traffic/graph.csv",
+      "size": 10873,
+      "sha256": "8d1f7c34ad22f50d4fe201149856e55509dc9e5e06215341410e71a83fc36cdc",
+      "git_blob_sha": "93d18545fa2590718c114874b4125d1f5e4bfcaa"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_0/metrics.csv",
+      "size": 33607,
+      "sha256": "18e2e22fcb9f87996b89f4c80e8472c2b23abd25b6b2fef5949a0ab1cf5c866c",
+      "git_blob_sha": "16719701b4c4926cdbbd26452a6258f95d496424"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_0/target.json",
+      "size": 453,
+      "sha256": "a593454f92cb51e56c340d8512b91ce9467ccc50ce58901dd464491db374540b",
+      "git_blob_sha": "fb03e3b9fb7025f6d10dab8e9030081427c2aed3"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_1/metrics.csv",
+      "size": 33887,
+      "sha256": "f768078ffa1a2cfb0ca48f112b5f0746406327cade9febaa4131359ead5d915d",
+      "git_blob_sha": "51795f6b437c8a447497729235cef40fda07607e"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_1/target.json",
+      "size": 453,
+      "sha256": "2d39466a37f207dc21c5f0bacd03e02507cae4ced2d2198d03ea6535557ce37d",
+      "git_blob_sha": "ac92964dc03e4ba8e51e3f3a44a76df0fce7e287"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_10/metrics.csv",
+      "size": 31684,
+      "sha256": "4feb9d9d132e5130d1748d8a450c94e68fad25d9e42c9454a14fdf1e65eab3b4",
+      "git_blob_sha": "5dfb943b8f82a6ffcfa1a8ae968f81108396a21f"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_10/target.json",
+      "size": 306,
+      "sha256": "e4ee3f83bf941750747bb3221b9ad5990940f77b3fe55721c76ab67e717219a0",
+      "git_blob_sha": "65d0a537e74333ccc0efb947455ba6ebeb491f2d"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_11/metrics.csv",
+      "size": 34475,
+      "sha256": "f206cbeee0d198dba4b984e91dddd9d6ee965b955138e151f54713a75e3a27f7",
+      "git_blob_sha": "ab0eada2bade3a79881ec2a0548dbe6a4017407b"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_11/target.json",
+      "size": 460,
+      "sha256": "25422c894169cda8bd47b44432fe5d20cc5d26ef1f155053b9dc14f712dac2b6",
+      "git_blob_sha": "ec4a2ed85ecb6bec064d38c2ed1bba3f56d3147e"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_12/metrics.csv",
+      "size": 32418,
+      "sha256": "a89f02ff5009bdceb986ec42facb0b5bd25eded3e3cd81e432d126cbb23c986c",
+      "git_blob_sha": "10e9ff0154d1ede544040ffb66d3540aab6e30b7"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_12/target.json",
+      "size": 306,
+      "sha256": "6dfef4503ca7465a8868fccd98c4371062d92c883814100019636aee2552d87a",
+      "git_blob_sha": "08c52251b412a5d7b4a3944c278340403451747e"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_13/metrics.csv",
+      "size": 34163,
+      "sha256": "a72db847d28239f3bffadde92efd2af945c7ddb9261cb553e08ba9fdd0e25d9b",
+      "git_blob_sha": "32dd6df6771933dbb0fa050e0ac4d18b2108170a"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_13/target.json",
+      "size": 460,
+      "sha256": "173306dbe08d8eeb706027795cd136771fc3eb8f4c47cd8c1e7f76b3b5d9786c",
+      "git_blob_sha": "e935951da8c4e30ac34a5011d3ccc03fcc001027"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_14/metrics.csv",
+      "size": 33739,
+      "sha256": "828f8c8671ddbc628991c63d185219ceeafc05f4d0439e897f9a1ca2b64c9ef6",
+      "git_blob_sha": "5c3b72ce3e89862438467a89101211fcca97f64a"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_14/target.json",
+      "size": 312,
+      "sha256": "148f5add4627003bae5d99e136802e5ea11c021d23824f2c1de11513e584e16d",
+      "git_blob_sha": "10783fb5062e6bcd37546ed90c1ef42fb2964d57"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_15/metrics.csv",
+      "size": 34282,
+      "sha256": "2f4aaa4f8ef5d7d44d1618378c3bf8c96f383554598766c8b2701a06e2ded473",
+      "git_blob_sha": "92c5ca83a0ce505ff1870ab504090c6ffcbdc29c"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_15/target.json",
+      "size": 312,
+      "sha256": "8a299894d96527e188a2ef70a0eaf87ebeddc3e7a619b1beadbfb62548a5ddf8",
+      "git_blob_sha": "ef55cd850d950fd652131ec0883370a7609b8c27"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_16/metrics.csv",
+      "size": 34317,
+      "sha256": "f061151594e7fca568c4f268c60234bb1d30aa2ec96626285c284cfa29bbc749",
+      "git_blob_sha": "5642b4a6587884a06ea488238fb7694b88d6651d"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_16/target.json",
+      "size": 312,
+      "sha256": "96ee1e73aeaaa6444933d23e7f473fa848f4a0a3749c7fecad05c60a543948d0",
+      "git_blob_sha": "89f4525ce76f2d754839ccd2d06c243f421f9f51"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_17/metrics.csv",
+      "size": 33940,
+      "sha256": "3c4b81ee144908a4ca3627763c7c484c1b54d5ffbae81d173e44c55dcc5c3942",
+      "git_blob_sha": "a470b2d5083582912dc7e76f4b3bd9bb33dcc9eb"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_17/target.json",
+      "size": 312,
+      "sha256": "8865bad324ea0a2353df88bb251aa7fb55f93d6e6cbfc25ed14e2bfb20c56a8f",
+      "git_blob_sha": "07ca0b45a9a9a738092407088a5b0c228781a6ce"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_2/metrics.csv",
+      "size": 34116,
+      "sha256": "b3d703029d12642ba98733fe97c14be3e7ce1df84a68fb03426d74becb3fc124",
+      "git_blob_sha": "0f4508c9e65d759487db234abc1f9ffe164bc003"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_2/target.json",
+      "size": 453,
+      "sha256": "8447a9de6f433c72ad8db41f6c09caf0e7745ad9e525ac6fbc5c2e8e41fb8750",
+      "git_blob_sha": "d9dcf0802c08cd470cdce82077d8527b9521f045"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_3/metrics.csv",
+      "size": 33989,
+      "sha256": "ad5ff48e3e507b657a873878fd9ddb3ca3036d4129b26130430373a50291e6de",
+      "git_blob_sha": "9c4597f0df5719f66a15555ceffe0e8186d1e400"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_3/target.json",
+      "size": 271,
+      "sha256": "878f94cce26064cebb12022b8415898a63bf21d4ea46d98a9fccfb5602b7e306",
+      "git_blob_sha": "e1cfefd521eed7adfa85f2312309c5f34cf264e6"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_4/metrics.csv",
+      "size": 34343,
+      "sha256": "94b76515ee51e775cecfbc662ea3c798c76dd3dfd1722f8cb6a9a98ff6ccabc3",
+      "git_blob_sha": "1a6c0a05da3914ae43d07e2e2454b1e2e790d67f"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_4/target.json",
+      "size": 453,
+      "sha256": "06b2bc0a2d1c596015c13bda46567b06ae8ad907d0b80c07a9dbcf203dc26c53",
+      "git_blob_sha": "08f5d01469d5e5f76a859b7bbf4c37a73023e3f2"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_5/metrics.csv",
+      "size": 33977,
+      "sha256": "344523efd39bddce96e11e2d3e6b8bf5f161835a13f8204f5da9b06c64030ee3",
+      "git_blob_sha": "866f402bb47a4271bc9c56645a790e70841e1ca6"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_5/target.json",
+      "size": 271,
+      "sha256": "1ebe258dcd5a3187364fe6d743abe7820cb4b325bafcc5cc1e8dea21495c039c",
+      "git_blob_sha": "d3c0456c76371a7e09b4283e389fd36f444a9e0a"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_6/metrics.csv",
+      "size": 33917,
+      "sha256": "fcc8a79a8b767c18bd2ba8800fcb293b18eb303e74afde2848eeb331c766607a",
+      "git_blob_sha": "d089828ea580ab6dbd5aada15e17d2ceca1c1330"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_6/target.json",
+      "size": 300,
+      "sha256": "aa2be959525268cc9d7456fc346d6a86901d6a653892f647b1767fe53cc6e806",
+      "git_blob_sha": "890509321a6b3281d5fa9064a96952f0684bc989"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_7/metrics.csv",
+      "size": 33780,
+      "sha256": "1c073d3228d6b9920ca5e16b4348d066bf8a7d9fe90ba05219f89e01d7a3f926",
+      "git_blob_sha": "d88e48f129d13b94688e627cb69211bce057c86f"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_7/target.json",
+      "size": 300,
+      "sha256": "a9d1523b07cf28d05e81f48fd7b6b57de9c0f2c30b6286ae522df38e01c3f486",
+      "git_blob_sha": "00fde2d7e06d0f478b8bdd76e6d2db83ff400e63"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_8/metrics.csv",
+      "size": 34042,
+      "sha256": "8d1cb77606bfa3861eb8e30e91e720a05b724f646ab82940e2dd6f4e73b7d58a",
+      "git_blob_sha": "42db1f8c3b19901fe64e30c9e8e121855cbebd3c"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_8/target.json",
+      "size": 300,
+      "sha256": "c1d2cb6213496a69cd4814d92af8ddd2252c2b02426fe0aa809e5f8a83bcf866",
+      "git_blob_sha": "d7bf7b2273df36b015a60a98a9a1e2e884920016"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_9/metrics.csv",
+      "size": 34063,
+      "sha256": "5dbd3ea7c622e290b92ab64dc7dd608abd0eeaec79b782a9db6a24d6fb6d5a71",
+      "git_blob_sha": "83f9f633ee2733f460ee1f31b620a0736564c63f"
+    },
+    {
+      "path": "dataset/high_traffic/test/issue_9/target.json",
+      "size": 300,
+      "sha256": "6df7073e8affe289f1e7d7f8588af9638dafc15272a00eec170ac26d7aab27d6",
+      "git_blob_sha": "8280c710d55f1ab8cd0b487d90130dc8ee9ae9ed"
+    },
+    {
+      "path": "dataset/high_traffic/train/issue_0/metrics.csv",
+      "size": 33775,
+      "sha256": "b84ee86a66b63ec385007a594f30e4ca79894209562b062d216b6bd142ef09b1",
+      "git_blob_sha": "9dfb4cbdebb5d83be723a7398e03a2da8a25948b"
+    },
+    {
+      "path": "dataset/high_traffic/train/issue_0/target.json",
+      "size": 295,
+      "sha256": "6b89ae397dcf680a079c27df494c998454ce987d58971f186668fff8f76ef074",
+      "git_blob_sha": "2378a2d205d98d069c7d086499a44b9448526768"
+    },
+    {
+      "path": "dataset/high_traffic/train/issue_1/metrics.csv",
+      "size": 34153,
+      "sha256": "84b58339906bd7646641928da374b0abde75797fc72dc0fe8900dcdfcc24abe6",
+      "git_blob_sha": "276ecf72940f25d30e1f9cd3659c320142cfd0ab"
+    },
+    {
+      "path": "dataset/high_traffic/train/issue_1/target.json",
+      "size": 294,
+      "sha256": "89de415d34eea48d42bc9d06b350f17cad20c8b77783572b025f8b251bf074df",
+      "git_blob_sha": "3b2c3a45ff814fd1a8c9d7fa5a2aed6859136a80"
+    },
+    {
+      "path": "dataset/high_traffic/train/issue_2/metrics.csv",
+      "size": 34515,
+      "sha256": "fb80ee95c996c389d810742e4010eeffd1a73fc3bf31f58c079eed8b9136b492",
+      "git_blob_sha": "23c3993ba5fac63f489ff49eb24c8a948f541870"
+    },
+    {
+      "path": "dataset/high_traffic/train/issue_2/target.json",
+      "size": 294,
+      "sha256": "dd499b8eb19675212452b45e2c5edb32d104e7557bcadbc7c530ff79a42e6a09",
+      "git_blob_sha": "86756edd29391731f7089d4d5609d40fdd611296"
+    },
+    {
+      "path": "dataset/high_traffic/train/issue_3/metrics.csv",
+      "size": 33541,
+      "sha256": "c2d99ffe58f7751d3f0b93bf3d39d827d988cc18ea42cbc22044e5b2c97f5ac1",
+      "git_blob_sha": "818e913f3e9a3ae1c813f71cbf5f476ad75b5fdd"
+    },
+    {
+      "path": "dataset/high_traffic/train/issue_3/target.json",
+      "size": 295,
+      "sha256": "36b72a17f24c6f99772f84ff88d9ff469df435f633bac73c308200b492edd3d8",
+      "git_blob_sha": "33bb30df5561fb1258165f19e6ca170b420096b7"
+    },
+    {
+      "path": "dataset/high_traffic/train/issue_4/metrics.csv",
+      "size": 34185,
+      "sha256": "b28634b73ffadc8a3ab834615dc62d032b257d47d9a2f644847fe9eb3aca6314",
+      "git_blob_sha": "50c2647312c06a4cad2e5ab6c0b6f8d135cc0f64"
+    },
+    {
+      "path": "dataset/high_traffic/train/issue_4/target.json",
+      "size": 304,
+      "sha256": "496ff014917de3f8b29ec0090a1ce8f1e7b4fe9727a40612c88ae869606444a9",
+      "git_blob_sha": "f08db6b57c508a99aa66a11919b122a20456cc6d"
+    },
+    {
+      "path": "dataset/high_traffic/train/issue_5/metrics.csv",
+      "size": 34465,
+      "sha256": "e66e5b738e071b5bc8e10b2b7068475b1c1f9d643ed588bb16fa52662a5a48fb",
+      "git_blob_sha": "351be0ed9cdbe03575c46d588ef2642d825a7dcb"
+    },
+    {
+      "path": "dataset/high_traffic/train/issue_5/target.json",
+      "size": 304,
+      "sha256": "d686feae4b18ae93fa0924d490a23312d6010b64e73bfe27a134ddc5d01ab24f",
+      "git_blob_sha": "84725353478377d910bc7ba0d607794f373add1a"
+    },
+    {
+      "path": "dataset/high_traffic/train/issue_6/metrics.csv",
+      "size": 34587,
+      "sha256": "29d5bf141d0b05cc4c82c8de491d3c66a08a106b626a17ea44e58c28fa86e58e",
+      "git_blob_sha": "16339799144f2e353f2a14204d4d2a6bf7f12eba"
+    },
+    {
+      "path": "dataset/high_traffic/train/issue_6/target.json",
+      "size": 304,
+      "sha256": "40077c05a69ac514909960b66df012b57ac4d993d27eef319fb1e655d2445e4f",
+      "git_blob_sha": "db8c4a42e8576f229dba3ada1c21db36df4ca8c8"
+    },
+    {
+      "path": "dataset/high_traffic/train/issue_7/metrics.csv",
+      "size": 34548,
+      "sha256": "760ae69d8af4a8863775c8462519ecb1a97754a29efb3914121b44c05f9a57af",
+      "git_blob_sha": "af3b109b10bfbe9d772f4fe12824d829809dbb6e"
+    },
+    {
+      "path": "dataset/high_traffic/train/issue_7/target.json",
+      "size": 304,
+      "sha256": "8c87e3a32a52372e6b76b73790f1782c2e036436ae13d0bfe4bfbf60f8f0d938",
+      "git_blob_sha": "a62b7e4dbc661321592c3277e7d5d0b35d4dfee5"
+    },
+    {
+      "path": "dataset/low_traffic/graph.csv",
+      "size": 10047,
+      "sha256": "8b14487ad2d8c5c518e1012157ab0711ff14e712167310f4170b7118b6b9182b",
+      "git_blob_sha": "e0406d83757f724a74ba8d995b8be834ae64e05d"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_0/metrics.csv",
+      "size": 33109,
+      "sha256": "50e38f529082569d41386a863e27491908773bad879975149baa0ade06137dfa",
+      "git_blob_sha": "c52bd52af9f12151169285b781997324d9752649"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_0/target.json",
+      "size": 271,
+      "sha256": "6b032851ae05869b59c6b5b852c28fd938a2224fef31d4a8f55460c9ecfdd444",
+      "git_blob_sha": "726fff6e441d283abc4d6b9ed755d332d3d7062e"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_1/metrics.csv",
+      "size": 32131,
+      "sha256": "71021d394314a674184f9fec12fa12c6ade26160faf7b09766f1801defcdad8a",
+      "git_blob_sha": "234cccd4141a7324f526076b58e03f8ace2db8a0"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_1/target.json",
+      "size": 453,
+      "sha256": "6380d603eef6347f1384c43fd08aa9fc8989fd25b71eecadce293f5987a95ab2",
+      "git_blob_sha": "348c316e0123e8ca16124d285aa989076fda1984"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_10/metrics.csv",
+      "size": 32560,
+      "sha256": "85e4f9efa10f4585505806117a3eb57d4d926fdd5fd249165f708e09ddacdef0",
+      "git_blob_sha": "f641cd34845c44ebd5771129abb70d1d3217f2fb"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_10/target.json",
+      "size": 312,
+      "sha256": "294988c5e44b414b7fa6a18acfa23c687cab85165f522c81f59b2316c83607d8",
+      "git_blob_sha": "51228bb8efd2dbcb770ce1f1ead5528315b80cfa"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_11/metrics.csv",
+      "size": 32335,
+      "sha256": "a6b0ef829e849eb391fb0c5a0f8f16c1cf623d611a4aea7d33b46367cc070146",
+      "git_blob_sha": "72808867c8939534b727bb455cdb9c0a4bc7a462"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_11/target.json",
+      "size": 312,
+      "sha256": "57137a5e23db5a3668269a676b0704b2801ac8ddd78644993b544a3e77f86ae7",
+      "git_blob_sha": "87945880faa6f1ce438d0e2e5821c1c49081fa8f"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_12/metrics.csv",
+      "size": 30389,
+      "sha256": "49f91f8e48605b6c444c2827cd2ab07d553a5760d7523dfeaed8e1408649cd68",
+      "git_blob_sha": "1dff888894370bb9e6bb5114defde9a0a8aa66b5"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_12/target.json",
+      "size": 306,
+      "sha256": "974b78d84894c9d9d9c2de5d183d589df7bcb733b75017d2cd92867ad190f94a",
+      "git_blob_sha": "294e3888de3c37c350d9c9053b26bf5e6ed43127"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_13/metrics.csv",
+      "size": 32437,
+      "sha256": "84f47485c4c6143ec9dddda5a9e2e27a30462b4274a0958137f9a4c1561e6f51",
+      "git_blob_sha": "a86cc861a4e234a0c806aea1dcabcaf3aaeaabce"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_13/target.json",
+      "size": 312,
+      "sha256": "2f93968014651385aa851ea7d8d0738b538c02b4a957c7df343608fb9fdd635a",
+      "git_blob_sha": "08acfe681321825eb1da6cbd42faaf8073793c38"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_14/metrics.csv",
+      "size": 33789,
+      "sha256": "036f99ceab7a9a8619955c8cf607adb3413e95b613af2a57ab41ab4fff4d805b",
+      "git_blob_sha": "0ce7ba0902c34a5c6d206a4f0fba14a2cf873596"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_14/target.json",
+      "size": 460,
+      "sha256": "3644c187127694a8b26a3fc152b053362f0a9907b16d7531638355b557830eac",
+      "git_blob_sha": "bc257058b8a794e1885673f82a0ab75ad661aafc"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_15/metrics.csv",
+      "size": 33323,
+      "sha256": "0cadb86bb64e978fb487a200d2e5e61a927a3d2642f3e30e92017a9d698d4184",
+      "git_blob_sha": "3df6c52ce16ec35808392a9460a44d04bbda78bc"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_15/target.json",
+      "size": 460,
+      "sha256": "ba694d6c10b6d832ed6a5c35661f8d71023f0a2d77c67d648b52ee9d6bae32e7",
+      "git_blob_sha": "4bee920ef39763766a4d888c467c639b5e7ab65c"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_16/metrics.csv",
+      "size": 31167,
+      "sha256": "090958f30a7132f2c3c119162a07b1f507c11a7fb91b67b57d8dc64818e6a447",
+      "git_blob_sha": "0d45aa94e9d2b0f0f8d162d5601b3665ea557662"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_16/target.json",
+      "size": 306,
+      "sha256": "c5dc688d2ff477206c94eb898b8d6478160503cc52591619fa73bb97bbf3c9fd",
+      "git_blob_sha": "b9ff98833399882563efd09aa80e917e20f5f639"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_17/metrics.csv",
+      "size": 32798,
+      "sha256": "5cbf5349be1002ac59eeca12258a161e1223389204352295c1d467940a854111",
+      "git_blob_sha": "a3b5344d36b32a6579d45145693b1a8fe981aa4b"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_17/target.json",
+      "size": 312,
+      "sha256": "5ece9cc52348d6523103c23fd60ec4a9a0323ed1ce43bda49a6bc72344ac8229",
+      "git_blob_sha": "9cf9da645564c2492306ee2319cb76193e12ee0e"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_2/metrics.csv",
+      "size": 32626,
+      "sha256": "d055aa00a7d01e2cb7d40267d95b737d407785ff22af4192207ff929b7add52b",
+      "git_blob_sha": "e504111fffe436f68d9a130877e357cf5ad247aa"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_2/target.json",
+      "size": 300,
+      "sha256": "89af453f8639f74f6ab149f961ff51b86e96346c658592f53a4285ec90a493b8",
+      "git_blob_sha": "3b699339d0fddd295f0ef46eed84a05cdc6fed43"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_3/metrics.csv",
+      "size": 32482,
+      "sha256": "da2d13bf01a5015f1545a06835c6e46eedaa6e3a367ef2325e8f32392f67d306",
+      "git_blob_sha": "bb9b6e5a07fba7861be949f71dd73e9e9bd4003d"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_3/target.json",
+      "size": 300,
+      "sha256": "a73d40ee6e78d6b3be0a97e5ef38922cf27b3d32873481b98d8f9eda163ec6c0",
+      "git_blob_sha": "b622b1c6f2850839efc8a1ecefb3cf610c8b3dd6"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_4/metrics.csv",
+      "size": 32230,
+      "sha256": "da3026fc5afee06844ac44786c9975263565a450d6260a4121ed71cd1a8a6e6e",
+      "git_blob_sha": "da20d0113fb7b4eff814c20eec3df6312718c79b"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_4/target.json",
+      "size": 300,
+      "sha256": "0e102ce0f2b178110a1f6550ccc1b4ab4d687b67cad5a148145bac81173cf82e",
+      "git_blob_sha": "f2477443a62b6b13f2f8fb92ff9f43119d05db7b"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_5/metrics.csv",
+      "size": 33012,
+      "sha256": "9a1bebd09ae65cc492c117f6e50702a8d104d6685c6a0db9e3e51614bb53af88",
+      "git_blob_sha": "b2134793a1c8c7aff339e77e914da21c90686dce"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_5/target.json",
+      "size": 453,
+      "sha256": "f91228c34bb5d0edf37b86e005b0cb6279f7207e6ed881fc7875690c6d5ac941",
+      "git_blob_sha": "bc1d4d4c022a0856f0efbca6e21db2cc4509a88a"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_6/metrics.csv",
+      "size": 32672,
+      "sha256": "7d437877dfc995dc1dc0618a96e80421ce9357a3002e015b3982f079220a6aae",
+      "git_blob_sha": "2b2f378b100baf595643e7a6ea97be9c371623ca"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_6/target.json",
+      "size": 271,
+      "sha256": "3fcfa988ab81b6648cba0415ad7bf66b5adcea042edc5c9420fe668c6c77bfaf",
+      "git_blob_sha": "ee1bf1a521e09fb183ac29014d1500ad448e90a9"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_7/metrics.csv",
+      "size": 32047,
+      "sha256": "b82a04c2bc780e92ceec7502fd91bb9fced060d1024ab447ac1694eea5992a60",
+      "git_blob_sha": "3105e185c33cdda801c01bc09d2d573090c2a4f4"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_7/target.json",
+      "size": 453,
+      "sha256": "0fc59cdb73c4281fe7fef55f2bb3eacdc1412d816570ccb2573ef427d8a0c9ca",
+      "git_blob_sha": "c08c5e01aeec9914dd7830022bd4bdd3110da639"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_8/metrics.csv",
+      "size": 32974,
+      "sha256": "970a17cf5949f38827f89834815bc6b1da65d9b354df0993342dabc6cee83c9e",
+      "git_blob_sha": "e505a72ac2c08490ae4e6e7bf65f393638f27a8e"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_8/target.json",
+      "size": 453,
+      "sha256": "56cbecfc4af9fa486d9727163e48369cc1ee9e655c7c547091ff432b7aebfa4b",
+      "git_blob_sha": "67a3485f0227e21672b1ac1265b1b28955177b28"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_9/metrics.csv",
+      "size": 32642,
+      "sha256": "b64b5b6362b93ad0386707cdb20332c70c747887151154acd3e4b4279355d8c5",
+      "git_blob_sha": "d219f04fa55c89fc550d6ee422e1cc2d3c0568aa"
+    },
+    {
+      "path": "dataset/low_traffic/test/issue_9/target.json",
+      "size": 300,
+      "sha256": "3dca29c150c6f386e8e3b7688d6a397dba0e7b4109517331c27a1592e5686b18",
+      "git_blob_sha": "c05092d240e43ca4ee4b0f5c790e44a969a30933"
+    },
+    {
+      "path": "dataset/low_traffic/train/issue_0/metrics.csv",
+      "size": 33244,
+      "sha256": "2af4fbb7e4d5c7b11be1e4f50d26b60a6555c251ebc66d1d358d4e764aebdc9d",
+      "git_blob_sha": "8e890f314d16a60e834e460d324206fdc2842773"
+    },
+    {
+      "path": "dataset/low_traffic/train/issue_0/target.json",
+      "size": 295,
+      "sha256": "7fc20c6cb9e7683396c8208ca0254624af4c9c1491d6f66c2f7bfe662088f36d",
+      "git_blob_sha": "4fa448cced45c509deb6bb45edd8899ad71d83e2"
+    },
+    {
+      "path": "dataset/low_traffic/train/issue_1/metrics.csv",
+      "size": 33388,
+      "sha256": "493a179c24632b385443ef1dd58236a3ddd4f6893edf2d1c9fc3cba6ab9c92df",
+      "git_blob_sha": "84647ab506b969dd655fefec828c5dc637be59c6"
+    },
+    {
+      "path": "dataset/low_traffic/train/issue_1/target.json",
+      "size": 294,
+      "sha256": "acd738ff158f6ebef2ad996bec0a0395d8cb83dc0ec50976223d9ebe74bffec8",
+      "git_blob_sha": "909a62b1aaf72cf522530c1e27d6540a0fc01870"
+    },
+    {
+      "path": "dataset/low_traffic/train/issue_2/metrics.csv",
+      "size": 32561,
+      "sha256": "f5a3e088a3ebee987c4548a2fa83cfb09e10c137bf85b87d14f7738e295369e3",
+      "git_blob_sha": "3f8e14be412c81d2969040d0d2d13a1be685daf6"
+    },
+    {
+      "path": "dataset/low_traffic/train/issue_2/target.json",
+      "size": 295,
+      "sha256": "03e555e09ce0e97165bac75d94ea999f4c84caa73c7afac4a6174309c3aaff1a",
+      "git_blob_sha": "bded66f6fc11081ed47bfb9d92a123bc5ad414d3"
+    },
+    {
+      "path": "dataset/low_traffic/train/issue_3/metrics.csv",
+      "size": 33259,
+      "sha256": "a45931775aa9de30fcbeb2bcbce8adee1a358836756f6509de2128a10abb17c7",
+      "git_blob_sha": "fbc8a01b41af90de72554dce1bf07066fdf03473"
+    },
+    {
+      "path": "dataset/low_traffic/train/issue_3/target.json",
+      "size": 294,
+      "sha256": "94f2fd71007d6cd3cdc0269de2330a972b32288eed86a734f5795c8fc1ebebb9",
+      "git_blob_sha": "8e3ede5778d52f76f6fbb128eb83c19fde9c1959"
+    },
+    {
+      "path": "dataset/low_traffic/train/issue_4/metrics.csv",
+      "size": 32990,
+      "sha256": "18f85ce245e740187a9c24b012f3c291645bb9daae66481f25900b092fd08392",
+      "git_blob_sha": "b4d3043e11c81e7654594220034e472781e4b2e7"
+    },
+    {
+      "path": "dataset/low_traffic/train/issue_4/target.json",
+      "size": 304,
+      "sha256": "24132bd8b00b47ba47829eebde191e91ed26ef59c2b8bd74c4b5c68f4b4cab04",
+      "git_blob_sha": "91ffda586c56986c81ef360ff6f06da1d09fe176"
+    },
+    {
+      "path": "dataset/low_traffic/train/issue_5/metrics.csv",
+      "size": 33601,
+      "sha256": "ba48a65920be7076bdf531c8e39bf7bc08958a1709cf4dfb2a2cc47d235581eb",
+      "git_blob_sha": "d371d9d094bb539962dd84db695da79f4d78486c"
+    },
+    {
+      "path": "dataset/low_traffic/train/issue_5/target.json",
+      "size": 304,
+      "sha256": "2fbac5a6c691a50092094b9eb738bdbe200fe0d33702e6ed902db0c64d628580",
+      "git_blob_sha": "08803568d2a49d1c0939ddedb0841234be3b7a18"
+    },
+    {
+      "path": "dataset/low_traffic/train/issue_6/metrics.csv",
+      "size": 33016,
+      "sha256": "8aee14a72bfa8e8b9c29b5404c7053a7d8367744b3cebde012489f169e7464fc",
+      "git_blob_sha": "f36743f5da43cd4cef0d2856705b51951ec28f23"
+    },
+    {
+      "path": "dataset/low_traffic/train/issue_6/target.json",
+      "size": 304,
+      "sha256": "9f80aa0e4b699fb99d668acbfe1dcfab35f4df76e61ea1b17a3bda328ac7965a",
+      "git_blob_sha": "7ad97cb8d55ca3a99d0f30ce305940a7b6918785"
+    },
+    {
+      "path": "dataset/low_traffic/train/issue_7/metrics.csv",
+      "size": 33504,
+      "sha256": "aa6f714f0aa1f9592af7b24d397769a8d833fb53b9d6b4056e942ee13d758802",
+      "git_blob_sha": "7b97e095dd75fee17d1324137c8e0f9dc4b2de04"
+    },
+    {
+      "path": "dataset/low_traffic/train/issue_7/target.json",
+      "size": 304,
+      "sha256": "ad9e5a8d6cdc2b72f8297db09aaa256bf1be0a47d2a0a8cce2d512ae9e918abf",
+      "git_blob_sha": "c81f22590bd31d0781b91060993be5a863806502"
+    },
+    {
+      "path": "dataset/temporal_traffic1/graph.csv",
+      "size": 9621,
+      "sha256": "10ddbc07b2beb2e4746c270b3f5ddf8c7728510160ed91bfe6056fdff31a8af0",
+      "git_blob_sha": "17c86dac6b239c612912afb0c66f72e34cd27b3f"
+    },
+    {
+      "path": "dataset/temporal_traffic1/test/issue_0/metrics.csv",
+      "size": 32498,
+      "sha256": "c967e363b6828fd0b86e155bf56b86d7b7613ca9ba19ca7bee2c3db9cada9e01",
+      "git_blob_sha": "7b79d833a0ae849b6f13818c0b236f4ab8fc6ae4"
+    },
+    {
+      "path": "dataset/temporal_traffic1/test/issue_0/target.json",
+      "size": 301,
+      "sha256": "60ae93a474519dbffb2f0512824598e27d75258dbdc123dfcb10a2bc021746ef",
+      "git_blob_sha": "1994309a9d93f6d4bfb1d39502844498148b24ff"
+    },
+    {
+      "path": "dataset/temporal_traffic1/test/issue_1/metrics.csv",
+      "size": 32974,
+      "sha256": "8cca1f030635fb502f26f5132d4f57952bef143bafcba210fc9bb64488893738",
+      "git_blob_sha": "50df18060710c761fecc11c7d3d5189926bdc410"
+    },
+    {
+      "path": "dataset/temporal_traffic1/test/issue_1/target.json",
+      "size": 271,
+      "sha256": "0779333510129a96470d150b998b9c629c9d977c3b9ef64043383e3e28f0d152",
+      "git_blob_sha": "7041255b0f65af69d1139ab16c32eef40d6dd891"
+    },
+    {
+      "path": "dataset/temporal_traffic1/test/issue_2/metrics.csv",
+      "size": 32129,
+      "sha256": "e91735f930951ca2be8b212391b3c7ece3f83c72d24bbabd571284d46e2fd218",
+      "git_blob_sha": "4d4f1de849e33c06839262335327c0fd0d4af172"
+    },
+    {
+      "path": "dataset/temporal_traffic1/test/issue_2/target.json",
+      "size": 454,
+      "sha256": "8b4f2dad5bc9f2595e27c90cd2ac733a62f2b6bbfb3d7225c0e78f019b0666be",
+      "git_blob_sha": "6bca16d9a90107852b3b02d48d35768ad57080eb"
+    },
+    {
+      "path": "dataset/temporal_traffic1/test/issue_3/metrics.csv",
+      "size": 30970,
+      "sha256": "c2abf7bce9e0fd953e6998000107ac28e786fff173aa3345ddd37a78c9e6811d",
+      "git_blob_sha": "f260aeb4e10cd9fb74977b7821c6cb061d73e95b"
+    },
+    {
+      "path": "dataset/temporal_traffic1/test/issue_3/target.json",
+      "size": 306,
+      "sha256": "c69ff96e404494835401749557cd62bd45454cb5fa04ac70ef2ed84100589657",
+      "git_blob_sha": "9d06d662947617b5e0bc863c5a66e675d14c6eba"
+    },
+    {
+      "path": "dataset/temporal_traffic1/test/issue_4/metrics.csv",
+      "size": 32716,
+      "sha256": "042a70fe9a9c5d53a10aa55d70572828dc7804382208afd759ee83525d3e93fc",
+      "git_blob_sha": "61b9cc4fcfd30acf53dd65e125317064d5d7c6ae"
+    },
+    {
+      "path": "dataset/temporal_traffic1/test/issue_4/target.json",
+      "size": 313,
+      "sha256": "5bac5d0668b1f380460ff8af89f772aac891cfd05647d41f0fbc6848676791a4",
+      "git_blob_sha": "05f965afbcd4804bf8d841da80cb53f10e57096b"
+    },
+    {
+      "path": "dataset/temporal_traffic1/test/issue_5/metrics.csv",
+      "size": 33659,
+      "sha256": "11eb39dd49748a005d0dab6c19461b84788188e33e1cf329b1dd142602ab819a",
+      "git_blob_sha": "ab74b7d980eb7a9afbe22e70e6e58b511ad428c0"
+    },
+    {
+      "path": "dataset/temporal_traffic1/test/issue_5/target.json",
+      "size": 460,
+      "sha256": "7b40ba5a03e67da02a886329e153743e64fc8a3382e7e287a8a0930b180e8216",
+      "git_blob_sha": "b6d55e86af160e6516e77eb2e6fcc72030e394c0"
+    },
+    {
+      "path": "dataset/temporal_traffic1/train/issue_0/metrics.csv",
+      "size": 31456,
+      "sha256": "b63bce41db64220b0aec36a3b1160c321d82f67d80962c8ea8e1965e15ff41f3",
+      "git_blob_sha": "9b07c3b22b7bef132e894f8b4c2ff5fb850e61ff"
+    },
+    {
+      "path": "dataset/temporal_traffic1/train/issue_0/target.json",
+      "size": 295,
+      "sha256": "fae396255ae61db6e0222c1f26be987bd473215064229729f653db201cdb09c6",
+      "git_blob_sha": "f709539e920bd6b9a6a7a35b2aaddfc2e058dc22"
+    },
+    {
+      "path": "dataset/temporal_traffic1/train/issue_1/metrics.csv",
+      "size": 32013,
+      "sha256": "3089a506b442e153ff0e01e9c98278d0eabd7a07a5f81a1624c98d1610efb192",
+      "git_blob_sha": "a2556bfc9aa72de4f62464bf5e54b7a627f5be61"
+    },
+    {
+      "path": "dataset/temporal_traffic1/train/issue_1/target.json",
+      "size": 304,
+      "sha256": "cf8807936ac2bd3c58024c8d8a07bf0b03986deeabc8427ac6c78ad39d9f4cf4",
+      "git_blob_sha": "b7ea28564f9c5e3fc099a13c23c003fbacea6620"
+    },
+    {
+      "path": "dataset/temporal_traffic2/graph.csv",
+      "size": 9621,
+      "sha256": "50a5eda47dc3a436de582d391d8075f6343b8ee4fee2303badf63ee688117853",
+      "git_blob_sha": "e11ac038b6f4efc930fdec574ea1f01c2babf838"
+    },
+    {
+      "path": "dataset/temporal_traffic2/test/issue_0/metrics.csv",
+      "size": 32513,
+      "sha256": "96e977754ebc41531571649dfd7337c6ab21a0c77084ca81803b6b43d536cbf1",
+      "git_blob_sha": "3751f63c92235154c2b766478cf14ca8d4753c4c"
+    },
+    {
+      "path": "dataset/temporal_traffic2/test/issue_0/target.json",
+      "size": 271,
+      "sha256": "8bd28376ce07169d35cadbf980cd947270360b4c6a567226b675b8ce991322bc",
+      "git_blob_sha": "82024954a3c09b2cce5d4babeb61a327d6f76902"
+    },
+    {
+      "path": "dataset/temporal_traffic2/test/issue_1/metrics.csv",
+      "size": 33029,
+      "sha256": "bdabd71745f04a78e0a57317c33147a9b86f9aa737e832a7df37cd5f43045697",
+      "git_blob_sha": "dd674ec01f05bb3071fe3665534604b66eeddce8"
+    },
+    {
+      "path": "dataset/temporal_traffic2/test/issue_1/target.json",
+      "size": 454,
+      "sha256": "34687d4cae639543cf0a45b14af5a5a6cfd7408ec76526dda7fce65947a5d9c8",
+      "git_blob_sha": "132aebd8bffc2deedff0e7c028f964d08cded950"
+    },
+    {
+      "path": "dataset/temporal_traffic2/test/issue_2/metrics.csv",
+      "size": 32528,
+      "sha256": "18de60bade745fe7c3ce0d8c69fdc4a0c8dd6feba1885cae6e5e1654e0e9ac1b",
+      "git_blob_sha": "d79da181fcd0e077c3a045aec84159dde06d99bc"
+    },
+    {
+      "path": "dataset/temporal_traffic2/test/issue_2/target.json",
+      "size": 301,
+      "sha256": "a8cc4cb084ff305fe95767dbaa31488d0815955221c3f0d62a8d16abf1311bc1",
+      "git_blob_sha": "470ae508b6d8b3f747031a4ed1f3b8fb45e33224"
+    },
+    {
+      "path": "dataset/temporal_traffic2/test/issue_3/metrics.csv",
+      "size": 31841,
+      "sha256": "f5e4df344970ad7b15acea947bd24e5fbfb86fc125e66c8f59540a9442239eac",
+      "git_blob_sha": "7110fc6c49a88ad8eeeaf326e982a5a9d10495c0"
+    },
+    {
+      "path": "dataset/temporal_traffic2/test/issue_3/target.json",
+      "size": 460,
+      "sha256": "5a278e8fbbd57d22a67834c5831040076cd47e2f691a6653854d65ee1afee596",
+      "git_blob_sha": "7ac55188ed76c95a7e10732b75650292dd835979"
+    },
+    {
+      "path": "dataset/temporal_traffic2/test/issue_4/metrics.csv",
+      "size": 32987,
+      "sha256": "3dea36201f61043b2048a45ef902fcb4373c6bce7b3261eeb5995d3d481948e6",
+      "git_blob_sha": "dd0755d76901b5967c1fe607ad4f8e37086b4581"
+    },
+    {
+      "path": "dataset/temporal_traffic2/test/issue_4/target.json",
+      "size": 313,
+      "sha256": "13c162c2ba8a50c9c5cf79c0ab83e18cebde42607d92461fc62eaa8516380401",
+      "git_blob_sha": "15ff6bba04bc8c84c3a3c5f202ba33ce9a14de00"
+    },
+    {
+      "path": "dataset/temporal_traffic2/test/issue_5/metrics.csv",
+      "size": 31299,
+      "sha256": "c9699cd9b310d2eb47ace08621df7baca8ef963478380096efb50ab135555812",
+      "git_blob_sha": "a58d0c388dd660acb97ceac89ad58f0fe272dd75"
+    },
+    {
+      "path": "dataset/temporal_traffic2/test/issue_5/target.json",
+      "size": 306,
+      "sha256": "bab0f25fdbac549a09748ea92bede50fe4804e89fe4b1c38e15c3c8ba8e1c69d",
+      "git_blob_sha": "64b4e2f14d6107b94287f36f53c21020694f16be"
+    },
+    {
+      "path": "dataset/temporal_traffic2/train/issue_0/metrics.csv",
+      "size": 31939,
+      "sha256": "78774c38826e7d7f23a2e9e6654c9ffe98641ccbc38b4296067eea3422b00b53",
+      "git_blob_sha": "d29a5cce3313c8fc9793d08c49fa10c415127e90"
+    },
+    {
+      "path": "dataset/temporal_traffic2/train/issue_0/target.json",
+      "size": 295,
+      "sha256": "377f46b5e6abee4ffd5995aef328be7cbf03d69aba81ca114292e92d03e3abb1",
+      "git_blob_sha": "d57adc8931c58c7c3c1c2ddcb513d539d9734cd2"
+    },
+    {
+      "path": "dataset/temporal_traffic2/train/issue_1/metrics.csv",
+      "size": 33330,
+      "sha256": "bc8c6df79b1aeffa750b0b59c73d97f62768c013e8fa2f639570fb589a0a41c1",
+      "git_blob_sha": "540bd60bdae7cb1049703af9080a3b6f7ce669d9"
+    },
+    {
+      "path": "dataset/temporal_traffic2/train/issue_1/target.json",
+      "size": 304,
+      "sha256": "ceb3650355efc44ad01f8b7ed43ac9e56b0e153a9891f08b4a4ae9b2891e0cc0",
+      "git_blob_sha": "8b1f96500557d4ed48abb37c0d10e3f9749d95b6"
+    }
+  ]
+}
