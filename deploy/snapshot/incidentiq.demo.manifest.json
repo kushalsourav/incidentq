@@ -1,0 +1,323 @@
+{
+  "builder_version": "1.0.0",
+  "determinism": "no wall-clock in the database; rows only deleted; VACUUM INTO in rowid order; fixed user_version/application_id/journal_mode",
+  "excluded": {
+    "app_settings_kept_keys": [],
+    "app_settings_removed_rows": 0,
+    "benchmarks": {},
+    "emptied_tables": [
+      "sources",
+      "source_syncs",
+      "notifications",
+      "official_reports",
+      "shifts",
+      "shift_events",
+      "confirmed_causes"
+    ],
+    "incidents": {
+      "live_01726c15e6cb": "older_replay",
+      "live_02754b460f0f": "older_replay",
+      "live_062c4e46ac46": "older_replay",
+      "live_12556a696a73": "older_replay",
+      "live_196e0365291f": "older_replay",
+      "live_2263e35f974e": "older_replay",
+      "live_29cb6e46bba4": "older_replay",
+      "live_376a91a944b4": "older_replay",
+      "live_3917691eeddd": "older_replay",
+      "live_4c24cd2461a7": "older_replay",
+      "live_4d72ec300785": "older_replay",
+      "live_5a243b607029": "older_replay",
+      "live_5b40c9373717": "older_replay",
+      "live_613a61d5a5b3": "older_replay",
+      "live_65b5191a1eff": "older_replay",
+      "live_674062d0a117": "older_replay",
+      "live_761666292b6b": "older_replay",
+      "live_86a3554fdb6c": "older_replay",
+      "live_8842d6afdf31": "older_replay",
+      "live_91ce809af65f": "older_replay",
+      "live_925c7f9e1c95": "older_replay",
+      "live_928842edc1dd": "older_replay",
+      "live_950d82255a7b": "older_replay",
+      "live_9a1afb2ae672": "older_replay",
+      "live_a9c6bada3ab1": "older_replay",
+      "live_ac36cc276c37": "older_replay",
+      "live_aded4bc02dad": "older_replay",
+      "live_b31475cc4b7d": "older_replay",
+      "live_b9d7b050852b": "older_replay",
+      "live_cd72208b67f6": "older_replay",
+      "live_e9af979e4e99": "older_replay",
+      "live_ebfa37549e04": "older_replay",
+      "live_efe43e7e64cc": "older_replay",
+      "live_f5dcf0d8dc32": "older_replay",
+      "live_f6f9c9a1cf4b": "older_replay"
+    },
+    "older_runs_excluded": 44
+  },
+  "generated_at_utc": "2026-12-04T17:23:35Z",
+  "included_ids": {
+    "benchmarks": [
+      "bench_183747f791704607",
+      "bench_4b37d631964b42d2",
+      "bench_9ac24d65f0564cfd",
+      "bench_b12c2fd63a0d42f0",
+      "bench_e356bd4dc57b4a74",
+      "bench_f562a53e4e3240c3"
+    ],
+    "evaluations": [
+      "eval_1edea69ea0294662",
+      "eval_206d436b387f4e36",
+      "eval_237c16278fae45b6",
+      "eval_27a969e142ea483e",
+      "eval_2b38f370e5ca419c",
+      "eval_3e716f25d5a94eb7",
+      "eval_45b94ffd7b344471",
+      "eval_4fd884cba04d4cc3",
+      "eval_520ba4e519144510",
+      "eval_5e6a765e4ead4238",
+      "eval_5fb122b1bd314d7a",
+      "eval_663657af2f2e470d",
+      "eval_79e1d56388524c60",
+      "eval_7e04ab768e6f4dcd",
+      "eval_8f08c86af9a444a2",
+      "eval_90d1a04eed134626",
+      "eval_937535be688c40dd",
+      "eval_a0438f8e54044da6",
+      "eval_a0ee527319ba414b",
+      "eval_a6c1865723154434",
+      "eval_abd9becc199341fb",
+      "eval_ae6f7552d0ca407d",
+      "eval_c2b928f82de04b31",
+      "eval_cf6eb5a8597e47f4",
+      "eval_d50b27666ae74b38",
+      "eval_d8fb4cf056bc4565",
+      "eval_e2bcdf91d4d7470c",
+      "eval_eb69c11688864b0b",
+      "eval_f04d1643271e4143",
+      "eval_f9b5b871fcc0420e"
+    ],
+    "incidents": [
+      "ctrl_misleading",
+      "hold_c",
+      "hold_d",
+      "live_25c8038bcbad",
+      "live_9c408884ea5f",
+      "live_a5bbc828e850",
+      "live_afb978205ac8",
+      "live_b8444ddcef07",
+      "live_c1e224b5abd6",
+      "loghub_openssh_2k",
+      "petshop_high_traffic_test_issue_3",
+      "petshop_high_traffic_test_issue_6",
+      "petshop_high_traffic_train_issue_0",
+      "rcaeval_re1_ob_checkoutservice_delay_1",
+      "rcaeval_re3_ss_carts_f1_1",
+      "sample_checkout"
+    ],
+    "proposals": [],
+    "runs": [
+      "run_00541c8563ad4549",
+      "run_03898c9dcce84b83",
+      "run_06bf10a11a234369",
+      "run_0cde3b52785a4630",
+      "run_154a1e2ff99b4a48",
+      "run_2e98533a06e44939",
+      "run_33c870f15585406e",
+      "run_37823be8de2f451e",
+      "run_37d4f00f2e2a4246",
+      "run_4d3ed8212ca0405f",
+      "run_566b2a285e9a4007",
+      "run_5ff0ba1f57424a25",
+      "run_695ca4a970f04dee",
+      "run_6a1dcd665b584be4",
+      "run_7660b57a032344d0",
+      "run_7f84aa84b8744a46",
+      "run_89eb0336160c4ea5",
+      "run_90340ccd296d4b55",
+      "run_9439bd43e26f496d",
+      "run_9837dd05d99542b1",
+      "run_9cae1c1e1c40447d",
+      "run_a07c500a09184546",
+      "run_aef1fb5acc09495f",
+      "run_bab4cf725c0a4fff",
+      "run_bd4e8f6ff0a44938",
+      "run_be9fd7b6a327438f",
+      "run_cf649c8797b74388",
+      "run_d8e25c6190444e92",
+      "run_dda2f89d0c394157",
+      "run_dfd1af0fe3e5465b",
+      "run_dffd3688a58b407e",
+      "run_e62e5530a9244a0d"
+    ]
+  },
+  "options": {
+    "include_heldout": true,
+    "judge": true
+  },
+  "snapshot": {
+    "content_sha256": "83ac0e2b0862b844880d11e687c10d34d5c653d7e63a7c29e96899d75bf116b8",
+    "file_name": "incidentiq.demo.db",
+    "journal_mode": "delete",
+    "sha256": "4ddcecd11ae10067e6a1c16be50c193291d863249bc15ef2ae16cc20474ed408",
+    "size_bytes": 14315520,
+    "user_version": 0
+  },
+  "source": {
+    "file_name": "incidentiq.sqlite",
+    "opened": "file:...?mode=ro&immutable=1 (backup API)",
+    "sha256": "2273230d961aaeb8c5f3e808ec8116cd3fb8e6314195fec21652533602ededae",
+    "size_bytes": 44105728
+  },
+  "sqlite_library_version": "3.45.1",
+  "tables": {
+    "agent_version_events": {
+      "excluded_rows": 0,
+      "snapshot_rows": 0,
+      "source_rows": 0
+    },
+    "app_settings": {
+      "excluded_rows": 0,
+      "snapshot_rows": 0,
+      "source_rows": 0
+    },
+    "benchmark_cases": {
+      "excluded_rows": 0,
+      "snapshot_rows": 25,
+      "source_rows": 25
+    },
+    "benchmark_runs": {
+      "excluded_rows": 0,
+      "snapshot_rows": 6,
+      "source_rows": 6
+    },
+    "confirmed_causes": {
+      "excluded_rows": 0,
+      "snapshot_rows": 0,
+      "source_rows": 0
+    },
+    "detection_runs": {
+      "excluded_rows": 214,
+      "snapshot_rows": 50,
+      "source_rows": 264
+    },
+    "evaluations": {
+      "excluded_rows": 76,
+      "snapshot_rows": 30,
+      "source_rows": 106
+    },
+    "evidence": {
+      "excluded_rows": 41258,
+      "snapshot_rows": 21583,
+      "source_rows": 62841
+    },
+    "improvement_proposals": {
+      "excluded_rows": 0,
+      "snapshot_rows": 0,
+      "source_rows": 0
+    },
+    "incident_events": {
+      "excluded_rows": 249,
+      "snapshot_rows": 70,
+      "source_rows": 319
+    },
+    "incidents": {
+      "excluded_rows": 35,
+      "snapshot_rows": 16,
+      "source_rows": 51
+    },
+    "investigation_citations": {
+      "excluded_rows": 778,
+      "snapshot_rows": 349,
+      "source_rows": 1127
+    },
+    "investigation_runs": {
+      "excluded_rows": 78,
+      "snapshot_rows": 32,
+      "source_rows": 110
+    },
+    "investigation_steps": {
+      "excluded_rows": 1319,
+      "snapshot_rows": 544,
+      "source_rows": 1863
+    },
+    "live_replays": {
+      "excluded_rows": 35,
+      "snapshot_rows": 6,
+      "source_rows": 41
+    },
+    "model_verifications": {
+      "excluded_rows": 0,
+      "snapshot_rows": 9,
+      "source_rows": 9
+    },
+    "notifications": {
+      "excluded_rows": 0,
+      "snapshot_rows": 0,
+      "source_rows": 0
+    },
+    "official_reports": {
+      "excluded_rows": 0,
+      "snapshot_rows": 0,
+      "source_rows": 0
+    },
+    "orchestrator_events": {
+      "excluded_rows": 2656,
+      "snapshot_rows": 331,
+      "source_rows": 2987
+    },
+    "orchestrator_runs": {
+      "excluded_rows": 51,
+      "snapshot_rows": 6,
+      "source_rows": 57
+    },
+    "proposal_events": {
+      "excluded_rows": 0,
+      "snapshot_rows": 0,
+      "source_rows": 0
+    },
+    "schema_migrations": {
+      "excluded_rows": 0,
+      "snapshot_rows": 14,
+      "source_rows": 14
+    },
+    "search_records": {
+      "excluded_rows": 33,
+      "snapshot_rows": 19,
+      "source_rows": 52
+    },
+    "shift_events": {
+      "excluded_rows": 307,
+      "snapshot_rows": 0,
+      "source_rows": 307
+    },
+    "shifts": {
+      "excluded_rows": 17,
+      "snapshot_rows": 0,
+      "source_rows": 17
+    },
+    "source_syncs": {
+      "excluded_rows": 0,
+      "snapshot_rows": 0,
+      "source_rows": 0
+    },
+    "sources": {
+      "excluded_rows": 0,
+      "snapshot_rows": 0,
+      "source_rows": 0
+    },
+    "sqlite_sequence": {
+      "excluded_rows": 0,
+      "snapshot_rows": 4,
+      "source_rows": 4
+    }
+  },
+  "verification": {
+    "foreign_key_check": "empty",
+    "included_rows_byte_identical": true,
+    "integrity_check": "ok",
+    "new_dangling_references": 0,
+    "read_only_open": "ok",
+    "schema_identical_to_source": true,
+    "snapshot_opens_read_only_at_final_path": true
+  },
+  "warnings": []
+}
