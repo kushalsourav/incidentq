@@ -332,9 +332,13 @@ def start_loop(sample: str, model: str = "auto", speed: float = 4.0) -> dict:
     learn = plan["mode"] == "full"
     champion = versions.active_version()
     sh = store.create(1, speed, champion, {"model": model, "sources": [sample], "target": 1, "kind": "loop", "sample": sample, "learn": learn, "test_set": [list(t) for t in shift_plan.test_set()]})
-    _emit(sh["id"], "shift_started", incidents=1, spares=0, champion=champion, model_id=plan.get("model_id"), test_set=shift_plan.test_set_size(), speed=speed, kind="loop", sample=sample, learn=learn, remaining=plan.get("remaining"),
-          note="One sample, the whole loop." if learn else "Not enough free requests are left today for the learning steps, so this run stops after the repair.")
-    threading.Thread(target=_run_loop, args=(sh["id"], sample, speed, model, learn), daemon=True).start()
+    try:
+        _emit(sh["id"], "shift_started", incidents=1, spares=0, champion=champion, model_id=plan.get("model_id"), test_set=shift_plan.test_set_size(), speed=speed, flow="loop", sample=sample, learn=learn, remaining=plan.get("remaining"),
+              note="One sample, the whole loop." if learn else "Not enough free requests are left today for the learning steps, so this run stops after the repair.")
+        threading.Thread(target=_run_loop, args=(sh["id"], sample, speed, model, learn), daemon=True).start()
+    except BaseException:
+        store.update(sh["id"], status="failed", error="The run could not start.", summary="The run could not start.")  # a run that never began must not block the next one
+        raise
     return store.get(sh["id"])  # type: ignore[return-value]
 def start(n: int, speed: float, model: str = "auto", scenario: str | None = None, shuffle: bool = False) -> dict:
     """Checks that a shift can run now, then starts it in a thread. Raises ShiftError with a plain message and a code (conflict, unavailable, budget, empty)."""
