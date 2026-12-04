@@ -72,7 +72,7 @@ export function CrossExamination() {
   }
 
   if (!run) return <EmptyState icon={<Gavel size={28} />} title="Nothing to cross-examine">There is no saved investigation for this case.</EmptyState>
-  if (!run.answer) return <EmptyState icon={<Gavel size={28} />} title="The referee has nothing to check">{run.status === 'limit_reached' ? 'The investigator ran out of steps without an answer, so there was no claim to test.' : 'This run saved no answer.'}</EmptyState>
+  if (!run.answer) return <EmptyState icon={<Gavel size={28} />} title="The referee has nothing to check">{run.status === 'limit_reached' ? 'The investigator used all its lookups without an answer, so there was no claim to test.' : 'This run saved no answer.'}</EmptyState>
   if (evaluation.status === 'loading') return <div className="space-y-3"><Skeleton className="h-10 w-1/2" /><Skeleton className="h-64 w-full" /></div>
   if (evaluation.status === 'error') return <EmptyState tone="danger" icon={<Gavel size={28} />} title="The referee's findings could not be loaded">{evaluation.error}</EmptyState>
   if (!ev) return <EmptyState icon={<Gavel size={28} />} title="The referee has not looked at this run yet"

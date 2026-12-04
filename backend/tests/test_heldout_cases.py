@@ -16,17 +16,16 @@ DEV = {"sample_checkout", "ctrl_insufficient", "ctrl_misleading", "ctrl_healthy"
 OUTCOME_WORD = re.compile(r"insufficient|healthy|transient|false alarm|root cause|misleading|decoy", re.IGNORECASE)
 
 
+from app.catalog import IDS as CATALOG
 def test_start_up_seeds_the_four_dev_and_the_five_heldout_incidents_with_neutral_ids_and_titles(client):
     items = client.get("/api/incidents").json()["items"]
-    assert {i["id"] for i in items} == DEV | HELDOUT
+    assert {i["id"] for i in items} == CATALOG & (DEV | HELDOUT)  # the product lists only the fixed ten; the rest stay in the database for the benchmarks
     for item in items:
         if item["id"] in HELDOUT:
             assert not OUTCOME_WORD.search(json.dumps(item)), item["id"]  # id, title and every other served field
             assert 5 <= item["event_count"] <= 8
     # the held-out incidents are listed like any other incident (Open question for the public demo snapshot, see the build log)
-    assert HELDOUT <= {i["id"] for i in items}
-
-
+    assert CATALOG & HELDOUT <= {i["id"] for i in items}
 def test_heldout_incident_pages_serve_no_label_field(client):
     for incident in sorted(HELDOUT):
         pages = [client.get(p).text for p in (f"/api/incidents/{incident}", f"/api/incidents/{incident}/evidence")]
@@ -134,6 +133,6 @@ def public_demo_client(clean_modes):
 
 def test_public_demo_start_up_serves_no_heldout_incident(public_demo_client):
     items = public_demo_client.get("/api/incidents").json()["items"]
-    assert {i["id"] for i in items} == DEV
+    assert {i["id"] for i in items} == CATALOG & DEV
     assert public_demo_client.get("/api/incidents/hold_a").status_code == 404
     assert public_demo_client.post("/api/benchmarks", json={}).status_code == 403  # benchmarks cannot start in read-only mode

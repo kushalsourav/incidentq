@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import judge
 from .api_investigations import provider_source
 from .benchmark_dir import EXTERNAL_DIR, PUBLIC_DIR
-from .datasets import loghub, petshop
+from .datasets import loghub, petshop, rcaeval
 from .monitoring import service as mon
 from .monitoring.sync import sync_source
 from .store import connect
@@ -105,6 +105,13 @@ def import_petshop(body: PetshopImportIn):
         raise HTTPException(409, str(exc)) from exc
 
 
+@router.post("/api/datasets/rcaeval/import")
+def import_rcaeval():
+    """Imports the two RCAEval cases the product ships with (fetch them first with scripts/datasets/fetch_rcaeval.py)."""
+    try:
+        return rcaeval.import_rcaeval(dataset_root("rcaeval"))
+    except FileNotFoundError as exc:
+        raise HTTPException(409, str(exc)) from exc
 @router.post("/api/datasets/loghub/import")
 def import_loghub(body: LoghubImportIn):
     if body.systems and any(s not in loghub.SYSTEMS for s in body.systems):

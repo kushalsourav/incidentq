@@ -95,7 +95,7 @@ def dev_incident_ids() -> list[str]:
 
 
 def benchmark_dev_ids() -> list[str]:
-    return list(dict.fromkeys(proposals.labeled_incidents("controlled", "dev") + proposals.labeled_incidents("petshop", "dev") + proposals.labeled_incidents("confirmed")))
+    return list(dict.fromkeys(proposals.labeled_incidents("catalog", "dev") + proposals.labeled_incidents("confirmed")))
 
 
 def heldout_pass_counts(version: str) -> dict:

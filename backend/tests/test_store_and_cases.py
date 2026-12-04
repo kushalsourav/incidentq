@@ -114,7 +114,7 @@ def test_manifest_rejects_wrong_schema_and_missing_field(tmp_path):
 def test_controlled_cases_seed_with_neutral_names(client):
     items = client.get("/api/incidents").json()["items"]
     ids = {i["id"] for i in items}
-    assert {"sample_checkout", "ctrl_insufficient", "ctrl_misleading", "ctrl_healthy"} <= ids
+    assert {"sample_checkout", "ctrl_misleading"} <= ids  # the fixed catalog is what the API lists; the other controlled cases stay for the benchmarks
     banned = ("insufficient", "healthy", "misleading", "false alarm", "pool", "certificate", "root cause")
     for item in items:
         assert not any(b in item["title"].lower() for b in banned), item["title"]

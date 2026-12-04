@@ -5,6 +5,7 @@ import { Banner, Button, Chip as UiChip, cx, Skeleton } from '@/components/ui'
 import { Icon } from '@/components/ui/icons'
 import { derive, useRun, useRunStream } from '@/lib/live'
 import { decideShift, deriveShift, stopShift, useShift, useShiftStream, type Chip, type Tone } from '@/lib/shift'
+import { RAN_OUT_TIP } from '@/lib/outcome'
 import { dur, ease } from '@/lib/theme'
 import { IncidentPanel } from './IncidentPanel'
 import { LearningPanel } from './LearningPanel'
@@ -16,10 +17,10 @@ const TONE: Record<Tone, string> = {
 /** Status of one incident, as a chip: waiting, proven, not proven, ran out of steps. */
 function IncidentChip({ c, selected, onPick }: { c: Chip; selected: boolean; onPick: (runId: string) => void }) {
   const reduce = useReducedMotion()
-  const ran = /Ran out/.test(c.text)
+  const ran = /Stopped without an answer/.test(c.text)
   const icon = c.tone === 'active' ? 'hourglass_top' : ran ? 'timer' : c.icon
   return <motion.li layout={!reduce} initial={reduce ? false : { opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: dur.medium2, ease: ease.emphasized }} className="list-none">
-    <button type="button" disabled={!c.runId} onClick={() => c.runId && onPick(c.runId)} aria-pressed={selected} title={c.title}
+    <button type="button" disabled={!c.runId} onClick={() => c.runId && onPick(c.runId)} aria-pressed={selected} title={ran ? RAN_OUT_TIP : c.title}
       className={cx('state-layer inline-flex h-9 max-w-full items-center gap-2 rounded-sm px-3 text-label-l', TONE[c.tone], selected && 'ring-2 ring-primary')}>
       <Icon name={icon} size={18} fill={c.tone !== 'idle'} className={cx(c.tone === 'active' && 'animate-pulse motion-reduce:animate-none')} /><span className="min-w-0 truncate">{c.text}</span></button></motion.li>
 }

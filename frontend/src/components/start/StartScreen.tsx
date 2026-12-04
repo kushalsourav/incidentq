@@ -11,7 +11,9 @@ import { ensureJudgeCode } from '@/lib/judgeCode'
 import { useModels } from '@/lib/models'
 import { recordedNote, runSample, type SampleTarget } from '@/lib/sample'
 import { dur, ease } from '@/lib/theme'
-import { SamplePicker, type Sample } from './SamplePicker'
+import type { CatalogEntry } from '@/lib/catalog'
+import { HowInvestigates, HowItWorksStrip, WhatIs } from './Explainer'
+import { SampleGroups } from './SampleGroups'
 /** Investigate: three ways to bring an incident. Pick a sample, and that one incident is investigated right here, ending with the verdict and the way on to the full page. */
 export function StartScreen() {
   const { connected, health } = useApp()
@@ -23,12 +25,11 @@ export function StartScreen() {
   const runId = params.get('run')
   const rec = params.get('rec')
   const at = params.get('at')
-  const [picking, setPicking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => { if (runId) document.getElementById('this-incident')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, [runId])
-  const pick = async (s: Sample) => {
-    setPicking(false); setError('')
+  const pick = async (s: CatalogEntry) => {
+    setError('')
     if (health?.judge?.enabled && !(await ensureJudgeCode())) return
     setBusy(true)
     try {
@@ -51,8 +52,8 @@ export function StartScreen() {
         <Card variant="filled" large className="flex h-full flex-col gap-3">
           <span className="grid size-12 place-items-center rounded-full bg-primary text-on-primary"><Icon name="smart_display" size={28} /></span>
           <h2 className="m-0 text-title-l text-on-surface">Try a sample incident</h2>
-          <p className="m-0 flex-1 text-body-m text-on-surface-variant">Pick one of six real or published incidents: metrics from AWS, example logs, a healthy system, misleading evidence, real server logs. No setup.</p>
-          <div className="pt-1"><Button variant="filled" onClick={() => setPicking(true)} disabled={busy || (!connected && !readOnly)} icon={<Icon name={busy ? 'progress_activity' : 'play_arrow'} size={18} className={busy ? 'animate-spin motion-reduce:animate-none' : ''} />}>{busy ? 'Starting\u2026' : 'Pick a sample'}</Button></div></Card>
+          <p className="m-0 flex-1 text-body-m text-on-surface-variant">Pick one of six real or published incidents, from AWS metrics to a microservice benchmark to real server logs. No setup.</p>
+          <div className="pt-1"><Button variant="filled" onClick={() => document.getElementById('samples')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} disabled={!connected && !readOnly} icon={<Icon name={busy ? 'progress_activity' : 'south'} size={18} className={busy ? 'animate-spin motion-reduce:animate-none' : ''} />}>{busy ? 'Starting\u2026' : 'Choose a sample'}</Button></div></Card>
         <Card variant="elevated" large className="flex h-full flex-col gap-3">
           <span className="grid size-12 place-items-center rounded-full bg-primary-container text-on-primary-container"><Icon name="upload_file" size={28} /></span>
           <h2 className="m-0 text-title-l text-on-surface">Upload your files</h2>
@@ -65,11 +66,17 @@ export function StartScreen() {
           <div className="pt-1"><LinkButton variant="outlined" href="/new/outage" icon={<Icon name="edit_note" size={18} />}>Paste updates</LinkButton></div></Card>
       </StaggerList>
     </section>
+    <section id="samples" aria-labelledby="samples-title" className="flex scroll-mt-24 flex-col gap-4">
+      <Reveal><SectionHeader id="samples-title" title="Sample incidents" supporting="Six incidents from four public sources. Run one and watch the investigation." /></Reveal>
+      <SampleGroups onRun={s => void pick(s)} busy={busy} readOnly={readOnly} />
+    </section>
     {runId && <section id="this-incident" aria-labelledby="this-title" className="flex scroll-mt-24 flex-col gap-4">
       <Reveal><SectionHeader id="this-title" title="This incident" supporting="Watch the investigation, then the referee's verdict." /></Reveal>
       {note && <Banner icon={<Icon name="history" />}>{note}</Banner>}
       <SingleRun key={runId} runId={runId} readOnly={readOnly} paced={rec ? 6 : null} />
     </section>}
-    <SamplePicker open={picking} onClose={() => setPicking(false)} onPick={s => void pick(s)} />
+    <WhatIs />
+    <HowItWorksStrip />
+    <HowInvestigates />
   </div>
 }

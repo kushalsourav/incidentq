@@ -32,7 +32,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-SUITES = ("controlled", "petshop", "confirmed")
+SUITES = ("controlled", "petshop", "confirmed", "catalog")
 SPLITS = ("dev", "heldout")
 
 

@@ -6,7 +6,7 @@
 import { Children, isValidElement, useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type InputHTMLAttributes, type ReactElement, type ReactNode } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from '@/components/motion'
 import { dur, ease } from '@/lib/theme'
-import type { OutcomeKind } from '@/lib/outcome'
+import { RAN_OUT_TIP, type OutcomeKind } from '@/lib/outcome'
 import { cx, IconButton, type Tone, toneContainer } from './core'
 import { Check, ChevronDown, Icon, Search, X } from './icons'
 
@@ -217,7 +217,7 @@ const VERDICT: Record<OutcomeKind, { icon: string; tone: Tone; word: string }> =
   nocause: { icon: 'help', tone: 'neutral', word: 'No cause found' },
   wrong: { icon: 'gpp_bad', tone: 'error', word: 'Wrong cause' },
   guessing: { icon: 'gpp_bad', tone: 'error', word: 'Caught guessing' },
-  ranout: { icon: 'timer_off', tone: 'neutral', word: 'Ran out of steps' },
+  ranout: { icon: 'timer_off', tone: 'neutral', word: 'Stopped without an answer' },
   unscored: { icon: 'help', tone: 'neutral', word: 'Not scored' },
   undetermined: { icon: 'help', tone: 'neutral', word: 'Not enough evidence' },
   pending: { icon: 'schedule', tone: 'neutral', word: 'Not investigated' },
@@ -230,7 +230,7 @@ export type StampKind = OutcomeKind
 export function Verdict({ kind, children, size = 'sm', tone, animate = true, delay = 0, className }: { kind: OutcomeKind; children?: ReactNode; size?: 'sm' | 'lg'; tone?: Tone; animate?: boolean; delay?: number; className?: string }) {
   const reduce = useReducedMotion()
   const v = VERDICT[kind]
-  return <motion.span role="img" aria-label={typeof children === 'string' ? children : v.word} initial={animate && !reduce ? { opacity: 0, scale: 0.92 } : false} animate={{ opacity: 1, scale: 1 }} transition={{ duration: dur.medium4, delay, ease: ease.decelerate }}
+  return <motion.span role="img" title={kind === 'ranout' ? RAN_OUT_TIP : undefined} aria-label={typeof children === 'string' ? children : v.word} initial={animate && !reduce ? { opacity: 0, scale: 0.92 } : false} animate={{ opacity: 1, scale: 1 }} transition={{ duration: dur.medium4, delay, ease: ease.decelerate }}
     className={cx('inline-flex items-center gap-2 whitespace-nowrap rounded-sm', size === 'lg' ? 'h-14 rounded-md px-4 text-title-l' : 'h-8 px-3 text-label-l', toneContainer[tone ?? v.tone], className)}>
     <Icon name={tone === 'warning' ? 'rule' : v.icon} size={size === 'lg' ? 28 : 18} fill />{children ?? v.word}</motion.span>
 }

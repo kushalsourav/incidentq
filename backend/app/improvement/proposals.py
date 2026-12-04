@@ -4,6 +4,7 @@ The text comes from fixed templates per failure code (a "templated suggestion"),
 ground-truth label text: only failure codes, step ordinals and evidence ids from the evaluation.
 """
 from __future__ import annotations
+from contextlib import contextmanager
 import copy
 import json
 import re
@@ -62,13 +63,27 @@ def _labeled_incidents() -> list[str]:
 
 def effective_split(suite: str | None, split: str | None) -> str | None:
     """The split a selection uses. The controlled suite with no split means `dev`: held-out cases are selected only by asking for `heldout`."""
-    return "dev" if suite == "confirmed" or (suite == "controlled" and split is None) else split
+    return "dev" if suite == "confirmed" or (suite in ("controlled", "catalog") and split is None) else split
+_EXCLUDED: set[str] = set()
+@contextmanager
+def excluding(ids):
+    """While a benchmark pair is being planned and run, these incidents are left out of the catalog test sets. The batch uses it so that an incident the improver
+    was shown (a failure it learned from) is not also counted as an unseen test case."""
+    global _EXCLUDED
+    before, _EXCLUDED = _EXCLUDED, set(ids or ())
+    try:
+        yield
+    finally:
+        _EXCLUDED = before
 
 
 def labeled_incidents(suite: str | None = "controlled", split: str | None = None) -> list[str]:
     """Incidents present in the database that have a manifest in the given suite (None means any) and split.
     The controlled suite without a split selects the dev split only (Requirement 9.5); other suites without a split select every split."""
     split = effective_split(suite, split)
+    if suite == "catalog":  # the fixed ten: practice (dev) and unseen (heldout), minus anything excluded for this round
+        from .. import catalog
+        return catalog.learning_ids(split or "dev", _EXCLUDED)
     if suite == "confirmed":  # the person's own incidents with a confirmed cause: practice cases for them, tested on by every new version
         from .. import confirmed
         return confirmed.incident_ids()

@@ -68,7 +68,7 @@ def _stop_requested(rid: str) -> bool:
     return bool(row and row["stop_requested"])
 
 
-DATASETS = ("petshop", "loghub", "controlled")
+DATASETS = ("petshop", "loghub", "controlled", "rcaeval")
 def source_candidates(dataset: str, scenario: str | None = None) -> list[dict]:
     """Incidents of a dataset that can be replayed. PetShop and the controlled cases: held-out ones only, so the replay is an unseen case.
     `scenario` (PetShop traffic scenario, for example high_traffic) narrows the list."""
@@ -138,8 +138,8 @@ def start(dataset: str, issue: str | None, speed: float, scenario: str | None = 
     speed = max(MIN_SPEED, min(MAX_SPEED, float(speed or 1)))
     source = None
     if issue:
-        from .. import samples
-        source = next((c for c in source_candidates(dataset, scenario) if c["id"] == issue), None) or samples.source_for(issue)
+        from .. import catalog
+        source = next((c for c in source_candidates(dataset, scenario) if c["id"] == issue), None) or catalog.source_for(issue)
         if source is None:
             raise ReplayError("not_found", "That issue cannot be replayed")
     else:
@@ -161,10 +161,10 @@ def start(dataset: str, issue: str | None, speed: float, scenario: str | None = 
     # Agents never read provenance, but the record still carries only what the screen needs: no split, no label note, no target.
     keep = ("dataset", "upstream", "commit", "path", "license", "citation", "authentic")
     prov = {**{k: v for k, v in source["provenance"].items() if k in keep}, "replay_of": source["id"], "live_replay": rid}
-    from .. import samples
-    sample = samples.by_id(source["id"])
-    if sample:  # a sample keeps its human title in the history, whatever the detector's sentence says
-        prov["sample"] = {"key": sample["key"], "title": sample["title"]}
+    from .. import catalog
+    entry = catalog.by_id(source["id"])
+    if entry:  # a catalog incident keeps its human title in the history, whatever the detector's sentence says
+        prov["sample"] = {"key": str(entry["n"]), "title": entry["title"]}
     if dataset == "controlled":
         prov["dataset"] = "controlled"
     new_kind = "controlled-synthetic" if dataset == "controlled" else "public-dataset"

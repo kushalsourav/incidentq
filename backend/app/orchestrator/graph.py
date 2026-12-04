@@ -644,6 +644,9 @@ def _summarize(cmp_result: dict, show_cases: bool, titles: dict | None = None) -
 
 
 def _benchmark_pairs(state: State, plan: list[tuple[str, str | None, int | None]], kind: str) -> dict:
+    with proposals.excluding((state.get("options") or {}).get("test_exclude")):
+        return _benchmark_pairs_inner(state, plan, kind)
+def _benchmark_pairs_inner(state: State, plan: list[tuple[str, str | None, int | None]], kind: str) -> dict:
     provider = get_provider()
     emit = _emitter(state)
     parent, cand = state["active_version"], state["candidate_version"]

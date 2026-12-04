@@ -1,5 +1,5 @@
 """What a shift is made of, and what it could cost at most.
-The incidents are unseen PetShop issues. The test set is fixed and small, and the same for both versions: it never includes an incident the shift streams, so a version is never measured on cases it was shown."""
+A batch streams three fixed unseen incidents from the catalog. The test set is the catalog: practice (4) and unseen (5), the same for both versions. The incidents the improver learned from in a round are left out of that round's unseen set, so a version is never measured on a case it was shown."""
 from __future__ import annotations
 import random
 from functools import lru_cache
@@ -11,7 +11,7 @@ LEARN_AT = 1          # failures banked before the improver is asked to learn: t
 MAX_ROUNDS = 1        # learning rounds in one shift
 SPARE_INCIDENTS = 6   # extra incidents that may replace one whose entry service never changed (nobody is paged, so it costs no model requests)
 # development cases it may be tuned on, held-out cases it never saw, and training cases
-TEST_SET: list[tuple[str, str | None, int]] = [("petshop", "dev", 3), ("petshop", "heldout", 3), ("controlled", "dev", 2)]
+TEST_SET: list[tuple[str, str | None, int]] = [("catalog", "dev", 4), ("catalog", "heldout", 5)]  # practice (4) and unseen (5): the fixed catalog
 REPAIR_AGENT_CALLS = 6
 REPAIR_EXPLAIN_CALLS = 2
 CANDIDATE_MAX_STEPS = 12  # the validator's upper bound for a draft, so the worst case is real
@@ -21,8 +21,7 @@ def test_set() -> list[tuple[str, str | None, int]]:
     from .. import confirmed
     return TEST_SET + ([("confirmed", "dev", MAX_CONFIRMED)] if confirmed.incident_ids() else [])
 def test_heldout_ids() -> list[str]:
-    cap = next(c for s, sp, c in TEST_SET if s == "petshop" and sp == "heldout")
-    return proposals.labeled_incidents("petshop", "heldout")[:cap]
+    return proposals.labeled_incidents("catalog", "heldout")
 @lru_cache(maxsize=512)
 def would_page(source_id: str) -> bool:
     """True when the detector rules, run over everything this incident will stream, find a change on its entry service, so the stream would page someone.
@@ -37,25 +36,12 @@ def would_page(source_id: str) -> bool:
     found = detect(rows, load_detection_config(STREAM_DETECTION_VERSION))["anomalies"]
     return any(a["category"] != "change" and (entry is None or a.get("service") == entry) for a in found)
 def pick_sources(n: int, scenario: str | None = None, shuffle: bool = False) -> tuple[list[str], int]:
-    """Unseen PetShop issues for a shift: never a test-set case, never the same twice, those not replayed before first, and those that would page somebody before
-    those that would not. `shuffle` picks at random inside each group. Returns (ids, how many were replayed before)."""
-    skip = set(test_heldout_ids())
+    """The incidents a batch streams: the fixed three from the catalog (one unseen PetShop incident, one unseen RCAEval incident, one unseen example case), those
+    that are imported. Returns (ids, how many were replayed before). `scenario` and `shuffle` are kept for old callers and do nothing."""
+    from .. import catalog
+    ids = catalog.batch_ids()[:n]
     used = {r["source_incident_id"] for r in replay.list_replays(500)}
-    pool = [c["id"] for c in replay.source_candidates("petshop", scenario) if c["id"] not in skip]
-    fresh = [i for i in pool if i not in used]
-    again = [i for i in pool if i in used]
-    if shuffle:
-        random.shuffle(fresh)
-        random.shuffle(again)
-    chosen: list[str] = []
-    quiet: list[str] = []
-    for group in (fresh, again):
-        for i in group:
-            if len(chosen) >= n:
-                break
-            (chosen if would_page(i) else quiet).append(i)
-    chosen += quiet[: max(0, n - len(chosen))]
-    return chosen, sum(1 for i in chosen if i in used)
+    return ids, sum(1 for i in ids if i in used)
 def test_set_size() -> dict:
     out = {}
     for suite, split, cap in test_set():

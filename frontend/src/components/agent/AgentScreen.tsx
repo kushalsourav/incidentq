@@ -7,14 +7,13 @@ import { MakeActive } from '@/components/live/MakeActive'
 import { VersionTree } from '@/components/live/VersionTree'
 import { ModelPicker } from '@/components/ModelPicker'
 import { FadeUp, Reveal } from '@/components/motion'
-import { incidentTitle, sourceOf, type SourceId } from '@/components/cases/CasesHome'
 import { TrainPanel } from './TrainPanel'
 import { PageHeader, SectionHeader } from '@/components/shell'
 import { Banner, Button, Card, Chip, Skeleton } from '@/components/ui'
 import { Icon } from '@/components/ui/icons'
 import { api, type AgentVersions, type Benchmark } from '@/lib/api'
 import { latestByVersion, rightCount, totalCount } from '@/lib/benchmarks'
-import { getCatalog, type DatasetCard } from '@/lib/datasets'
+import { getCatalog, type Catalog } from '@/lib/catalog'
 import { getBudget, type Budget } from '@/lib/live'
 import { listShifts, versionWord, type Shift } from '@/lib/shift'
 import { useModels } from '@/lib/models'
@@ -28,9 +27,9 @@ function resultOf(list: Benchmark[], version: string, suite: string, split: stri
 }
 function trackRecord(list: Benchmark[], version: string, mine: number): string[] {
   const out: string[] = []
-  const real = resultOf(list, version, 'petshop', 'heldout'); out.push(`Real AWS incidents it has never seen: ${real ? `${real.right} of ${real.total} proven` : 'not measured yet'}.`)
-  const train = resultOf(list, version, 'controlled', 'heldout'); out.push(`Example incidents it has never seen: ${train ? `${train.right} of ${train.total} proven` : 'not measured yet'}.`)
-  const own = resultOf(list, version, 'confirmed', 'dev'); out.push(`Your confirmed incidents: ${own ? `${own.right} of ${own.total} proven` : mine > 0 ? `${mine} not measured yet` : '0 of 0'}.`)
+  const unseen = resultOf(list, version, 'catalog', 'heldout'); out.push(`Unseen incidents (5): ${unseen ? `${unseen.right} of ${unseen.total} proven` : 'not measured yet'}.`)
+  const practice = resultOf(list, version, 'catalog', 'dev'); out.push(`Practice incidents (4): ${practice ? `${practice.right} of ${practice.total} proven` : 'not measured yet'}.`)
+  const own = resultOf(list, version, 'confirmed', 'dev'); if (own || mine > 0) out.push(`Your confirmed incidents: ${own ? `${own.right} of ${own.total} proven` : `${mine} not measured yet`}.`)
   return out
 }
 /** One test set: what it is, how the current version did on it, and (collapsed) every incident in it. */
@@ -47,13 +46,13 @@ function TestSet({ title, icon, line, items, browse = false }: { title: string; 
 }
 /** Your agent: the version in use and how it has done, the upgrade waiting for you, where each version came from, the cases it is tested on, and which model answers. */
 export function AgentScreen() {
-  const { health, incidents } = useApp()
+  const { health } = useApp()
   const readOnly = !!health?.read_only
   const { choice: model } = useModels()
   const [versions, setVersions] = useState<AgentVersions | null | undefined>(undefined)
   const [bench, setBench] = useState<Benchmark[]>([])
   const [mine, setMine] = useState<Confirmed[]>([])
-  const [catalog, setCatalog] = useState<DatasetCard[] | null>(null)
+  const [catalog, setCatalog] = useState<Catalog | null>(null)
   const [budget, setBudget] = useState<Budget | null>(null)
   const [waiting, setWaiting] = useState<Shift | null>(null)
   const [switchTo, setSwitchTo] = useState<string | null>(null)
@@ -61,7 +60,7 @@ export function AgentScreen() {
     api<AgentVersions>('/api/agent-versions').then(setVersions).catch(() => setVersions(null))
     api<{ items: Benchmark[] }>('/api/benchmarks').then(r => setBench(r.items.filter(b => b.status === 'completed'))).catch(() => setBench([]))
     api<{ items: Confirmed[] }>('/api/confirmed-incidents').then(r => setMine(r.items)).catch(() => setMine([]))
-    getCatalog().then(setCatalog).catch(() => setCatalog([]))
+    getCatalog().then(setCatalog).catch(() => setCatalog({ datasets: [], incidents: [] }))
     listShifts().then(s => setWaiting(s.find(x => x.status === 'awaiting_decision') ?? null)).catch(() => setWaiting(null))
   }, [])
   useEffect(load, [load])
@@ -101,19 +100,17 @@ export function AgentScreen() {
           </li>
         })}</ul>
       </Card></section>
-    <section aria-labelledby="sets-title" className="flex flex-col gap-3"><SectionHeader id="sets-title" title="The cases every version is tested on" supporting="A new version must do no worse on any of them." />
+    <section aria-labelledby="sets-title" className="flex flex-col gap-3"><SectionHeader id="sets-title" title="The incidents every version is tested on" supporting="The track record and the gate use only these. A new version must do no worse on any of them." />
       <FadeUp><Card variant="outlined" className="flex flex-col gap-4">
-        <TestSet title={`Your confirmed incidents (${mine.length})`} icon="verified_user" line={mine.length === 0 ? 'None yet. After your postmortem, open an incident and choose \u201cConfirm the cause\u201d. It then becomes a test every upgrade must pass.' : `Incidents whose cause you confirmed. Current version: ${(() => { const r = resultOf(bench, current, 'confirmed', 'dev'); return r ? `${r.right} of ${r.total} proven` : 'not measured yet' })()}.`}
-          items={mine.map(m => ({ id: m.incident_id, title: m.title ?? 'Incident' }))} />
-        {(['petshop', 'controlled', 'loghub'] as const).map(id => {
-          const d = (catalog ?? []).find(x => x.id === id)
-          const source: SourceId = id === 'petshop' ? 'petshop' : id === 'controlled' ? 'training' : 'loghub'
-          const r = id === 'petshop' ? resultOf(bench, current, 'petshop', 'heldout') : id === 'controlled' ? resultOf(bench, current, 'controlled', 'heldout') : null
-          const items = incidents.filter(i => sourceOf(i) === source)
-          return <TestSet key={id} title={id === 'controlled' ? 'Training cases (public)' : id === 'petshop' ? 'Amazon PetShop (public AWS metrics)' : 'LogHub (real server logs)'} icon="dataset"
-            line={!d ? 'Loading\u2026' : d.incidents === 0 ? (d.reason ?? 'Not imported yet, so it is not used as a test set.') : `${d.incidents} incidents${d.unseen != null ? `, ${d.unseen} of them unseen` : ''}. ${id === 'loghub' ? 'No answer key: use \u201cConfirm the cause\u201d on one you investigate.' : r ? `Unseen: current version ${r.right} of ${r.total} proven.` : 'Not measured yet.'}`}
-            items={items.map(i => ({ id: i.id, title: incidentTitle(i) }))} browse />
+        {(['unseen', 'practice'] as const).map(set => {
+          const list = (catalog?.incidents ?? []).filter(e => e.learning === set)
+          const r = resultOf(bench, current, 'catalog', set === 'unseen' ? 'heldout' : 'dev')
+          return <TestSet key={set} icon={set === 'unseen' ? 'visibility_off' : 'school'} title={set === 'unseen' ? `Unseen (${list.length || 5})` : `Practice (${list.length || 4})`}
+            line={set === 'unseen' ? `The agent has never been tuned on these and never sees their answers. ${r ? `Current version: ${r.right} of ${r.total} proven.` : 'The current version has not been measured on them yet.'}` : `The agent may learn from these. ${r ? `Current version: ${r.right} of ${r.total} proven.` : 'The current version has not been measured on them yet.'}`}
+            items={list.map(e => ({ id: e.latest?.incident_id ?? e.id, title: `${e.title} (${e.dataset === 'example' ? 'Example cases' : e.dataset === 'petshop' ? 'Amazon PetShop' : e.dataset === 'rcaeval' ? 'RCAEval' : 'LogHub'})` }))} />
         })}
+        <TestSet title={`Your confirmed incidents (${mine.length})`} icon="verified_user" line={mine.length === 0 ? 'None yet. After your postmortem, open an incident and choose \u201cConfirm the cause\u201d. It then becomes a test every upgrade must pass.' : 'Incidents whose cause you confirmed. Every upgrade must handle them too.'}
+          items={mine.map(m => ({ id: m.incident_id, title: m.title ?? 'Incident' }))} />
         {catalog === null && <Skeleton className="h-16 w-full" />}
       </Card></FadeUp></section>
     <section aria-labelledby="model-title" className="flex flex-col gap-3"><SectionHeader id="model-title" title="Which model answers" supporting="Every agent in the product uses it: the investigator, the repair agent and the improver." />

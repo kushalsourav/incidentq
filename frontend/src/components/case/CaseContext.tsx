@@ -28,9 +28,6 @@ export type CaseData = {
   evaluation: Load<Evaluation | null>
   /** Full evaluations by run id for the runs of this case (filled in as they load). Used for outcomes in pickers and the race. */
   evalByRun: Record<string, Evaluation>
-  /** Chapters 3 to 5 stay locked until the replay has ended, was skipped, or the reader scrolled to them and waited. */
-  replayDone: boolean
-  unlock: () => void
   /** "Skip to verdict" asked from outside the replay (the locked chapters). */
   skipRequest: number
   skipReplay: () => void
@@ -68,11 +65,8 @@ export function CaseProvider({ incident, summary, children }: { incident: Incide
   const [focus, setFocus] = useState<CaseData['focus']>(null)
   const [playRequest, setPlayRequest] = useState(0)
   const [evalByRun, setEvalByRun] = useState<Record<string, Evaluation>>(summary.evals)
-  const [replayDone, setReplayDone] = useState(false)
-  const unlock = useCallback(() => setReplayDone(true), [])
   const [skipRequest, setSkipRequest] = useState(0)
   const skipReplay = useCallback(() => setSkipRequest(n => n + 1), [])
-  useEffect(() => { setReplayDone(false) }, [runId])
   // A run that appears while the page is open (a new investigation) is shown as soon as the case reloads.
   useEffect(() => { if (!runId || !runs.some(r => r.id === runId)) setRunId(pickLatestRun(runs)?.id ?? null) }, [runs]) // eslint-disable-line react-hooks/exhaustive-deps
   const [scoring, setScoring] = useState<ScoringConfig | null>(null)
@@ -116,7 +110,7 @@ export function CaseProvider({ incident, summary, children }: { incident: Incide
   const requestPlay = useCallback(() => setPlayRequest(n => n + 1), [])
 
   const replay = useMemo(() => buildReplay(run, steps.data ?? []), [run, steps.data])
-  const value = useMemo<CaseData>(() => ({ incident, summary, runs, run, setRunId, steps, replay, evaluation, evalByRun, replayDone, unlock, skipRequest, skipReplay, scoring, refresh, evidence, ensureEvidence, focus, focusEvidence, playRequest, requestPlay, scrollToChapter }),
-    [incident, summary, runs, run, steps, replay, evaluation, evalByRun, replayDone, unlock, skipRequest, skipReplay, scoring, refresh, evidence, ensureEvidence, focus, focusEvidence, playRequest, requestPlay])
+  const value = useMemo<CaseData>(() => ({ incident, summary, runs, run, setRunId, steps, replay, evaluation, evalByRun, skipRequest, skipReplay, scoring, refresh, evidence, ensureEvidence, focus, focusEvidence, playRequest, requestPlay, scrollToChapter }),
+    [incident, summary, runs, run, steps, replay, evaluation, evalByRun, skipRequest, skipReplay, scoring, refresh, evidence, ensureEvidence, focus, focusEvidence, playRequest, requestPlay])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

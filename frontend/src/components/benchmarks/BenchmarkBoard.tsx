@@ -176,9 +176,9 @@ export function BenchmarkBoard({ embedded = false }: { embedded?: boolean } = {}
       const d = state.data[i]; if (!d || d.versions.length < 2) return null
       const base = d.versions[0], cand = d.versions[d.versions.length - 1], b = d.bench.get(base), c = d.bench.get(cand)
       if (!b || !c) return null
-      return i === 2 ? `On ${label}: ${word(base)} got ${rightCount(b)} of ${totalCount(b)}, ${word(cand)} got ${rightCount(c)} of ${totalCount(c)}.` : `On ${label}: ${rightCount(b)} of ${totalCount(b)} \u2192 ${rightCount(c)} of ${totalCount(c)}.`
+      return i === 1 ? `On ${label}: ${word(base)} got ${rightCount(b)} of ${totalCount(b)}, ${word(cand)} got ${rightCount(c)} of ${totalCount(c)}.` : `On ${label}: ${rightCount(b)} of ${totalCount(b)} \u2192 ${rightCount(c)} of ${totalCount(c)}.`
     }
-    const out = [part(2, 'unseen real AWS cases'), part(1, 'unseen training cases')].filter(Boolean)
+    const out = [part(1, 'unseen incidents'), part(0, 'practice incidents')].filter(Boolean)
     return out.length ? out.join(' ') : null
   }, [state.data])
   const guard = state.promo ? guardPreview(state.promo.cand, state.promo.devCmp, state.promo.held) : null

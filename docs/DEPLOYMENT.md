@@ -295,8 +295,11 @@ Code and tests exist for a public instance where judges can start live runs. Not
 - **Open before the first deploy**: the demo snapshot is git-ignored and `.dockerignore` excludes `*.sqlite`, so it has to be put into the image by the chosen build route (see `render.yaml`). Google counts free-tier limits per project, so keys from one project share one quota.
 
 ## Sample incidents and the demo snapshot
-The Investigate page offers six sample incidents (`backend/app/samples.py`): one PetShop issue, four training cases and one LogHub incident (real OpenSSH logs, no answer key). Before building the judge snapshot:
-1. `python3 scripts/datasets/fetch_loghub.py --systems OpenSSH` and import it (`POST /api/datasets/loghub/import`, or the importer in the app), so the sixth sample exists. Without it that sample shows "Not imported yet".
-2. Run each sample once with the version in use (v4), so every sample has a saved run for the "recording" shown when today's free requests are used up.
-3. `python3 scripts/demo/build_snapshot.py --judge`. Stop the backend before copying or zipping the database.
+IncidentIQ ships exactly ten incidents from four public sources (`backend/app/catalog.py`): three from Amazon PetShop, two from RCAEval (CC BY 4.0), one from LogHub (real OpenSSH logs, no answer key) and four example cases. Six of them are samples a visitor can run on the Investigate page. Nothing else from those datasets is listed in the product; the other PetShop incidents stay in the database only for the benchmarks.
+Before building the judge snapshot:
+1. `python3 scripts/datasets/fetch_rcaeval.py` (downloads RE1.zip and RE3.zip from Zenodo record 14504481, checks their size and MD5 against the record, and extracts only the two cases listed in `scripts/datasets/rcaeval_cases.json`), then `POST /api/datasets/rcaeval/import`.
+2. `python3 scripts/datasets/fetch_loghub.py --systems OpenSSH`, then `POST /api/datasets/loghub/import` with `{"systems": ["OpenSSH"]}`.
+3. Run the six samples once, and the practice and unseen test sets once, with the version in use (v4), so every incident has a saved run for the "recording" shown when today's free requests are used up.
+4. `python3 scripts/demo/build_snapshot.py --judge` (it keeps only the catalog incidents; `--catalog-only` does the same without judge mode). Stop the backend before copying or zipping the database.
+The labels of the public datasets are read from `datasets/external/*/manifests/`, which are not committed: the deployed image needs them (`INCIDENTIQ_BENCHMARK_DIR`) for the referee, and they stay hidden from every API response in judge mode.
 Old routes (`/case`, `/cases`, `/live`, `/lab`, `/benchmarks`, `/detection`, `/xray`, ...) are redirects in `frontend/next.config.ts`, not route folders.

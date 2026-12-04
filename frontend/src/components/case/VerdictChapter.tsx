@@ -37,7 +37,7 @@ function Section({ title, supporting, tone, children, delay }: { title: string; 
   return <Fade delay={delay}><Card variant="outlined" className="!p-0"><div className="px-4 pt-4"><CardHeader title={<span className={tone === 'error' ? 'text-error' : ''}>{title}</span>} supporting={supporting} /></div><div className="mt-2 pb-2">{children}</div></Card></Fade>
 }
 /** The cause chip says one thing about the cause; whether every statement had evidence is a separate note. */
-const CAUSE_WORD: Record<OutcomeKind, string> = { proven: 'Proven', declined: 'Correctly declined', nocause: 'Not enough evidence', wrong: 'Wrong', guessing: 'Not proven', ranout: 'Ran out of steps', unscored: 'Not checked yet', undetermined: 'Not enough evidence', pending: 'Not investigated' }
+const CAUSE_WORD: Record<OutcomeKind, string> = { proven: 'Proven', declined: 'Correctly declined', nocause: 'Not enough evidence', wrong: 'Wrong', guessing: 'Not proven', ranout: 'Stopped without an answer', unscored: 'Not checked yet', undetermined: 'Not enough evidence', pending: 'Not investigated' }
 /** Shown when the verdict on screen was made by an older referee than the one in use now (for example before graph-edge citations counted). One click scores the run again; the old verdict stays on record. */
 function StaleVerdict({ runId, version }: { runId: string; version: string }) {
   const { refresh } = useCase()
@@ -66,7 +66,7 @@ export function VerdictChapter() {
   if (!run) return <EmptyState icon={<Scale size={28} />} title="No verdict yet">There is no saved investigation for this case, so there is nothing to conclude.</EmptyState>
   if (steps.status === 'loading') return <Skeleton className="h-48 w-full" />
   const a = run.answer
-  if (!a) return <EmptyState icon={<Scale size={28} />} title={run.status === 'limit_reached' ? 'The investigator ran out of steps' : 'This run did not reach an answer'}>
+  if (!a) return <EmptyState icon={<Scale size={28} />} title={run.status === 'limit_reached' ? 'Stopped without an answer: it used all its lookups' : 'This run did not reach an answer'}>
     {run.status === 'limit_reached' ? 'It stopped before it could name a cause, so there is no verdict to read.' : (run.failure_reason ?? 'No answer was saved.')}</EmptyState>
   const diagnosed = a.status === 'diagnosed' && !!a.root_cause
   const lines = diagnosed ? sentences(a.root_cause as string) : []

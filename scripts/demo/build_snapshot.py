@@ -277,6 +277,10 @@ def schema_signature(conn: sqlite3.Connection) -> list[tuple]:
 # ---------------------------------------------------------------------------------------------------------------------
 # Exclusion planning and deletion
 
+CATALOG_IDS: set[str] | None = None  # set by --catalog-only / --judge: keep only the fixed ten incidents of backend/app/catalog.py and live copies of them
+def catalog_ids() -> set[str]:
+    text = (REPO / "backend" / "app" / "catalog.py").read_text(encoding="utf-8")
+    return set(re.findall(r'"n": \d+, "id": "([^"]+)"', text))
 def classify_incident(row: tuple, include_heldout: bool) -> str | None:
     """Reason to exclude an incident, or None to keep it. row = (id, source_kind, provenance_json)."""
     incident_id, kind, provenance_json = row
@@ -290,6 +294,8 @@ def classify_incident(row: tuple, include_heldout: bool) -> str | None:
         return "provenance_unreadable"
     if kind == "public-dataset" and provenance.get("authentic") is not True:
         return "public-dataset_not_authentic"
+    if CATALOG_IDS is not None and incident_id not in CATALOG_IDS and provenance.get("replay_of") not in CATALOG_IDS:
+        return "not_in_catalog"
     if not include_heldout and (str(incident_id).startswith("hold_") or provenance.get("split") == "heldout"):
         return "heldout"
     return None
@@ -680,12 +686,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--include-heldout", action="store_true", help="keep held-out incidents and benchmarks (default: excluded)")
     parser.add_argument("--judge", action="store_true", help="build the snapshot for judge mode: keeps the held-out PetShop issues and held-out controlled cases (incidents and events), "
                         "so live replay, \"Surprise me\" and the featured tour case work on the deployed server. Judge mode hides every label; the public read-only snapshot is built without this flag")
+    parser.add_argument("--catalog-only", action="store_true", help="keep only the ten catalog incidents (and live copies of them); implied by --judge")
     parser.add_argument("--timestamp", default=None, help="manifest timestamp (epoch seconds or ISO 8601); default SOURCE_DATE_EPOCH, then now")
     args = parser.parse_args(argv)
     out = args.out
     manifest = args.manifest or out.with_name(out.stem + ".manifest.json")
     try:
         timestamp = resolve_timestamp(args.timestamp)
+        if args.catalog_only or args.judge:
+            global CATALOG_IDS
+            CATALOG_IDS = catalog_ids()
         result = build(args.source, out, manifest, args.include_heldout or args.judge, timestamp, judge=args.judge)
     except BuildError as exc:
         print(str(exc), file=sys.stderr)

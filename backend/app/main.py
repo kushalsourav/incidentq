@@ -103,7 +103,8 @@ def incidents():
     from .store import connect
     with connect() as conn:
         counts = {r["incident_id"]: r["n"] for r in conn.execute("SELECT incident_id, COUNT(*) AS n FROM investigation_runs GROUP BY incident_id")}
-    return {"items": [{**i, "run_count": counts.get(i["id"], 0)} for i in list_incidents()]}
+    from . import catalog
+    return {"items": [{**i, "run_count": counts.get(i["id"], 0)} for i in list_incidents() if catalog.is_visible(i)]}
 
 
 @app.get("/api/incidents/{incident_id}")

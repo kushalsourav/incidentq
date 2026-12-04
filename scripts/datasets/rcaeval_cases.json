@@ -1,0 +1,16 @@
+{
+  "record": "https://zenodo.org/records/14504481",
+  "doi": "10.5281/zenodo.14504481",
+  "license": "CC-BY-4.0",
+  "citation": "Pham, Zhang, Ha, Salim, Zhang (2025). RCAEval: A Benchmark for Root Cause Analysis of Microservice Systems with Telemetry Data. WWW 2025 Companion.",
+  "files": {
+    "RE1.zip": {"size": 389732387, "md5": "53376fb562ea030c49c5ff31f604323d"},
+    "RE3.zip": {"size": 534045062, "md5": "fd921c32149e4e29b2f3c0d342f89662"}
+  },
+  "cases": [
+    {"id": "rcaeval_re1_ob_checkoutservice_delay_1", "zip": "RE1.zip", "path": "RE1/RE1-OB/checkoutservice_delay/1", "dataset_part": "RE1", "system": "Online Boutique",
+     "data": "metrics", "entry": "frontend", "root_service": "checkoutservice", "fault": "delay", "split": "heldout", "step_seconds": 12},
+    {"id": "rcaeval_re3_ss_carts_f1_1", "zip": "RE3.zip", "path": "RE3/RE3-SS/carts_f1/1", "dataset_part": "RE3", "system": "Sock Shop",
+     "data": "metrics and logs", "entry": "front-end", "root_service": "carts", "fault": "code-level fault f1", "split": "dev", "step_seconds": 30}
+  ]
+}

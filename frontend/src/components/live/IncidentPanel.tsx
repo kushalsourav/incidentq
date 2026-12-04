@@ -7,16 +7,18 @@ import { RepairPreview } from '@/components/repair/RepairPreview'
 import { SectionHeader } from '@/components/shell'
 import { Banner, Card, Chip, cx, Skeleton } from '@/components/ui'
 import { Icon } from '@/components/ui/icons'
+import { RAN_OUT_TIP, ranOutLabel } from '@/lib/outcome'
+import { useLookupLimit } from '@/lib/limits'
 import { derive, lastOf, repairFromEvents, type OrchEvent, type OrchRun } from '@/lib/live'
 import { FinishedInvestigation } from './FinishedInvestigation'
 import { IncomingChart } from './IncomingChart'
 /** How an incident ended, in the referee's words. */
-export function verdictOfEvents(events: OrchEvent[]): { word: string; tone: 'good' | 'bad' | 'idle'; icon: string; scored: boolean } | null {
+export function verdictOfEvents(events: OrchEvent[], limit?: number | null): { word: string; tone: 'good' | 'bad' | 'idle'; icon: string; scored: boolean; tip?: string } | null {
   const judge = lastOf(events, 'judge_result')?.data
   if (!judge) return null
   if (judge.passed) return { word: 'Proven', tone: 'good', icon: 'verified', scored: true }
   const inv = events.filter(e => e.kind === 'agent_finished' && e.data.agent === 'investigator').pop()?.data
-  if (!inv?.answer_status) return { word: 'Ran out of steps', tone: 'bad', icon: 'timer', scored: false }
+  if (!inv?.answer_status) return { word: ranOutLabel(limit), tone: 'bad', icon: 'timer', scored: false, tip: RAN_OUT_TIP }
   return { word: inv.answer_status === 'insufficient_evidence' ? 'Declined to name a cause' : 'Not proven', tone: 'bad', icon: 'cancel', scored: true }
 }
 const TONE = { good: 'bg-success-container text-on-success-container', bad: 'bg-error-container text-on-error-container', idle: 'bg-surface-container-high text-on-surface-variant' }
@@ -29,7 +31,8 @@ export function IncidentPanel({ run, events, readOnly, caption }: { run: OrchRun
   const judge = lastOf(events, 'judge_result')?.data
   const finishedEv = lastOf(events, 'run_finished')?.data
   const investigated = events.filter(e => e.kind === 'agent_finished' && e.data.agent === 'investigator').pop()?.data
-  const verdict = verdictOfEvents(events)
+  const limit = useLookupLimit()
+  const verdict = verdictOfEvents(events, limit)
   const finished = run?.status === 'completed' || run?.status === 'failed' || !!finishedEv
   const streaming = run?.replay?.status === 'running'
   const band = anomaly?.window_start ? { from: Date.parse(anomaly.window_start) - 2 * 60_000, to: Date.parse(anomaly.window_end ?? anomaly.window_start) + 5 * 60_000 } : null
@@ -56,7 +59,7 @@ export function IncidentPanel({ run, events, readOnly, caption }: { run: OrchRun
     {verdict && <FadeUp><section aria-labelledby="verdict-title" className="flex flex-col gap-3">
       <SectionHeader id="verdict-title" title="The referee" supporting="Plain code, no AI. It tests every claim against the evidence." />
       <Card variant="filled" className="flex flex-wrap items-center gap-3">
-        <span className={cx('inline-flex h-10 items-center gap-2 rounded-md px-4 text-title-s', TONE[verdict.tone])}><Icon name={verdict.icon} size={20} fill />{verdict.word}</span>
+        <span title={verdict.tip} className={cx('inline-flex h-10 items-center gap-2 rounded-md px-4 text-title-s', TONE[verdict.tone])}><Icon name={verdict.icon} size={20} fill />{verdict.word}</span>
         {verdict.scored && judge?.score != null && <Chip>Referee score {Math.round(judge.score)} of 100</Chip>}
         {investigated?.confidence != null && investigated.answer_status && <Chip>The agent said {Math.round(investigated.confidence * 100)}% (the model&rsquo;s own estimate)</Chip>}
         {judge && !judge.scored && <span className="text-body-m text-on-surface-variant">{judge.note}</span>}

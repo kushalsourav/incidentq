@@ -10,7 +10,7 @@ import { versionOrder } from '@/lib/benchmarks'
 import { dur, ease } from '@/lib/theme'
 
 export type SectionBench = { id: 'dev' | 'heldout' | 'petshop'; versions: string[]; bench: Map<string, Benchmark> }
-const ROWS: { id: SectionBench['id']; label: string }[] = [{ id: 'heldout', label: 'Unseen training cases' }, { id: 'petshop', label: 'Unseen real AWS cases' }]
+const ROWS: { id: SectionBench['id']; label: string }[] = [{ id: 'heldout', label: 'Unseen incidents' }, { id: 'dev', label: 'Practice incidents' }]
 
 function RateBar({ label, rate, delay }: { label: string; rate: Rate; delay: number }) {
   const reduce = useReducedMotion()
@@ -50,7 +50,7 @@ export function EvolutionTree({ versions, sections, onPick }: { versions: AgentV
               <motion.div className="h-0.5 flex-1 origin-left bg-outline max-[839px]:hidden" initial={reduce ? false : { scaleX: 0 }} animate={inView || reduce ? { scaleX: 1 } : { scaleX: 0 }} transition={{ delay: i * step - 0.05, duration: dur.long1, ease: ease.emphasized }} />
               <span className="text-outline max-[839px]:hidden"><Icon name="arrow_forward" size={20} /></span><span className="mx-auto text-outline min-[840px]:hidden"><Icon name="arrow_downward" size={20} /></span></div>
             {(() => { const ds = ROWS.map(r => ({ r, n: deltaOf(rate(prev.version, r.id), rate(v.version, r.id)) })); return ds.some(x => x.n != null)
-              ? <div className="flex flex-wrap justify-center gap-1">{ds.map(x => <Delta key={x.r.id} label={x.r.id === 'petshop' ? 'Real AWS' : 'Training'} n={x.n} />)}</div>
+              ? <div className="flex flex-wrap justify-center gap-1">{ds.map(x => <Delta key={x.r.id} label={x.r.id === 'dev' ? 'Practice' : 'Unseen'} n={x.n} />)}</div>
               : <p className="m-0 text-center text-label-s text-on-surface-variant">No benchmark on both versions to compare yet</p> })()}
             {decision && <div className="flex justify-center"><Tooltip content={decision === 'promoted' ? 'The promotion gate let this version take over.' : decision === 'forced' ? 'Promoted by force, with a written reason.' : 'The promotion gate blocked this version.'}>
               <span className={cx('inline-flex h-8 items-center gap-1 rounded-sm px-3 text-label-l', decision === 'blocked' ? 'bg-error-container text-on-error-container' : 'bg-success-container text-on-success-container')}><Icon name={decision === 'blocked' ? 'block' : 'shield_lock'} size={16} />{decision === 'blocked' ? 'Gate blocked it' : 'Gate passed it'}</span></Tooltip></div>}

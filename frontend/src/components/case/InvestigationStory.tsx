@@ -13,7 +13,7 @@ const Eyebrow = ({ children }: { children: string }) => <div className="text-lab
 /** NOW: one plain sentence for what the agent is doing and why, and its own words when the run kept them. */
 export function NowBlock({ step, universe, finished, outcome = 'answered' }: { step: ReplayStep | null; universe: number | null; finished: boolean; outcome?: string }) {
   const reduce = useReducedMotion()
-  const text = finished ? (outcome === 'answered' ? 'The agent has finished and written its conclusion.' : outcome === 'limit' ? 'The agent ran out of steps without a conclusion.' : 'The agent stopped without a conclusion.') : step ? narrateNow(step, universe) : 'Press play. The agent starts from the alert and works out which component to look at, one tool at a time.'
+  const text = finished ? (outcome === 'answered' ? 'The agent has finished and written its conclusion.' : outcome === 'limit' ? 'Stopped without an answer: it used all its lookups.' : 'The agent stopped without a conclusion.') : step ? narrateNow(step, universe) : 'Press play. The agent starts from the alert and works out which component to look at, one tool at a time.'
   return <Card variant="filled" className="space-y-1" aria-label="Now">
     <Eyebrow>Now</Eyebrow>
     <p className="m-0 min-h-[3.5rem] text-title-m text-on-surface" aria-live="polite">{step && !finished && !reduce ? <Typewriter key={step.ordinal} text={text} speed={10} /> : text}</p>

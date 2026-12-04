@@ -16,7 +16,7 @@ import { whatChanged } from '@/lib/versionDiff'
 import { useCase } from './CaseContext'
 const TICK_MS = 750
 type Lane = { version: string; run: Run; replay: Replay }
-const CARD_WORD: Record<string, string> = { proven: 'Proven', wrong: 'Wrong cause', ranout: 'Ran out of steps', guessing: 'Not proven', nocause: 'Not enough evidence', undetermined: 'Not enough evidence', declined: 'Correctly declined', unscored: 'Not scored', pending: 'Not investigated' }
+const CARD_WORD: Record<string, string> = { proven: 'Proven', wrong: 'Wrong cause', ranout: 'Stopped without an answer', guessing: 'Not proven', nocause: 'Not enough evidence', undetermined: 'Not enough evidence', declined: 'Correctly declined', unscored: 'Not scored', pending: 'Not investigated' }
 const evidenceRead = (r: Replay) => new Set(r.steps.flatMap(s => s.readIds)).size
 // ---------------------------------------------------------------- one version's result
 function ResultCard({ version, lane, outcome, model, winner, show }: { version: string; lane: Lane | null; outcome: Outcome | null; model: string | null; winner: boolean; show: boolean }) {
@@ -90,7 +90,7 @@ function SideBySide({ a, b, tick, show, ended }: { a: Lane; b: Lane; tick: numbe
         <div role="cell"><Cell step={b.replay.steps[i]} ended={ended(b)} version={b.version} /></div>
       </motion.div>)}
     </div>}
-    {show && <div className="grid grid-cols-2 gap-4" aria-label="How each version ended">{[a, b].map(l => <span key={l.version} className="text-label-m text-on-surface-variant">{l.version} ended: {l.replay.outcome === 'answered' ? 'wrote an answer' : l.replay.outcome === 'limit' ? 'ran out of steps' : 'stopped without an answer'}</span>)}</div>}
+    {show && <div className="grid grid-cols-2 gap-4" aria-label="How each version ended">{[a, b].map(l => <span key={l.version} className="text-label-m text-on-surface-variant">{l.version} ended: {l.replay.outcome === 'answered' ? 'wrote an answer' : l.replay.outcome === 'limit' ? 'used all its lookups without an answer' : 'stopped without an answer'}</span>)}</div>}
   </div>
 }
 export function VersionRace() {
@@ -187,7 +187,7 @@ export function VersionRace() {
       <ul className="m-0 list-none space-y-1 p-0">{changes.map(c => <li key={c} className="flex items-start gap-2 text-body-m text-on-surface"><Icon name="arrow_right_alt" size={20} className="mt-0.5 text-primary" />{c}</li>)}</ul>
       <Link href="/agent" className="text-label-l">See every version on Your agent</Link>
     </Card>}
-    {both && !identical && !loadingLanes && <div className="space-y-2"><h3 className="m-0 text-title-m text-on-surface">Where they split</h3><SideBySide a={both.a} b={both.b} tick={tick} show={done} ended={l => (l.replay.outcome === 'answered' ? 'had already written its answer' : l.replay.outcome === 'limit' ? 'ran out of steps' : 'stopped here')} /></div>}
+    {both && !identical && !loadingLanes && <div className="space-y-2"><h3 className="m-0 text-title-m text-on-surface">Where they split</h3><SideBySide a={both.a} b={both.b} tick={tick} show={done} ended={l => (l.replay.outcome === 'answered' ? 'had already written its answer' : l.replay.outcome === 'limit' ? 'used all its lookups without an answer' : 'stopped here')} /></div>}
     {overall && <p className="m-0 text-body-m text-on-surface-variant">On the {overall.label}{overall.held ? ' (never seen while tuning)' : ''}, {overall.text}.</p>}
     <div className="flex flex-wrap items-center gap-3">
       {both && !identical && <Button variant="tonal" onClick={again} icon={<RotateCw size={18} />}>Race again</Button>}

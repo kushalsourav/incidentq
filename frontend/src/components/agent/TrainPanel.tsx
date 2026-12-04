@@ -58,7 +58,7 @@ export function TrainPanel() {
   return <div className="flex flex-col gap-4">
     <Card variant="filled" large className="flex flex-wrap items-center gap-4">
       <div className="min-w-[260px] flex-1"><h3 className="m-0 text-title-l text-on-surface">Train it on 3 unseen incidents</h3>
-        <p className="m-0 text-body-m text-on-surface-variant">Three real AWS incidents it has never seen stream in, one after another. The agent investigates each and the referee checks it. Then it learns from the ones it got wrong, and you decide whether the new version goes live. The incidents it got wrong are tried again with the new version.</p></div>
+        <p className="m-0 text-body-m text-on-surface-variant">Three incidents it has never seen (one from Amazon PetShop, one from RCAEval, one example case) stream in, one after another. The agent investigates each and the referee checks it. Then it learns from the ones it got wrong, and you decide whether the new version goes live. The incidents it got wrong are tried again with the new version.</p></div>
       <div className="flex flex-wrap items-center gap-2">
         {budget?.available && budget.limited && budget.remaining != null && <Chip icon={<Icon name="bolt" size={16} />}>Free requests left today: {budget.remaining}</Chip>}
         {!readOnly && <Button variant="filled" icon={<Icon name={busy ? 'progress_activity' : 'model_training'} size={18} className={busy ? 'animate-spin motion-reduce:animate-none' : ''} />} disabled={busy || !!active} onClick={() => void train()}>{busy ? 'Starting\u2026' : 'Train it on 3 unseen incidents'}</Button>}
@@ -71,7 +71,7 @@ export function TrainPanel() {
     {saved.length > 0 && <details className="rounded-md border border-outline-variant bg-surface px-4 py-3">
       <summary className="cursor-pointer text-title-s text-on-surface">Earlier batches</summary>
       <Card variant="outlined" className="mt-3 overflow-hidden !p-0"><ul className="m-0 list-none p-0">{saved.map((x, i) => <li key={x.id}>{i > 0 && <hr className="m-0 h-px border-0 bg-outline-variant" />}
-        <ListItem lines={2} selected={x.id === shownId} onClick={() => go(x.id)} leading={<Icon name="model_training" size={24} />} headline={`Batch of ${x.incidents} real AWS incidents`}
+        <ListItem lines={2} selected={x.id === shownId} onClick={() => go(x.id)} leading={<Icon name="model_training" size={24} />} headline={`Batch of ${x.incidents} unseen incidents`}
           supporting={`${when(x.created_at)}${x.champion_end && x.champion_end !== x.champion_start ? ' \u00b7 a new version took over' : ''}`} trailing={<Chip selected={false}>{STATUS[x.status] ?? x.status}</Chip>} /></li>)}</ul></Card>
     </details>}
   </div>

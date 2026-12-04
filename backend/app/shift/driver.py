@@ -140,7 +140,7 @@ def _learn(sid: str, bank: list[dict], speed: float, model: str) -> dict:
     champion = versions.active_version()
     _emit(sid, "learning_started", failures=len(bank), champion=champion, test_set=shift_plan.test_set_size(), note="The improver reads all the banked failures together. It sees how the champion worked, not the right answers.")
     options = {"failure_cases": [{"incident_id": b["incident_id"], "run_id": b["investigation_run_id"], "evaluation_id": b["evaluation_id"]} for b in bank],
-               "test_set": [list(t) for t in shift_plan.test_set()], "gate_retry": True, "shift": True, "shift_id": sid, "model": model, "full_loop": True}
+               "test_set": [list(t) for t in shift_plan.test_set()], "test_exclude": [b["source"] for b in bank], "gate_retry": True, "shift": True, "shift_id": sid, "model": model, "full_loop": True}
     run = service.start("improve_only", options=options)
     store.update(sid, current_run_id=run["id"])
     _emit(sid, "learning_run", run_id=run["id"])

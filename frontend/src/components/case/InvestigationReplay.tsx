@@ -68,7 +68,7 @@ function lookingAt(step: ReplayStep | null): Set<string> {
   return out
 }
 export function InvestigationReplay() {
-  const { incident, summary, runs, run, setRunId, steps, replay, playRequest, focus, evalByRun, unlock, skipRequest } = useCase()
+  const { incident, summary, runs, run, setRunId, steps, replay, playRequest, focus, evalByRun, skipRequest } = useCase()
   const reduce = useReducedMotion()
   const total = replay.steps.length
   const player = usePlayer(total, run?.id ?? 'none')
@@ -111,7 +111,6 @@ export function InvestigationReplay() {
     return () => window.removeEventListener('iiq:tour', h)
   }, [run, player])
   // the locked chapters open when the replay has ended, or when "skip to verdict" is asked for from there
-  useEffect(() => { if (player.finished) unlock() }, [player.finished, unlock])
   const lastSkip = useRef(skipRequest)
   useEffect(() => { if (skipRequest !== lastSkip.current) { lastSkip.current = skipRequest; player.skip() } }, [skipRequest, player])
   // a footnote clicked in the verdict: jump to the end and show that piece of evidence
@@ -176,7 +175,7 @@ export function InvestigationReplay() {
     <AnimatePresence>
       {player.finished && (replay.outcome === 'limit' || replay.outcome === 'failed') && <motion.div key="end" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: dur.medium4, ease: ease.decelerate }}>
         <Card variant="filled" large className="!bg-warning-container text-on-warning-container">
-          <div className="flex items-center gap-3"><Flag size={24} /><h3 className="m-0 text-title-l">{replay.outcome === 'limit' ? 'Ran out of steps before reaching an answer' : 'The run ended before it reached an answer'}</h3></div>
+          <div className="flex items-center gap-3"><Flag size={24} /><h3 className="m-0 text-title-l">{replay.outcome === 'limit' ? 'Stopped without an answer: it used all its lookups' : 'The run ended before it reached an answer'}</h3></div>
           <p className="mb-0 mt-2 text-body-m">{replay.outcome === 'limit' ? `The agent used ${plural(total, 'tool call')}${maxSteps ? ` within a limit of ${maxSteps} steps` : ''} and stopped without a conclusion. Nothing was concluded, so there is nothing to verify.` : (run.failure_reason ?? 'The run stopped before an answer was written.').replace(/_/g, ' ')}</p>
           {story.suspects[0] && <p className="mb-0 mt-2 text-body-m">The strongest lead it had: {prettyComponent(story.suspects[0].name)} ({story.suspects[0].reason}). It did not conclude anything from it.</p>}
           <div className="mt-3"><Button variant="tonal" onClick={player.restart} icon={<Icon name="replay" size={18} />}>Replay</Button></div>

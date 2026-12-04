@@ -11,9 +11,12 @@ export type OutcomeKind = 'proven' | 'declined' | 'nocause' | 'wrong' | 'guessin
 export const CRITICAL_CODES = ['WRONG_ROOT_CAUSE', 'UNSUPPORTED_DIAGNOSIS', 'INSUFFICIENT_EVIDENCE']
 /** Outcomes that count as getting the case right. */
 export const isGood = (k: OutcomeKind) => k === 'proven' || k === 'declined'
+/** The investigator gets a fixed number of lookups. This is what it means when it used them all. */
+export const RAN_OUT_TIP = 'The investigator gets a fixed number of lookups. It used them all without reaching a conclusion, so there is nothing for the referee to check. This usually means it lacked the right tool or kept searching instead of deciding.'
+export const ranOutLabel = (limit?: number | null) => `Stopped without an answer: it used all ${limit ? limit : 'its'} lookups`
 export const OUTCOME_WORDS: Record<OutcomeKind, string> = {
   proven: 'Proven', declined: 'Correctly declined', nocause: 'No cause found', wrong: 'Wrong cause', guessing: 'Caught guessing',
-  ranout: 'Ran out of steps', unscored: 'Not scored', undetermined: 'Not enough evidence', pending: 'Not investigated',
+  ranout: 'Stopped without an answer', unscored: 'Not scored', undetermined: 'Not enough evidence', pending: 'Not investigated',
 }
 export type Outcome = { kind: OutcomeKind; label: string; score: number | null; run: Run | null }
 
@@ -37,7 +40,7 @@ export function kindOf(f: Facts): OutcomeKind {
 /** Outcome of one saved run from its stored answer and (ideally full) evaluation. */
 export function classifyRun(run: Run | null, ev?: Evaluation | null): Outcome {
   if (!run) return { kind: 'pending', label: OUTCOME_WORDS.pending, score: null, run: null }
-  if (!run.answer) return { kind: 'ranout', label: run.status === 'limit_reached' ? 'Ran out of steps' : run.status === 'succeeded' ? 'No answer' : 'Run did not finish', score: null, run }
+  if (!run.answer) return { kind: 'ranout', label: run.status === 'limit_reached' ? ranOutLabel(run.limits?.max_steps) : run.status === 'succeeded' ? 'No answer' : 'Run did not finish', score: null, run }
   const sum = run.latest_evaluation
   const metric = (id: string) => ev?.metrics.find(m => m.id === id)?.status ?? null
   const kind = kindOf({

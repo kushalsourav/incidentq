@@ -75,7 +75,7 @@ export function useShift(shiftId: string | null, refreshKey: number) {
 // ---------------------------------------------------------------- the story, from events
 export type Tone = 'done' | 'bad' | 'active' | 'idle' | 'wait'
 export type Chip = { key: string; icon: string; text: string; tone: Tone; runId?: string; title?: string; group: 'incident' | 'learning' | 'rerun' }
-export const VERDICT_WORD: Record<string, string> = { proven: 'Proven', not_proven: 'Not proven', declined: 'Declined to name a cause', ran_out: 'Ran out of steps', stopped: 'Stopped', no_alert: 'No alert' }
+export const VERDICT_WORD: Record<string, string> = { proven: 'Proven', not_proven: 'Not proven', declined: 'Declined to name a cause', ran_out: 'Stopped without an answer', stopped: 'Stopped', no_alert: 'No alert' }
 export type Point = { n: number; proven: boolean; cumulative: number; version: string | null; title: string | null; verdict: string }
 export type Rerun = { index: number; title: string | null; before: boolean; after: boolean; verdict: string; incidentId?: string }
 export type Promote = { runId: string; candidate: string; parent: string | null; problem?: string; change?: string; expected?: string; risks?: string; benchmarks: Record<string, { improved: number; regressed: number; unchanged: number }>; gate?: { allowed: boolean; reasons: string[] } | null }

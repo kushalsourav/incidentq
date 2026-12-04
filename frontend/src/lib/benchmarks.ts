@@ -13,9 +13,8 @@ export function versionOrder(a: string, b: string): number {
 }
 export type Section = { id: 'dev' | 'heldout' | 'petshop'; title: string; note: string; suite: string; split: string }
 export const SECTIONS: Section[] = [
-  { id: 'dev', title: 'Practice cases', note: 'The version was tuned on these.', suite: 'controlled', split: 'dev' },
-  { id: 'heldout', title: 'Unseen training cases', note: 'Never seen while tuning. Only these show real improvement.', suite: 'controlled', split: 'heldout' },
-  { id: 'petshop', title: 'Unseen real AWS cases', note: 'Public PetShop cases that no version was tuned on.', suite: 'petshop', split: 'heldout' },
+  { id: 'dev', title: 'Practice incidents (4)', note: 'The agent may learn from these.', suite: 'catalog', split: 'dev' },
+  { id: 'heldout', title: 'Unseen incidents (5)', note: 'Never seen while tuning. Only these show real improvement.', suite: 'catalog', split: 'heldout' },
 ]
 /** Latest completed benchmark per version for a suite and split. */
 export function latestByVersion(all: Benchmark[], suite: string, split: string): Map<string, Benchmark> {
@@ -56,7 +55,7 @@ export function headline(title: string, base: string, cand: string, baseB?: Benc
   let s = `${title}: ${cand} found ${what} in ${rightCount(candB)} of ${n} (${base}: ${rightCount(baseB)} of ${n}).`
   const d = ranOut(baseB) - ranOut(candB)
   if (d > 0) s += ` ${cand} now answers instead of running out of steps in ${d} ${d === 1 ? 'case' : 'cases'}.`
-  else if (d < 0) s += ` ${cand} ran out of steps in ${-d} more ${d === -1 ? 'case' : 'cases'}.`
+  else if (d < 0) s += ` ${cand} stopped without an answer in ${-d} more ${d === -1 ? 'case' : 'cases'}.`
   return s
 }
 /** The fixed / broken / changed counts as one plain sentence. */
