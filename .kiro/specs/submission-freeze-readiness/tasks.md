@@ -264,7 +264,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - **Validates: Requirements 14.2**
 
 - [ ] 8. Submission blocker: fix Docker secret access
-  - [ ] 8.1 Create the pre-Phase-3 tag and get the User's choice of fix
+  - [ ] 8.1 Create the pre-Phase-3 tag and get the User's choice of fix (the tag exists; the fix choice was never asked)
     - **DEFERRED by owner decision (2026-11-29):** the public demo needs no model credentials. Do not ask for the fix choice, change secret-file permissions or change container identity without further authorization. If Phase 3 later resumes, the tag in the first bullet below must exist before 13.1
     - Create the Git tag for the commit before container changes (for example `pre-phase3-containers`). Block every container change until the tag exists
     - Ask the User to choose between aligning the host secret file owner to uid 10001 (`chown 10001 backend/.env.compose`) and running the backend service with `user: "<hostuid>:<hostgid>"`. Do not change secret-file permissions without approval
@@ -309,13 +309,13 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
   - Ensure all tests pass, ask the user if questions arise.
   - _Requirements: 12.2, 12.3, 24.2, 24.7, 24.9, 24.10_
 
-- [ ] 11. Phase 2: held-out robustness
-  - [ ] 11.1 Define and fetch the Heldout_PetShop_Subset
+- [ ] 11. Phase 2: held-out robustness (all done except 11.2 and the optional tests)
+  - [x] 11.1 Define and fetch the Heldout_PetShop_Subset (done: 16 held-out PetShop cases, see the build log)
     - Choose an explicit list of upstream `test`-split issue paths, sized so that one v1 and one v2 benchmark fit one day's measured allowance plus the reserve. Otherwise schedule the two benchmarks on separate days and report the schedule
     - Fetch the issues with `scripts/datasets/fetch_petshop.py` at commit `2e96f937c4c044b8b4aad03217592cd52e66db5d`. Record the SHA-256 of every file in `docs/KIRO_BUILD_LOG.md`
     - _Requirements: 8.1, 8.2_
 
-  - [ ] 11.2 Write the PetShop provenance and label-swap tests
+  - [ ] 11.2 Write the PetShop provenance and label-swap tests (open: `test_datasets.py` has import and provenance tests only, no label-swap test)
     - In `backend/tests/test_datasets.py`, add tests for every committed fixture under `backend/tests/fixtures/petshop/`:
       - the title and source metadata equal values computed only from `target.target` and the dataset identifiers
       - a rebuild with the `root_cause` and `metadata` objects replaced by different values leaves the title, source metadata and evidence identical
@@ -324,7 +324,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Change `backend/app/datasets/petshop.py` only if a test fails, under Requirement 12. Never rewrite telemetry to pass a test
     - _Requirements: 8.3, 10.2, 10.7, 10.8, 10.9, 10.10, 12.1_
 
-  - [ ] 11.3 Write the title, id and injection leak tests
+  - [x] 11.3 Write the title, id and injection leak tests (`test_boundaries.py`)
     - In `backend/tests/test_boundaries.py`, assert that no held-out manifest file name, incident id or title contains `insufficient`, `healthy`, `false alarm`, `transient`, `root cause` or text taken from a Label_Field. Text equal to Observed_Symptom_Data passes
     - Add a test that injects Label-derived text into a title, source metadata field or evidence record and asserts that the leak check reports a Label_Leak
     - _Requirements: 10.1, 10.3, 10.12_
@@ -356,24 +356,24 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - If a check fails, record the failing check, the artifact and the affected run, benchmark and evaluation ids. Mark those results invalid in the Build_Log and in reports only (rows stay unchanged), exclude them from reports, promotion evidence and Submission_Materials, and fix the leak source before any held-out benchmark
     - _Requirements: 10.5, 10.6, 10.23, 10.24, 10.25, 10.26, 10.27, 10.28_
 
-  - [ ] 11.9 Import the Heldout_PetShop_Subset
+  - [x] 11.9 Import the Heldout_PetShop_Subset (done; the final catalog keeps 3 PetShop issues)
     - Import with `datasets/petshop.import_petshop` (upstream `test` maps to split `heldout`). Record the per-issue metric record counts against the non-empty `metrics.csv` cells
     - If a capacity refusal occurs while the import is incomplete, discard only that import's records and restart from the first issue on the next attempt. Ask the User before deleting any other row
     - _Requirements: 8.3, 8.6, 8.7_
 
-  - [ ] 11.10 Run the held-out controlled paired benchmark
+  - [x] 11.10 Run the held-out controlled paired benchmark (run under 19.1 and the v4 work)
     - Re-check capacity before each benchmark, then run v1 and then v2 with `suite:"controlled", split:"heldout"` and the same model, Evaluator version and scoring config hash
     - If capacity is insufficient, record the skipped or blocked benchmark with the remaining allowance, the needed requests and the capacity reason
     - The stop-and-report gate of task 5 still applies: no promotion action follows from these results
     - _Requirements: 2.11, 2.12, 9.6, 9.7, 26.5_
 
-  - [ ] 11.11 Run the PetShop held-out paired benchmark
+  - [x] 11.11 Run the PetShop held-out paired benchmark (run under 19.1 and the v4 work)
     - Re-check capacity before each benchmark, then run v1 and v2 with `suite:"petshop", split:"heldout"` and the same model, Evaluator version and scoring config hash
     - If capacity is refused, record the refusal and wait for the User
     - Count the cases whose observed node equals the root-cause component
     - _Requirements: 2.11, 2.12, 8.4, 8.5, 10.11, 26.5_
 
-  - [ ] 11.12 Report each suite separately
+  - [x] 11.12 Report each suite separately (in `docs/KIRO_BUILD_LOG.md`)
     - In `docs/KIRO_BUILD_LOG.md`, write separate tables for controlled dev, controlled held-out and PetShop held-out. Each table names its match policy (`keywords` or `component_only`), its label source and its case count
     - Report root-cause accuracy separately from the overall process score. Give the full metric set and a small-sample caveat for suites with fewer than 10 cases
     - Record benchmarks that did not run, with the capacity reason
@@ -386,7 +386,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
   - _Requirements: 24.2, 24.7, 24.9, 24.10_
 
 - [ ] 13. Phase 3: demo snapshot, containers and HTTPS instructions
-  - [ ] 13.1 Confirm the pre-Phase-3 tag exists
+  - [x] 13.1 Confirm the pre-Phase-3 tag exists (`pre-phase3-containers`)
     - Check that the tag created in 8.1 exists with `git tag --list`. If it is missing, block every container change until it is created
     - _Requirements: 24.2, 24.8_
 
@@ -400,7 +400,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Add the snapshot output path to `.gitignore`
     - _Requirements: 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 13.8, 13.9_
 
-  - [ ] 13.3 Write the Snapshot_Builder tests
+  - [x] 13.3 Write the Snapshot_Builder tests (file is `backend/tests/test_snapshot_builder.py`)
     - In a new `backend/tests/test_demo_snapshot.py`, build a source database with mixed provenance, `sources` rows and a planted secret. Assert the exclusions, the failure on the secret, the manifest contents, and that the source is unchanged
     - Assert that re-evaluating an included run on the snapshot yields identical metrics, score and hashes
     - _Requirements: 13.1, 13.3, 13.4, 13.5, 13.6, 13.7_
@@ -434,7 +434,7 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Record the commands and results in `docs/DEPLOYMENT.md` and `docs/KIRO_BUILD_LOG.md`
     - _Requirements: 14.4, 14.5, 14.6, 15.4, 15.5, 15.6, 16.1, 16.2, 16.3_
 
-  - [ ] 13.9 Write the HTTPS deployment instructions
+  - [x] 13.9 Write the HTTPS deployment instructions (in `docs/DEPLOYMENT.md`; nothing here proves a deployment)
     - Document in `docs/DEPLOYMENT.md` how to serve the stack behind HTTPS with public-demo mode on: TLS, HSTS, GET/HEAD-only `/api/*`, a 1 MiB body limit and per-IP rate limiting
     - Describe the deployment as prepared and not deployed. Ask the User before any public deployment, cloud resource, domain, paid service or DNS change
     - Only if the User approves and a deployment is made, verify the public URL with the read-only checks of Requirement 14 and record the results
@@ -453,15 +453,15 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - If the server does not connect, record the error and describe MCP as tested over stdio but not connected in Kiro. Confirm that the tool set is read-only
     - _Requirements: 18.1, 18.2, 18.3, 18.4, 24.5_
 
-  - [ ] 15.2 Record the hook observations
+  - [x] 15.2 Record the hook observations (in `docs/KIRO_USAGE.md`; two hooks observed once, one not observed, one in part)
     - For each of the four hooks in `.kiro/hooks/` (`validate-benchmark-manifests`, `checks-after-spec-task`, `evaluator-change-check`, `guard-label-leak`), record in `docs/KIRO_BUILD_LOG.md` whether it was observed firing in this spec, with the triggering action and the result. State explicitly which hooks were not observed
     - _Requirements: 19.1, 19.2, 19.3, 19.6_
 
-  - [ ] 15.3 Record the custom-agent observations
+  - [x] 15.3 Record the custom-agent observations (in `docs/KIRO_USAGE.md`)
     - For each custom agent invoked in this spec (at least `reliability-reviewer`), record the configured tools, the tools it reported using, the task and the outcome. State which agents were not observed working
     - _Requirements: 19.5, 19.6_
 
-  - [ ] 15.4 Write the Kiro-usage summary
+  - [x] 15.4 Write the Kiro-usage summary (`docs/KIRO_USAGE.md`)
     - Create `docs/KIRO_USAGE.md` listing the specs, steering files, hooks, custom agents and MCP tools, with links to their files and to the Build_Log entries that show their use
     - State which parts other tools wrote (the ChatGPT-authored scaffold and the independent Audit_Report)
     - Separate features observed working in Kiro from features tested only outside Kiro. List partially observed features under both categories with a scope note
@@ -567,8 +567,8 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Record the exact tools it used, its verdict and its findings in `docs/KIRO_BUILD_LOG.md`
     - _Requirements: 19.4, 19.5_
 
-- [ ] 19. Held-out stage and final stop-and-report for v3
-  - [ ] 19.1 Run the held-out paired benchmark (conditional)
+- [x] 19. Held-out stage and final stop-and-report for v3
+  - [x] 19.1 Run the held-out paired benchmark (conditional) (done; v1, v3 and v4 on the held-out suites, see the build log)
     - Run only if the 18.4 results justify it and the remaining allowance is at least the worst case plus the reserve. Otherwise record in `docs/KIRO_BUILD_LOG.md` that it was skipped, and whether the reason was capacity or that 18.4 did not justify it
     - Reuse Tasks 11.1 to 11.9 as needed for unseen held-out cases (new insufficient-evidence and healthy or transient scenarios with outcome-neutral ids, split `heldout`, labels isolated, MCP never revealing outcomes). Sub-tasks executed under this task count as executed for the later graph entry
     - Do not tune the v3 prompt after seeing held-out outcomes. If a gate failure or a fix is needed, record it and mark the held-out result invalid for v3
@@ -576,14 +576,14 @@ While a benchmark waits for the 00:00 UTC free-request reset, work continues on 
     - Run the paired v1 and v3 held-out benchmark. Report controlled and PetShop results separately, with the match policy, label source and case count of each
     - _Requirements: 2.11, 2.12, 8.4, 9.6, 9.7, 10.5, 10.11, 11.1, 11.2, 11.3, 26.5_
 
-  - [ ] 19.2 Final stop-and-report for v3 and wait for the owner
+  - [x] 19.2 Final stop-and-report for v3 and wait for the owner (replaced: the owner moved on to v4 and the one-run loop, where activation always needs a person's approval)
     - Compute a NEW read-only promotion-guard verdict for v1 versus v3 for each controlled pair, and for the held-out pair if it ran, with `phase1.guard_verdict(baseline=<v1 benchmark>, candidate=<v3 benchmark>)`
     - Report the benchmark, run and evaluation ids, per-case results, variability between pairs, the guard reasons, the reliability-reviewer findings and the caveats (small sample, development suite, post-fix runtime versus the pre-fix Phase 1 results). Describe v3 as better only when `phase1.v2_better` logic reports it
     - STOP. Make no activation, rollback or forced activation of any version (v1, v2 or v3) and create or edit no versioned config file without a new explicit owner decision made after this verdict. v1 stays active. Tasks 11 to 14, 15.1 to 15.4, 15.7 and 16 follow only after the owner's next decision
     - Ensure all tests pass, ask the user if questions arise.
     - _Requirements: 5.7, 6.1, 6.3, 6.4, 6.5, 6.7, 6.9, 6.10, 6.11, 6.12_
 
-- [x] 20. Incident X-Ray V1: evidence-first investigation workspace (owner priority 2026-11-29; existing data only, no new modules)
+- [x] 20. Incident X-Ray V1: evidence-first investigation workspace (owner priority 2026-11-29; existing data only, no new modules). Replaced in the final build: the X-Ray screen was removed and `/xray/:id` redirects to the incident page. The paginated evidence read (20.2) remains.
   - [x] 20.1 Record provenance and baseline (no code)
     - Append an entry to `docs/KIRO_BUILD_LOG.md` stating that `backend/data/incidentiq.sqlite` changed outside the agent's tasks: hash `e7cd8b4f…6da61` became `24ec7668…caaa`, and the new row is `eval_b9012ef68a694171`, which evaluates `run_3af348dbfb3743e5` and was created at `2026-11-29T16:23:10Z`. State that the cause is UNCONFIRMED, that the row is retained, that the database was neither restored nor deleted, and record the new baseline hash (full value)
     - Verify read-only (open with the `mode=ro&immutable=1` URI, never write) that only that `evaluations` row was added relative to the `e7cd8b4f…` state. Use the pre-6.5 backup and the 6.5 proposal rows to reason about the expected state, and compare the row count of every table. Record the per-table counts

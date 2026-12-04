@@ -22,7 +22,7 @@ Checked items were implemented and their tests run (see `docs/KIRO_BUILD_LOG.md`
 
 - [x] 4. **Provider adapter, config and runner** (R1, R8)
   - [x] 4.1 `agent_config/investigator.v1.json`, prompts, config hashing.
-  - [x] 4.2 `ModelProvider` protocol and `openai_compatible` adapter, env configuration, availability and reason. Verified against a local HTTP protocol stub only; **not yet run against a real model** (no key available).
+  - [x] 4.2 `ModelProvider` protocol and `openai_compatible` adapter, env configuration, availability and reason. Verified against a local HTTP protocol stub first; real-model runs came later (see `docs/KIRO_BUILD_LOG.md`).
   - [x] 4.3 `schema.py` answer and citation validation; `runner.py` loop with limits, timeouts, cancellation, repair attempt.
   - [x] 4.4 `tests/fakes.py` scripted provider (tests only).
   - Tests: happy path, invalid answer, uncited diagnosis, each limit, timeout, provider error, cancel, injection fixture, key absent from storage.
@@ -40,7 +40,7 @@ Checked items were implemented and their tests run (see `docs/KIRO_BUILD_LOG.md`
   - [x] 6.2 Update the existing `/health` test that asserts `ai_investigator_available is False`.
   - Tests: integration flow with scripted provider, 404/409/503, labeled and unlabeled evaluation, restart persistence.
 
-- [x] 7. **Frontend** (R7)
+- [x] 7. **Frontend** (R7). Studio and Lab were replaced in the final build by the Investigate page and the incident case file.
   - [x] 7.1 Install dependencies, confirm baseline `npm run build`; split into modules; hash router.
   - [x] 7.2 Investigation Studio (start, poll, cancel, report, trace, citation links).
   - [x] 7.3 Evaluation Lab (scorecard, status badge, history, failure details).
@@ -48,10 +48,10 @@ Checked items were implemented and their tests run (see `docs/KIRO_BUILD_LOG.md`
   - [x] 7.5 Vitest + Testing Library tests listed in design section 8.
   - Gate: `npm run build` and `npm test` pass.
 
-- [ ] 8. **Full verification** (8.1 done; 8.2 and 8.3 pending a real model key)
+- [ ] 8. **Full verification** (8.1 and 8.2 done; 8.3 open)
   - [x] 8.1 Run the full backend and frontend suites; record exact output.
-  - [ ] 8.2 **PENDING**: manual real-model run on each controlled case (needs `INCIDENTIQ_MODEL_*`); evaluate each; keep the saved rows.
-  - [ ] 8.3 Reproduce on a real-model run (restart backend, reopen, re-evaluate, compare). Restart persistence and re-evaluation determinism are already covered by automated tests with the scripted provider (`test_everything_survives_restart`, `test_evaluation_history_is_append_only_and_repeatable`); the real-run repeat is pending with 8.2.
+  - [x] 8.2 Real-model runs on each controlled case, evaluated, rows kept (Phase 1, 2026-11-28 and 2026-11-29; see the build log).
+  - [ ] 8.3 Open: no record of a restart and re-evaluation check on the real-model rows. Original wording: reproduce on a real-model run (restart backend, reopen, re-evaluate, compare). Restart persistence and re-evaluation determinism are already covered by automated tests with the scripted provider (`test_everything_survives_restart`, `test_evaluation_history_is_append_only_and_repeatable`); the real-run repeat was not recorded.
 
 - [x] 9. **Documentation and log**
   - [x] 9.1 README: new endpoints, env vars, commands, limitations. Remove "not implemented" claims only for what is verified.

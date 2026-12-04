@@ -4,7 +4,7 @@ inclusion: always
 # Product voice and UI rules for IncidentIQ
 
 The product is a case file, not a dashboard. Every screen tells part of one story:
-Alert → Investigation → Verdict → Cross-examination → Getting better.
+Alert → Investigation → Verdict (with its cross-examination) → Getting better.
 
 Build priority
 - Build each feature end to end (data → API → UI) and make it visible and animated in the UI. Do not write or update tests in this phase; do not stop to fix unrelated test failures.
@@ -19,7 +19,7 @@ Language
 
 Honesty (non-negotiable)
 - Model confidence is always labelled as the model's own estimate.
-- Synthetic cases are labelled "Training case"; PetShop cases are labelled "Real AWS data (public PetShop dataset)".
+- Synthetic cases are labelled "Training case"; PetShop cases are labelled "Real AWS data (public PetShop dataset)". RCAEval and LogHub cases carry their own provenance chip with the citation and licence.
 - Replays of saved runs are labelled "Replay of a saved run" and never presented as live.
 - Correlation and time order are never presented as causation.
 

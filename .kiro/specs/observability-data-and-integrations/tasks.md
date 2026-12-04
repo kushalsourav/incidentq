@@ -8,6 +8,7 @@
 - [x] 6. Sources, syncs, freshness, scheduler, notifications, bounded auto-investigation (R5, R6)
 - [x] 7. Benchmark suites and splits (R7)
 - [x] 8. API and backend tests (R9)
-- [x] 9. Next.js Data Sources screen, notifications bell and page, provenance badges, scorecard label source, benchmark suite and split; Vitest and Playwright (R8, R9)
-- [ ] 10. **Pending (needs user credentials):** live verification against a real CloudWatch Logs log group and a real OpenSearch cluster; fetching and importing all 68 PetShop issues and the Loghub samples on the target machine (scripts exist; run by the user)
+- [x] 9. Next.js Data Sources screen, notifications bell and page, provenance badges, scorecard label source, benchmark suite and split; Vitest and Playwright (R8, R9). Replaced: `/sources` and `/notifications` redirect to Your agent. The provenance chips remain. The backend routes remain.
+- [ ] 10. **Pending (needs user credentials):** live verification against a real CloudWatch Logs log group and a real OpenSearch cluster (still unverified). The 68-issue PetShop import was dropped: the final catalog uses 3 PetShop issues, 2 RCAEval cases and 1 LogHub sample.
 - [x] 11. Docs and build log
+- [x] 12. RCAEval importer (`backend/app/datasets/rcaeval.py`, `scripts/datasets/fetch_rcaeval.py`) and the fixed 10-incident catalog (`backend/app/catalog.py`, `GET /api/catalog`). Added after this plan was written.

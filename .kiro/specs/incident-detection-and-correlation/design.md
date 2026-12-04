@@ -62,7 +62,7 @@ Existing evidence table is reused. Metric rows are `kind='metric'` with `attribu
 `GET /api/incidents` and `GET /api/incidents/{id}` additionally return `affected_services` and `merged_into`. Existing fields are unchanged.
 
 ## Frontend
-`/detection/[incidentId]` page, `DetectionScreen` (client) composed of `IncidentManagement`, `DetectionPanel`, `CorrelationPanel`, `TimeSeriesChart` (hand-written SVG, no chart dependency), `HistoryList`. Nav item "Detection". The Incident Explorer links to it.
+Final build: `/detection/[incidentId]` redirects to the incident page. Detection configs are v1 to v3. v3 adds a streaming `metric_shift` rule, and `can_page` lets only entry-service latency, errors or availability page. Original plan: `/detection/[incidentId]` page, `DetectionScreen` (client) composed of `IncidentManagement`, `DetectionPanel`, `CorrelationPanel`, `TimeSeriesChart` (hand-written SVG, no chart dependency), `HistoryList`. Nav item "Detection". The Incident Explorer links to it.
 
 ## Known limits (stated in the UI)
 Rules are heuristics with configured thresholds, not trained models. Actor is a placeholder until authentication. Detection reads only the incident's own stored evidence (plus merged sources); it cannot see anything the evidence omits. Different services' clocks are assumed to agree; timestamps without offsets are assumed UTC and flagged in attributes.

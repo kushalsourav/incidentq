@@ -32,10 +32,10 @@ Append-only triggers on both event tables. `benchmark_cases` rows are updated on
 `check_promotion(active, candidate, baseline_bm, candidate_bm, comparison) -> list[reason]`. Reasons: `baseline_missing`, `candidate_missing`, `not_completed`, `baseline_version_mismatch`, `candidate_version_mismatch`, `regressions:<n>`, `no_improvement_needs_reason`. Same version as active returns `already_active`.
 
 ## Frontend
-`/improvements` page (`ImprovementScreen`) with `VersionsPanel`, `ProposalsPanel`, `BenchmarksPanel`, `ComparisonTable`; Evaluation Lab button "Create improvement proposal".
+Final build: `/improvements` redirects to the Your agent page (`FamilyTree`, `SwitchDialog`, `TestedOn`, `InUse`, `WaitingApproval`). One Run on the Investigate page now does the whole loop through `POST /api/loops` (`backend/app/shift/driver.py`, LangGraph graph in `backend/app/orchestrator/graph.py`): investigate, referee, repair (only for a proven cause), improver (always), validator, test on the practice and unseen cases, gate, approval (the only human step), re-run of this sample and the practice cases the old version got wrong. Under 250 model requests left, only the first steps run. Under 15, a recording plays. The repair step is an LLM agent (`backend/app/repair/agent.py`, up to 8 model calls) bound by general rules in `repair/rules.py`; `planner.py` is the fixed-list fallback, and nothing is executed. Original plan: `/improvements` page (`ImprovementScreen`) with `VersionsPanel`, `ProposalsPanel`, `BenchmarksPanel`, `ComparisonTable`; Evaluation Lab button "Create improvement proposal".
 
 ## Kiro artifacts
-- `.kiro/settings/mcp.json`: `incidentiq` server, `backend/.venv/bin/python backend/mcp_server/run.py`, `autoApprove` for the read-only tools.
+- `.kiro/settings/mcp.json` (not in the repository; the ready config is `backend/mcp_server/kiro-mcp.json`): `incidentiq` server, `backend/.venv/bin/python backend/mcp_server/run.py`, `autoApprove` for the read-only tools.
 - `.kiro/hooks/*.json` created with the Kiro hook tool; commands call `scripts/hooks/*.sh|py`.
 - `.kiro/steering/{investigator,evaluator,detection-graph,frontend}.md` with `inclusion: fileMatch`.
 - `.kiro/agents/`: three custom agents created with Kiro's custom-agent creator.

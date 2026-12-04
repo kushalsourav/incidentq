@@ -19,6 +19,7 @@ CREATE TABLE notifications (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, kind 
 
 ## Modules (`backend/app/`)
 - `benchmark_dir.py`: `benchmark_dirs()` (controlled, `datasets/external/*/manifests`, or `INCIDENTIQ_BENCHMARK_DIR` separated by `os.pathsep`), `manifest_paths()`.
+- `catalog.py`: the fixed catalog of 10 incidents across 4 datasets (PetShop 3, RCAEval 2, LogHub 1, examples 4), exposed by `GET /api/catalog`, with 6 samples and two test sets (Practice 4, Unseen 5). A normal start seeds only these. `datasets/rcaeval.py` with `scripts/datasets/fetch_rcaeval.py` and `rcaeval_cases.json` import RCAEval cases; `scripts/datasets/architectures.json` (built by `extract_architectures.py`) gives their fixed structure. RCAEval and LogHub manifests live in `datasets/external/*/manifests` (git-ignored), so deployments set `INCIDENTIQ_BENCHMARK_DIR`.
 - `datasets/petshop.py`, `datasets/loghub.py`: pure parsers plus an `import_*` that inserts incidents and writes manifests. Evaluator-side: they may write labels; the investigator never imports them (boundary test).
 - `importers/csv_import.py`, `importers/otlp.py`: called by `ingestion.parse_evidence`.
 - `connectors/base.py` (`SourceError` with code, `FetchResult`), `connectors/cloudwatch.py` (boto3 client injected), `connectors/opensearch.py` (httpx with an injectable transport).

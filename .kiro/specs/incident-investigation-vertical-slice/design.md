@@ -149,7 +149,7 @@ SQLite stays the store (steering). PostgreSQL is not justified by M1 functionali
 
 ## 5. Investigator
 - **Config** `backend/agent_config/investigator.v1.json`: version, system prompt file, limits, temperature, tool allowlist. Its sha256 is stored on every run.
-- **Provider** selection by env: `INCIDENTIQ_MODEL_PROVIDER` (`openai_compatible` first), `INCIDENTIQ_MODEL_ID`, `INCIDENTIQ_MODEL_API_KEY`, `INCIDENTIQ_MODEL_BASE_URL`. Missing values mean `available = false` with a reason. Keys are never returned or stored.
+- **Provider** selection by env: `INCIDENTIQ_MODEL_PROVIDER` (`openai_compatible` first), `INCIDENTIQ_MODEL_ID`, `INCIDENTIQ_MODEL_API_KEY`, `INCIDENTIQ_MODEL_BASE_URL`. Missing values mean `available = false` with a reason. Keys are never returned or stored. Final build: `investigator/failover.py` tries OpenRouter first, then Gemini key 1, then key 2. A call moves on after a 429, a 503 or a used-up local budget. Gemini needs `INCIDENTIQ_GOOGLE_FREE_TIER_ACK=yes`. The model picker offers Automatic, OpenRouter alone or Gemini alone. Every investigation gets at least 50 lookups (`INCIDENTIQ_MIN_LOOKUPS`), and the runner retries a 503 up to 3 times.
 - **Loop** (`runner.py`): build messages, call provider with tool schemas, execute at most one validated tool call per step, append step rows as they happen, stop on final answer or limit. Cancellation is checked between steps via a flag read from the run row.
 - **Execution** in a FastAPI `BackgroundTasks`-launched thread (sync provider call in a worker). One process, local only. On startup, stale `running`/`queued` rows are failed with `interrupted_by_restart`.
 - **Tools** take `incident_id` from the run context, never from model arguments. Argument validation uses pydantic; unknown tools and extra arguments are recorded as `error` steps. Tool output is wrapped as `<evidence_data>...</evidence_data>` JSON with a system instruction that it is untrusted data.
@@ -226,13 +226,13 @@ Real-model smoke (manual, not CI): one run per controlled case with a real key, 
 - **`INSUFFICIENT_EVIDENCE` is a capped critical failure** (see `docs/EVALUATION.md`). Rev 2 only capped `WRONG_ROOT_CAUSE` and `UNSUPPORTED_DIAGNOSIS`.
 - **Runs with no answer are not scored** (overall `null`), even if their tool calls were clean, so a run that failed early cannot look good on process metrics.
 - **Provider injection for tests** uses a FastAPI dependency (`provider_source`) instead of a module-level override. The scripted provider is only in `backend/tests/`. The real adapter is additionally exercised over HTTP against a local protocol stub in `test_http_adapter_integration.py`.
-- **Not done:** real-model run (no credentials available); evidence-ID stability for databases created before the `case_001.jsonl` rename (evidence ids hash the file name, so ids of a pre-rename `sample_checkout` row would differ from newly seeded ones; no such database existed in this workspace).
+- **Not done at the time:** real-model run (no credentials available; real-model runs were done later); evidence-ID stability for databases created before the `case_001.jsonl` rename (evidence ids hash the file name, so ids of a pre-rename `sample_checkout` row would differ from newly seeded ones; no such database existed in this workspace).
 
 ## 12. Frontend migration to Next.js (App Router, TypeScript, Tailwind)
 **Layout**
 ```
 frontend/src/app/            layout.tsx (AppProvider + AppShell), page.tsx (redirect), loading/error/not-found,
-                             incidents/[[...incidentId]], investigate/[incidentId]/[[...runId]], evaluation/[incidentId]/[[...runId]],
+                             incidents/[incidentId], agent, new, how-it-works (final build; the old paths are redirects in `next.config.ts`),
                              api/[...path]/route.ts and health/route.ts (proxy), globals.css (Tailwind + legacy component styles)
 frontend/src/components/     Client Components (AppProvider, AppShell, screens, IncidentExplorer, InvestigationStudio, EvaluationLab, RunReport, TraceView, ScoreCard, EvidenceChip)
 frontend/src/lib/            api.ts (same-origin client), nav.ts (route <-> path helpers, useNavigate)

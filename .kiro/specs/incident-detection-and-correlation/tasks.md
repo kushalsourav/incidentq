@@ -9,6 +9,6 @@ Checked items are implemented and verified (see `docs/KIRO_BUILD_LOG.md`).
 - [x] 4. Incident management: state machine, severity, services, notes, history, merge (R4)
 - [x] 5. API routers and error mapping (design API table)
 - [x] 6. Backend tests: parser, each rule, baselines, correlation, determinism, integrity, boundaries, management, merge, API, performance bounds (R6)
-- [x] 7. Next.js Detection screen, management controls, chart, nav (R5)
+- [x] 7. Next.js Detection screen, management controls, chart, nav (R5). Replaced: `/detection/:id` redirects to the incident page (alert chapter and charts). Detection configs are now v1 to v3; v3 adds streaming `metric_shift` and `can_page`.
 - [x] 8. Vitest tests for the new components; Playwright browser tests (R6)
 - [x] 9. Docs: README, build log
