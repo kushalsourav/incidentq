@@ -81,22 +81,12 @@ def list_datasets():
 _SCENARIO = __import__("re").compile(r"^[a-z0-9_]{1,40}$")
 @router.get("/api/incidents/{incident_id}/component-graph")
 def component_graph(incident_id: str):
-    """Component dependency graph of a PetShop case, read from the dataset's graph.csv. 404 for other cases."""
-    from .store import get_incident
-    inc = get_incident(incident_id)
-    path = ((inc or {}).get("provenance") or {}).get("path") or ""
-    parts = path.split("/")
-    if not inc or inc.get("source_kind") != "public-dataset" or len(parts) < 3 or parts[0] != "dataset" or not _SCENARIO.match(parts[1]):
+    """Component dependency graph of a case: a PetShop case's graph.csv, or the dependencies stored with the incident (RCAEval cases carry their system's published architecture). 404 for other cases."""
+    from .component_graph import load_incident_graph
+    graph = load_incident_graph(incident_id)
+    if not graph:
         raise HTTPException(404, "No component graph for this case")
-    f = dataset_root("petshop") / "raw" / "dataset" / parts[1] / "graph.csv"
-    if not f.is_file():
-        f = PUBLIC_DIR / "petshop_graphs" / f"{parts[1]}.csv"  # committed copy used by the demo image
-    if not f.is_file():
-        raise HTTPException(404, "The dataset's component graph has not been downloaded")
-    try:
-        return petshop.parse_graph_csv(f.read_bytes()) | {"scenario": parts[1]}
-    except petshop.InvalidEvidence as exc:
-        raise HTTPException(422, str(exc)) from exc
+    return graph
 @router.post("/api/datasets/petshop/import")
 def import_petshop(body: PetshopImportIn):
     try:

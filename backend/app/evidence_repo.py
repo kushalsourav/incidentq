@@ -28,6 +28,8 @@ def _view(row) -> dict:
             "message": row["message"], "kind": row["kind"], "source": f"{row['source_alias']}:{row['source_line']}"}
 
 
+def _record_view(rec) -> dict:
+    return {"id": rec["id"], "timestamp": rec["as_of"], "service": rec["scope"], "level": "INFO", "message": rec["message"], "kind": "search", "source": "search:0"}
 def _escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -60,7 +62,35 @@ class SqliteEvidenceRepository:
     def get(self, incident_id, evidence_id):
         with connect() as conn:
             row = conn.execute(f"SELECT {_COLUMNS} FROM evidence WHERE incident_id = ? AND id = ?", (incident_id, evidence_id)).fetchone()
-        return _view(row) if row else None
+            if row is None:
+                rec = conn.execute("SELECT * FROM search_records WHERE incident_id = ? AND id = ?", (incident_id, evidence_id)).fetchone()
+                return _record_view(rec) if rec else None
+        return _view(row)
+    def record_empty_search(self, incident_id, *, query=None, service=None, level=None, since=None, until=None):
+        """A search that found nothing is itself evidence of absence: it is stored (once per question and moment) under an id the answer may cite.
+        The moment is the latest time in the data that had arrived, so the same question on the same data gives the same record, and a stream that has grown gives a new one."""
+        import hashlib
+        from datetime import datetime, timezone
+        from .ingestion import redact
+        scope = service or "all services"
+        asked = []
+        if query:
+            asked.append(redact(query)[:80])
+        if level:
+            asked.append(f"{level.upper()} records")
+        if since:
+            asked.append(f"since {since}")
+        if until:
+            asked.append(f"until {until}")
+        description = ", ".join(asked) or "any record"
+        with connect() as conn:
+            as_of = conn.execute("SELECT MAX(ts_utc) AS t FROM evidence WHERE incident_id = ? AND ts_utc IS NOT NULL AND kind != 'structure'", (incident_id,)).fetchone()["t"]
+            message = f"search in {scope} for {description}: 0 results" + (f" at {as_of}" if as_of else "")
+            rid = "srch_" + hashlib.sha256(f"{incident_id}|{message}".encode("utf-8")).hexdigest()[:20]
+            conn.execute("INSERT OR IGNORE INTO search_records (id, incident_id, created_at, scope, description, as_of, message) VALUES (?,?,?,?,?,?,?)",
+                         (rid, incident_id, datetime.now(timezone.utc).isoformat(), scope, description, as_of, message))
+            rec = conn.execute("SELECT * FROM search_records WHERE id = ?", (rid,)).fetchone()
+        return _record_view(rec)
 
     def list_services(self, incident_id):
         with connect() as conn:

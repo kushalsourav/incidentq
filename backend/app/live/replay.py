@@ -159,7 +159,7 @@ def start(dataset: str, issue: str | None, speed: float, scenario: str | None = 
     rid = f"replay_{uuid.uuid4().hex[:12]}"
     new_id = f"live_{uuid.uuid4().hex[:12]}"
     # Agents never read provenance, but the record still carries only what the screen needs: no split, no label note, no target.
-    keep = ("dataset", "upstream", "commit", "path", "license", "citation", "authentic")
+    keep = ("dataset", "upstream", "commit", "path", "license", "citation", "authentic", "system", "architecture")
     prov = {**{k: v for k, v in source["provenance"].items() if k in keep}, "replay_of": source["id"], "live_replay": rid}
     from .. import catalog
     entry = catalog.by_id(source["id"])

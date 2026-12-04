@@ -45,6 +45,7 @@ export function EvolutionTree({ versions, sections, onPick }: { versions: AgentV
         const step = 0.35
         return <li key={v.version} className="flex shrink-0 items-stretch max-[839px]:flex-col">
           {prev && <motion.div className="flex w-52 shrink-0 flex-col justify-center gap-2 px-3 max-[839px]:w-full max-[839px]:py-3" initial={reduce ? false : { opacity: 0 }} animate={inView || reduce ? { opacity: 1 } : { opacity: 0 }} transition={{ delay: i * step - 0.1, duration: dur.medium2 }}>
+            <div className="text-center text-label-m text-on-surface">What {v.version} added over {prev.version}</div>
             <div className="flex flex-wrap justify-center gap-1">{changes.length ? changes.map(c => <span key={c.text} className="inline-flex items-center gap-1 rounded-sm border border-outline-variant px-2 py-1 text-label-m text-on-surface-variant"><Icon name={c.icon} size={16} />{c.text}</span>) : <span className="text-label-s text-on-surface-variant">No difference in the version files</span>}</div>
             <div className="relative flex items-center" aria-hidden>
               <motion.div className="h-0.5 flex-1 origin-left bg-outline max-[839px]:hidden" initial={reduce ? false : { scaleX: 0 }} animate={inView || reduce ? { scaleX: 1 } : { scaleX: 0 }} transition={{ delay: i * step - 0.05, duration: dur.long1, ease: ease.emphasized }} />

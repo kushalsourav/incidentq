@@ -61,7 +61,6 @@ export function ShowView({ shiftId, readOnly, note, onRunAgain, runAgainBusy }: 
     {note && <Banner icon={<Icon name="history" />}>{note}</Banner>}
     <div className="flex flex-wrap items-center gap-2">
       {(finished || !!paced) && !note && <UiChip icon={<Icon name="history" size={16} />}>Replay of a saved batch</UiChip>}
-      <UiChip>Real AWS data (public PetShop dataset)</UiChip>
       {finished && <Button variant="tonal" icon={<Icon name="replay" size={18} />} onClick={() => setPaced(p => (p ? null : 6))}>{paced ? 'Show the final picture' : 'Replay it step by step'}</Button>}
       {finished && !readOnly && onRunAgain && <Button variant="filled" icon={<Icon name="play_arrow" size={18} />} disabled={runAgainBusy} onClick={onRunAgain}>Run a new one</Button>}
       {live && !readOnly && <Button variant="text" onClick={() => stopShift(shiftId).then(reload)}>Stop after this step</Button>}

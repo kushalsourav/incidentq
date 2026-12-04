@@ -85,7 +85,7 @@ export function useCaseFlow(incident: Incident | undefined, shared: Shared): Cas
         return o.kind === 'proven' || o.kind === 'declined'
       })
       const values: Partial<Record<NodeId, string>> = {
-        data: `${plural(incident.event_count, 'row')}, ${kindLabel(caseKind(incident)).replace(' (public PetShop dataset)', '')}`,
+        data: `${plural(incident.event_count, 'row')}, ${kindLabel(caseKind(incident), incident)}`,
         detector: latestDet ? `${plural(latestDet.anomaly_count, 'anomaly', 'anomalies')} flagged` : 'No detection saved',
         investigator: run ? `${run.agent_config_version}, ${plural(replay?.steps.length ?? 0, 'tool call')}` : 'No saved run',
         tools: tools.length ? tools.map(toolName).slice(0, 2).join(', ') + (tools.length > 2 ? `, +${tools.length - 2}` : '') : 'None used',

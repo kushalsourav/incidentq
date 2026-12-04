@@ -8,7 +8,7 @@ import { prettyComponent } from './cases'
 import { fmtClock } from './fmt'
 import { isDecisive, storyAt } from './investigation'
 import type { Replay } from './replay'
-import { fmtRatio, sig2 } from './symptom'
+import { fmtRatio, metricKind, metricWord, sig2 } from './symptom'
 export type CauseFacts = { component: string; metric: string; ratio: number; direction: 'up' | 'down'; onset: string | null }
 const rowsOf = (r: Record<string, unknown>): Record<string, unknown>[] => (Array.isArray(r.rows) ? r.rows : []) as Record<string, unknown>[]
 const idsOfRow = (row: Record<string, unknown>): string[] => [
@@ -34,14 +34,14 @@ export function causeFacts(answer: Answer | null | undefined, replay: Replay): C
   const { row } = best
   return { component: String(row.component), metric: String(row.metric ?? ''), ratio: Number(row.ratio), direction: row.direction === 'down' ? 'down' : 'up', onset: typeof row.onset === 'string' ? row.onset : null }
 }
-const kindOf = (metric: string): 'latency' | 'errors' | 'availability' | 'other' => { const m = metric.toLowerCase(); return m.startsWith('latency') || m.startsWith('duration') ? 'latency' : m.startsWith('error') ? 'errors' : m.includes('availab') || m.includes('success') ? 'availability' : 'other' }
+const kindOf = (metric: string) => metricKind(metric)
 function happened(name: string, f: CauseFacts): string {
   const at = f.onset ? ` at ${fmtClock(f.onset)} UTC` : ''
   switch (kindOf(f.metric)) {
     case 'latency': return f.direction === 'up' ? `${name} slowed down ${fmtRatio(f.ratio)}${at}` : `${name} got faster${at}`
     case 'errors': return f.direction === 'up' ? `${name} had ${fmtRatio(f.ratio)} more errors${at}` : `${name} had fewer errors${at}`
     case 'availability': return f.direction === 'down' ? `${name} lost ${Math.round((1 - f.ratio) * 100)}% of its availability${at}` : `${name} availability recovered${at}`
-    default: return `${name} ${f.metric.split('.')[0]} changed ${fmtRatio(Math.max(f.ratio, 1 / f.ratio))}${at}`
+    default: return `${name} ${metricWord(f.metric)} ${f.direction === 'up' ? 'rose' : 'fell'} ${fmtRatio(Math.max(f.ratio, 1 / f.ratio))}${at}`
   }
 }
 const withIt = (metric: string | null | undefined) => { const k = kindOf(metric ?? ''); return k === 'errors' ? 'had errors with it' : k === 'availability' ? 'lost availability with it' : 'slowed down with it' }

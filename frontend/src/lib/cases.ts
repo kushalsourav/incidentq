@@ -4,7 +4,7 @@
  */
 import { api, type Evaluation, type Evidence, type Incident, type Run, type TimeSeries, type EvidencePage } from './api'
 import { classifyRun, type Outcome } from './outcome'
-import { analyseSeries, symptomHeadline, symptomSeries } from './symptom'
+import { analyseSeries, metricWord, symptomHeadline, symptomSeries } from './symptom'
 
 export type CaseKind = 'real' | 'training' | 'other'
 export const REAL_LABEL = 'Real AWS data (public PetShop dataset)'
@@ -12,9 +12,68 @@ export const TRAINING_LABEL = 'Training case'
 export const PETSHOP_CITATION = 'Hardt, Orchard, Blöbaum, Kirschbaum, Kasiviswanathan (2024). The PetShop Dataset: Finding Causes of Performance Issues across Microservices. CLeaR 2024, PMLR 236:957-978. CC-BY-4.0.'
 
 export function caseKind(i: Pick<Incident, 'source_kind' | 'provenance'>): CaseKind {
-  if (i.source_kind === 'public-dataset' && (i.provenance?.dataset ?? '').toLowerCase().includes('petshop')) return 'real'
+  if (i.source_kind === 'public-dataset' && ['petshop', 'rcaeval'].some(d => (i.provenance?.dataset ?? '').toLowerCase().includes(d))) return 'real'  // public metric data with an alert; datasetInfo says which dataset
   if (i.source_kind === 'controlled-synthetic') return 'training'
   return 'other'
+}
+export type DatasetKey = 'petshop' | 'rcaeval' | 'loghub' | 'example' | 'upload' | 'outage'
+/** Which dataset an incident comes from, read from its own provenance (a live copy keeps its source's). */
+export function datasetKey(i: Pick<Incident, 'source_kind' | 'provenance'>): DatasetKey {
+  if (i.source_kind === 'controlled-synthetic') return 'example'
+  if (i.source_kind === 'public-report') return 'outage'
+  const d = (i.provenance?.dataset ?? '').toLowerCase()
+  if (i.source_kind === 'public-dataset') return d.includes('rcaeval') ? 'rcaeval' : d.includes('loghub') ? 'loghub' : 'petshop'
+  return 'upload'
+}
+export type DatasetInfo = {
+  key: DatasetKey
+  /** The chip: where this data comes from, with its licence. */
+  chip: string
+  /** The full reference, or null for data that has none. */
+  citation: string | null
+  /** The data's name inside a sentence ("the PetShop dataset"). */
+  name: string
+  /** Why the shaded band on a chart is where it is, or null when the case has no recorded alert time. */
+  bandNote: string | null
+  /** Where the service map comes from, or null when the case has none. */
+  mapNote: string | null
+}
+const CITATIONS = {
+  rcaeval: 'Pham, Zhang, Ha, Salim, Zhang (2025). RCAEval: A Benchmark for Root Cause Analysis of Microservice Systems with Telemetry Data. WWW 2025 Companion. CC BY 4.0.',
+  loghub: 'Zhu, He, He, Liu, Lyu (2023). Loghub: A Large Collection of System Log Datasets for AI-driven Log Analytics. ISSRE 2023. Free for research and academic use.',
+}
+/** The provenance of an incident, in words, from the incident's own dataset: chip, reference, and the notes that belong to that dataset only. */
+export function datasetInfo(i: Pick<Incident, 'source_kind' | 'provenance'>): DatasetInfo {
+  const key = datasetKey(i)
+  const prov = i.provenance
+  const cited = Array.isArray(prov?.citation) ? prov?.citation[0] : prov?.citation
+  const arch = prov?.architecture?.source ? prov.architecture.source.replace('https://github.com/', '') : null
+  switch (key) {
+    case 'petshop': return { key, chip: REAL_LABEL, citation: PETSHOP_CITATION, name: 'the PetShop dataset', bandNote: 'The shaded band is the dataset\'s own anomaly time.', mapNote: 'The service map is the dataset\'s own recorded dependency graph.' }
+    case 'rcaeval': return { key, chip: 'RCAEval (Pham et al., WWW 2025), CC BY 4.0', citation: CITATIONS.rcaeval, name: 'RCAEval', bandNote: 'The shaded band is when the alert fired: a few readings after the fault was started, as the dataset records it.',
+      mapNote: `The service map is ${prov?.system ?? 'the system'}'s published architecture${arch ? ` (${arch})` : ''}; RCAEval does not ship one.` }
+    case 'loghub': return { key, chip: 'LogHub (Zhu et al., ISSRE 2023), free for research and academic use', citation: typeof cited === 'string' && cited ? cited : CITATIONS.loghub, name: 'LogHub', bandNote: null, mapNote: null }
+    case 'example': return { key, chip: TRAINING_LABEL, citation: null, name: 'this training case', bandNote: null, mapNote: null }
+    case 'outage': return { key, chip: 'Public outage', citation: null, name: 'the provider\'s updates', bandNote: null, mapNote: null }
+    default: return { key, chip: 'Your own system', citation: null, name: 'your data', bandNote: null, mapNote: null }
+  }
+}
+/** How often a case's metrics were read, from the data itself: "about 12 seconds apart" / "5 minutes apart". null when no series has three readings. */
+export function readingGap(ts: TimeSeries | null): { gapMs: number; readings: number; text: string } | null {
+  let best: { at: string }[] | null = null
+  for (const m of ts?.metrics ?? []) if (m.points.length >= 3 && (!best || m.points.length > best.length)) best = m.points
+  if (!best) return null
+  const t = best.map(p => Date.parse(p.at)).filter(Number.isFinite).sort((a, b) => a - b)
+  if (t.length < 3) return null
+  const gaps = t.slice(1).map((x, k) => x - t[k]).filter(g => g > 0).sort((a, b) => a - b)
+  const gapMs = gaps[Math.floor(gaps.length / 2)] ?? 0
+  if (!gapMs) return null
+  return { gapMs, readings: t.length, text: fmtGap(gapMs) }
+}
+/** "12 seconds", "1 minute", "5 minutes". */
+export function fmtGap(ms: number): string {
+  const s = Math.round(ms / 1000)
+  return s < 90 ? `${s} second${s === 1 ? '' : 's'}` : s % 60 === 0 ? `${s / 60} minute${s === 60 ? '' : 's'}` : `${Math.round(s / 60)} minutes`
 }
 /** "High traffic, issue 3": which fault-injection run of the dataset this case is. Empty for other cases. */
 export function caseVariant(i: Pick<Incident, 'provenance'>): string {
@@ -24,7 +83,7 @@ export function caseVariant(i: Pick<Incident, 'provenance'>): string {
   return `${name[0].toUpperCase()}${name.slice(1)}${m[2] ? ' ' + m[2] : ''}, issue ${m[3]}`
 }
 /** Short case name for lists built from the stored title (no evidence lookup): "Latency spike on PetSite, High traffic 3, issue 2". */
-const pageWord = (metric: string) => (/^(latency|duration)/i.test(metric) ? 'latency' : /^error/i.test(metric) ? 'errors' : /availab|success/i.test(metric) ? 'availability' : metric.split('.')[0])
+const pageWord = metricWord
 /** "PetSite latency went abnormal at 12:20 UTC": the page of a streamed case, in neutral words. */
 export function pageTitle(page: { service: string; metric: string; at: string | null }): string {
   return `${prettyComponent(page.service)} ${pageWord(page.metric)} went abnormal${page.at ? ` at ${page.at.slice(11, 16)} UTC` : ''}`
@@ -38,7 +97,7 @@ export function listTitle(i: Pick<Incident, 'title' | 'source_kind' | 'provenanc
   const headline = METRIC_WORDS[m[2].toLowerCase()]?.[0] ?? `${m[2]} anomaly`
   return `${headline} on ${prettyComponent(m[1])}, ${caseVariant(i).toLowerCase()}`
 }
-export const kindLabel = (k: CaseKind, i?: Pick<Incident, 'source_kind'>) => k === 'real' ? REAL_LABEL : k === 'training' ? TRAINING_LABEL : i?.source_kind === 'public-report' ? 'Public outage' : 'Your own system'
+export const kindLabel = (k: CaseKind, i?: Pick<Incident, 'source_kind' | 'provenance'>) => i ? datasetInfo(i).chip : k === 'real' ? REAL_LABEL : k === 'training' ? TRAINING_LABEL : 'Your own system'
 
 // ---------- outcome of a saved investigation (see ./outcome) ----------
 export { classifyRun, classifyBenchmarkCase, isGood, moveOf, OUTCOME_WORDS, CRITICAL_CODES, type Outcome, type OutcomeKind } from './outcome'
@@ -163,6 +222,6 @@ async function buildCaseSummary(incident: Incident): Promise<CaseSummary> {
   const symptom = (ps ? symptomHeadline(ps.metric, series, prettyComponent(ps.node)) : null) ?? ps?.text ?? (page ? pageTitle(page) : incident.title)
   const all = servicesOf(ts)
   const at = alert ? Date.parse(alert.ts_utc ?? alert.timestamp ?? '') : page?.at ? Date.parse(page.at) : NaN
-  return { symptom, services: ps ? [ps.node] : all, componentCount: ps ? all.length : null, start: ts?.start ?? incident.created_at, signal: pagedPoints && pagedPoints.length >= 2 ? { values: [...pagedPoints].sort((a, b) => a.at.localeCompare(b.at)).map(p => p.value), label: `${prettyComponent(page!.service)} ${pageWord(page!.metric)}` } : caseSignal(ts),
+  return { symptom, services: ps ? [ps.node] : all, componentCount: ps ? all.length : null, start: ts?.data_start ?? ts?.start ?? null, signal: pagedPoints && pagedPoints.length >= 2 ? { values: [...pagedPoints].sort((a, b) => a.at.localeCompare(b.at)).map(p => p.value), label: `${prettyComponent(page!.service)} ${pageWord(page!.metric)}` } : caseSignal(ts),
     outcome: classifyRun(picked, picked ? evals[picked.id] ?? null : null), runs, evals, symptomAt: Number.isFinite(at) ? at : null, symptomNode: ps?.node ?? null, symptomMetric: ps?.metric ?? null, alertRow: alert ?? null }
 }

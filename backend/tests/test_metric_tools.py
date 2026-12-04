@@ -118,16 +118,16 @@ def incident(client):
     })
 
 
-def test_rank_orders_by_size_then_earliest_onset_and_includes_drops(incident):
+def test_rank_orders_by_earliest_onset_then_size_and_includes_drops(incident):
     res = ToolRegistry(incident).execute("rank_metric_changes", {})
     rows = res.data["rows"]
-    assert [(r["component"], r["direction"]) for r in rows] == [("early", "up"), ("late", "up"), ("avail", "down"), ("front", "up")]
+    assert [(r["component"], r["direction"]) for r in rows] == [("early", "up"), ("avail", "down"), ("front", "up"), ("late", "up")]
     assert res.data["series_compared"] == 5 and res.data["series_changed"] == 4 and res.data["count"] == 4
     first = rows[0]
     assert set(first) == {"component", "metric", "onset", "baseline", "peak", "peak_at", "ratio", "direction", "points",
                           "baseline_evidence_ids", "onset_evidence_id", "peak_evidence_id"}
     assert first["onset"] == _iso(1) and first["baseline"] == 1 and first["peak"] == 6 and first["ratio"] == 6
-    assert rows[2]["ratio"] == pytest.approx(0.4)
+    assert rows[1]["ratio"] == pytest.approx(0.4)
 
 
 def test_rank_ids_are_real_incident_evidence_of_the_points_used(incident):

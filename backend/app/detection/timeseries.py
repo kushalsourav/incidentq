@@ -29,7 +29,9 @@ def bucketize(rows: list[dict], bucket_seconds: int, max_buckets: int = MAX_BUCK
     logs = [(r, _epoch(r.get("ts_utc"))) for r in rows if (r.get("kind") or "log") != "metric"]
     metrics = [(r, _epoch(r.get("ts_utc"))) for r in rows if r.get("kind") == "metric"]
     timed_logs = [(r, t) for r, t in logs if t is not None]
-    out: dict = {"bucket_seconds": bucket_seconds, "start": None, "end": None, "buckets": [], "services": [], "metrics": [],
+    stamps = [t for _, t in logs + metrics if t is not None]  # the data's own time span, from logs and metrics alike (not when it was imported or replayed)
+    out: dict = {"bucket_seconds": bucket_seconds, "start": None, "end": None, "data_start": _iso(min(stamps)) if stamps else None, "data_end": _iso(max(stamps)) if stamps else None,
+                 "buckets": [], "services": [], "metrics": [],
                  "untimed_log_events": len(logs) - len(timed_logs), "untimed_metric_points": sum(1 for _, t in metrics if t is None)}
     if timed_logs:
         first, last = int(min(t for _, t in timed_logs) // bucket_seconds), int(max(t for _, t in timed_logs) // bucket_seconds)

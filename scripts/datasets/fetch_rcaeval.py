@@ -2,6 +2,8 @@
 """Download RCAEval (Zenodo record 14504481, CC BY 4.0) and extract only the cases listed in rcaeval_cases.json into datasets/external/rcaeval/raw/cases/ (git-ignored).
 The two zip files are large (RE1 390 MB, RE3 534 MB). Each is checked against the size and MD5 that the Zenodo record lists, and a download that does not match is refused.
 Files that would reveal the answer to the investigator are never extracted (root_cause.txt, the metric plots, the traces).
+When the cases are extracted, the two zip files are deleted (about 900 MB); only the files of the listed cases stay. Pass --keep-zips to keep them.
+A run where every case is already extracted downloads nothing.
 Source: Pham et al., RCAEval, WWW 2025 Companion. https://github.com/phamquiluan/RCAEval
 """
 from __future__ import annotations
@@ -37,6 +39,7 @@ def download(name: str, want: dict, raw: Path) -> Path:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--dest", type=Path, default=DEST)
+    ap.add_argument("--keep-zips", action="store_true", help="keep RE1.zip and RE3.zip after extracting the cases")
     args = ap.parse_args()
     spec = json.loads((HERE / "rcaeval_cases.json").read_text())
     raw = args.dest / "raw"
@@ -44,10 +47,13 @@ def main() -> int:
     zips: dict[str, zipfile.ZipFile] = {}
     for case in spec["cases"]:
         name = case["zip"]
+        out = raw / "cases" / case["id"]
+        if (out / "inject_time.txt").exists() and any((out / f).exists() for f in KEEP - {"inject_time.txt"}):
+            print(f"{case['id']}: already extracted")
+            continue
         if name not in zips:
             zips[name] = zipfile.ZipFile(download(name, spec["files"][name], raw))
         z = zips[name]
-        out = raw / "cases" / case["id"]
         out.mkdir(parents=True, exist_ok=True)
         got = 0
         for member in z.namelist():
@@ -55,6 +61,13 @@ def main() -> int:
                 (out / member.rsplit("/", 1)[-1]).write_bytes(z.read(member))
                 got += 1
         print(f"{case['id']}: {got} files")
+    for z in zips.values():
+        z.close()
+    if not args.keep_zips:
+        for name in spec["files"]:
+            if (raw / name).exists():
+                (raw / name).unlink()
+                print(f"{name}: deleted (the cases are extracted)")
     (args.dest / "fetch_record.json").write_text(json.dumps({"record": spec["record"], "doi": spec["doi"], "files": spec["files"], "cases": [c["id"] for c in spec["cases"]]}, indent=2))
     return 0
 if __name__ == "__main__":

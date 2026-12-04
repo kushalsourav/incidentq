@@ -52,7 +52,7 @@ export function headline(title: string, base: string, cand: string, baseB?: Benc
   if (!baseB || !candB) return ''
   const n = candB.cases.length
   const what = hasDeclines(baseB) || hasDeclines(candB) ? 'the right answer' : 'the right cause'
-  let s = `${title}: ${cand} found ${what} in ${rightCount(candB)} of ${n} (${base}: ${rightCount(baseB)} of ${n}).`
+  let s = `${title}: ${cand} found ${what} in ${rightCount(candB)} of ${n}, ${base} in ${rightCount(baseB)} of ${n}.`
   const d = ranOut(baseB) - ranOut(candB)
   if (d > 0) s += ` ${cand} now answers instead of running out of steps in ${d} ${d === 1 ? 'case' : 'cases'}.`
   else if (d < 0) s += ` ${cand} stopped without an answer in ${-d} more ${d === -1 ? 'case' : 'cases'}.`

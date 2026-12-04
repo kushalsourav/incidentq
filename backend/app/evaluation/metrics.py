@@ -99,6 +99,9 @@ def retrieved_ids(run: dict) -> set[str]:
     return out
 
 
+ABSENCE_PREFIX = "srch_"  # the record of a search that found nothing (see evidence_repo.record_empty_search)
+def is_absence(evidence_id: str) -> bool:
+    return evidence_id.startswith(ABSENCE_PREFIX)
 def valid_citation(evidence_id: str, incident_ids: set[str], retrieved: set[str]) -> tuple[bool, str | None]:
     if evidence_id not in incident_ids:
         return False, "not_in_incident"
@@ -147,7 +150,8 @@ def citation_integrity(run, label, incident_ids, retrieved) -> tuple[dict, list[
 
 
 def _valid_root_ids(answer, incident_ids, retrieved) -> list[str]:
-    return [e for e in answer.get("root_cause_evidence_ids", []) if valid_citation(e, incident_ids, retrieved)[0]]
+    """A cause rests on something that was observed. A search that found nothing can back a claim that something is missing, never the cause itself."""
+    return [e for e in answer.get("root_cause_evidence_ids", []) if valid_citation(e, incident_ids, retrieved)[0] and not is_absence(e)]
 
 
 def unsupported_diagnosis_failure(run, incident_ids, retrieved) -> list[dict]:
@@ -180,7 +184,8 @@ def evidence_support(run, label, incident_ids, retrieved, min_recall: float) -> 
 
 def unsupported_claim_rate(run, label, incident_ids, retrieved) -> tuple[dict, list[dict]]:
     crit = ("Share of claims (root cause, claims, supported hypotheses) that have at least one valid citation: an id in the incident that a tool returned in this run. "
-            "A recorded connection counts too: the component lookup returns the dataset's graph edges as evidence ids, so a claim about what is connected can cite the edge it looked up. All must be supported to pass.")
+            "A recorded connection counts too: the component lookup returns the dataset's graph edges as evidence ids, so a claim about what is connected can cite the edge it looked up. "
+            "A search that found nothing counts for a claim that something does not exist, but never for the cause itself. All must be supported to pass.")
     answer = run["answer"]
     if answer is None:
         return metric("unsupported_claim_rate", NA, crit, details={"note": "Run produced no answer."}), []
@@ -191,7 +196,8 @@ def unsupported_claim_rate(run, label, incident_ids, retrieved) -> tuple[dict, l
     items += [(f"hypothesis:{i}", h.get("evidence_ids", [])) for i, h in enumerate(answer.get("hypotheses", [])) if h.get("stance") == "supported"]
     if not items:
         return metric("unsupported_claim_rate", NA, crit, details={"note": "No claims to check."}), []
-    unsupported = [ref for ref, ids in items if not any(valid_citation(e, incident_ids, retrieved)[0] for e in ids)]
+    positive = {"root_cause"} | {ref for ref, _ in items if ref.startswith("hypothesis:")}  # a cause and a supported hypothesis need an observation; a claim may rest on an absence
+    unsupported = [ref for ref, ids in items if not any(valid_citation(e, incident_ids, retrieved)[0] and not (ref in positive and is_absence(e)) for e in ids)]
     value = 1 - len(unsupported) / len(items)
     return metric("unsupported_claim_rate", FAIL if unsupported else PASS, crit, value, {"claims_checked": len(items), "unsupported": unsupported}), []
 

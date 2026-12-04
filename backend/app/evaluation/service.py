@@ -23,7 +23,8 @@ class EvaluationError(Exception):
 def _incident_evidence(incident_id: str) -> tuple[set[str], dict[tuple[str, int], str]]:
     with connect() as conn:
         rows = conn.execute("SELECT id, source_alias, source_line FROM evidence WHERE incident_id=?", (incident_id,)).fetchall()
-    return {r["id"] for r in rows}, {(r["source_alias"], r["source_line"]): r["id"] for r in rows}
+        searches = conn.execute("SELECT id FROM search_records WHERE incident_id=?", (incident_id,)).fetchall()  # searches that found nothing: citable, never a label target
+    return {r["id"] for r in rows} | {r["id"] for r in searches}, {(r["source_alias"], r["source_line"]): r["id"] for r in rows}
 
 
 def _resolve_label(label: Label, line_map: dict) -> dict:

@@ -11,21 +11,18 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 from ..benchmark_dir import EXTERNAL_DIR, REPO
-from ..ingestion import InvalidEvidence, insert_incident, make_record
-from ..store import get_incident
+from ..ingestion import InvalidEvidence, append_evidence, insert_incident, make_record
+from ..store import connect, get_incident
 DATASET = "rcaeval"
 UPSTREAM = "https://github.com/phamquiluan/RCAEval"
 LICENSE = "CC-BY-4.0"
 CASES_FILE = REPO / "scripts" / "datasets" / "rcaeval_cases.json"
 SPLIT_FOR = {"dev": "dev", "heldout": "heldout"}
-# The systems' own published architectures: who calls whom. Structure, not cause.
-GRAPHS = {
-    "Online Boutique": [("frontend", s) for s in ("adservice", "cartservice", "checkoutservice", "currencyservice", "productcatalogservice", "recommendationservice", "shippingservice")]
-    + [("checkoutservice", s) for s in ("cartservice", "currencyservice", "emailservice", "paymentservice", "productcatalogservice", "shippingservice")]
-    + [("recommendationservice", "productcatalogservice"), ("cartservice", "redis")],
-    "Sock Shop": [("front-end", s) for s in ("catalogue", "carts", "orders", "user")] + [("orders", s) for s in ("carts", "user", "payment", "shipping")]
-    + [("carts", "carts-db"), ("catalogue", "catalogue-db"), ("orders", "orders-db"), ("user", "user-db"), ("front-end", "session-db"), ("shipping", "rabbitmq"), ("rabbitmq", "queue-master")],
-}
+# The systems' own published architectures (Online Boutique, Sock Shop, Train Ticket): who calls whom, read from their source repositories at pinned commits
+# by scripts/datasets/extract_architectures.py. Structure, not cause.
+ARCH_FILE = REPO / "scripts" / "datasets" / "architectures.json"
+def architecture(system: str) -> dict | None:
+    return json.loads(ARCH_FILE.read_text()).get(system)
 MAX_LOGS = 400
 LOG_PATTERN = re.compile(r"error|exception|fail|panic|timeout|refused|\bwarn\b", re.IGNORECASE)
 def _iso(seconds: float) -> str:
@@ -84,13 +81,19 @@ def log_records(path: Path, start: float, end: float) -> list[dict]:
             out.append(make_record(message=row[3], service=row[2], level=level, timestamp=_iso(t), kind="log", attributes={"container": row[2]},
                                    source_file="logs.csv", source_line=line_no))
     return out
+def edges_for(system: str, services: set[str]) -> list[tuple[str, str]]:
+    """The published edges between components that are present in this case's data, under the names the dataset uses."""
+    arch = architecture(system)
+    if not arch:
+        return []
+    alias = arch.get("aliases", {})
+    return [(alias.get(s, s), alias.get(d, d)) for s, d in arch["edges"] if alias.get(s, s) in services and alias.get(d, d) in services]
 def structure_records(system: str, services: set[str]) -> list[dict]:
     out = []
-    for i, (src, dst) in enumerate(GRAPHS.get(system, []), start=1):
-        if src in services and dst in services:
-            out.append(make_record(message=f"Recorded dependency: {src} -> {dst} (the system's published architecture; structure, not cause)", service=src, level="INFO",
-                                   timestamp=None, kind="structure", attributes={"source": src, "target": dst, "system": system}, source_file="graph.csv", source_line=1_000_000 + i,
-                                   external_id=f"structure:{src}->{dst}"))
+    for i, (src, dst) in enumerate(edges_for(system, services), start=1):
+        out.append(make_record(message=f"Recorded dependency: {src} -> {dst} (the system's published architecture; structure, not cause)", service=src, level="INFO",
+                               timestamp=None, kind="structure", attributes={"source": src, "target": dst, "system": system}, source_file="graph.csv", source_line=1_000_000 + i,
+                               external_id=f"structure:{src}->{dst}"))
     return out
 def build_manifest(case: dict, spec: dict, evidence_file: str) -> dict:
     rc = case["root_service"]
@@ -125,12 +128,20 @@ def import_rcaeval(root: Path | None = None, manifests_dir: Path | None = None) 
                                        attributes={"origin": "the system's user-facing service"}, source_file="target.json", source_line=1))
             records += structure_records(case["system"], services)
             (manifests_dir / f"{iid}_manifest.json").write_text(json.dumps(build_manifest(case, spec, str(Path("..") / "raw" / "cases" / iid / "inject_time.txt")), indent=2))
-            if get_incident(iid):
+            arch = architecture(case["system"])
+            provenance = {"dataset": DATASET, "upstream": UPSTREAM, "commit": spec["doi"], "path": case["path"], "license": LICENSE, "citation": spec["citation"],
+                          "authentic": True, "labels": "root-cause label available to the evaluator only", "split": SPLIT_FOR[case["split"]], "system": case["system"],
+                          "architecture": {"source": arch["source"], "commit": arch["commit"]} if arch else None}
+            if get_incident(iid):  # already imported: add the architecture's edges that are missing (the rest keep their ids) and record where the service map comes from
+                structure = [r for r in records if r["kind"] == "structure"]
+                append_evidence(iid, structure)
+                with connect() as conn:
+                    row = conn.execute("SELECT provenance_json FROM incidents WHERE id=?", (iid,)).fetchone()
+                    merged = {**json.loads((row["provenance_json"] if row else None) or "{}"), "architecture": provenance["architecture"]}
+                    conn.execute("UPDATE incidents SET provenance_json=? WHERE id=?", (json.dumps(merged, sort_keys=True), iid))
                 skipped.append(iid)
                 continue
             title = f"{case['system']} incident (RCAEval {case['dataset_part']})"
-            provenance = {"dataset": DATASET, "upstream": UPSTREAM, "commit": spec["doi"], "path": case["path"], "license": LICENSE, "citation": spec["citation"],
-                          "authentic": True, "labels": "root-cause label available to the evaluator only", "split": SPLIT_FOR[case["split"]], "system": case["system"]}
             insert_incident(title, "public-dataset", records, iid, provenance)
             created.append(iid)
         except (InvalidEvidence, OSError, ValueError, KeyError) as exc:

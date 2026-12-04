@@ -3,7 +3,7 @@
  * actually loaded for this case. Label text (the case's known answer) is never included.
  */
 import type { Anomaly, DetectionResult, Evaluation, Evidence, Incident, Run } from './api'
-import { kindLabel, type CaseKind } from './cases'
+import { datasetInfo, kindLabel, type CaseKind } from './cases'
 import { fmtClock, fmtDate, listJoin } from './fmt'
 import { CHECKS, checkResult, type Verdict } from './judge'
 import type { Replay } from './replay'
@@ -65,14 +65,14 @@ export function buildPostmortem(i: PostmortemInput): { sections: PmSection[]; ma
     if (ev.verification_status === 'unverified') verification.push({ type: 'li', text: 'The root cause was not checked against a known answer for this case, so its accuracy is unverified.' })
   } else verification.push({ type: 'li', text: 'This run has not been checked by the referee yet.' })
   if (a) verification.push({ type: 'li', text: `Confidence of ${Math.round((a.confidence ?? 0) * 100)}% is the model’s own estimate and has not been verified.` })
-  verification.push({ type: 'li', text: i.kind === 'real' ? 'Data: real AWS metrics from the public PetShop dataset.' : i.kind === 'training' ? 'Data: a synthetic training case, not production telemetry.' : 'Data: imported by the user.' })
+  verification.push({ type: 'li', text: i.kind === 'real' ? `Data: real metrics. ${datasetInfo(i.incident).chip}.` : i.kind === 'training' ? 'Data: a synthetic training case, not production telemetry.' : 'Data: imported by the user.' })
   verification.push({ type: 'li', text: 'Time order and correlation are not causation.' })
   if (unresolved) verification.push({ type: 'li', text: `${unresolved} cited reference${unresolved === 1 ? '' : 's'} could not be matched to an evidence row and ${unresolved === 1 ? 'is' : 'are'} left out of this draft.` })
 
   const next: Block[] = (a?.next_checks ?? []).length ? a!.next_checks.map(text => ({ type: 'todo' as const, text })) : [{ type: 'p', text: 'The investigator suggested no further checks.' }]
 
   const provenance: Block[] = [
-    { type: 'li', text: `Case source: ${kindLabel(i.kind)}.` },
+    { type: 'li', text: `Case source: ${kindLabel(i.kind, i.incident)}.` },
     { type: 'li', text: `Investigation run: ${i.run.id}, saved ${fmtDate(i.run.created_at)}.` },
     { type: 'li', text: `Model: ${i.run.model_id}. Investigator version: ${i.run.agent_config_version}.` },
     { type: 'li', text: ev ? `Referee version: ${ev.evaluator_version}, scoring rules ${ev.scoring_config_version}.` : 'Referee version: not judged.' },

@@ -11,7 +11,7 @@ from typing import Any, Callable
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ..evidence_repo import EvidenceRepository, SqliteEvidenceRepository
 from ..ingestion import normalize_timestamp, redact
-from .metric_analysis import MIN_POINTS, WINDOW_RULE, Point, analyse_series, build_series, change_row, rank_key
+from .metric_analysis import MIN_POINTS, RANK_RULE, WINDOW_RULE, Point, analyse_series, build_series, change_row, rank_key
 
 MAX_RESULT_CHARS = 24000
 MAX_COMPARE_SERIES = 20
@@ -106,13 +106,13 @@ class ToolRegistry:
         self.repo = repo or SqliteEvidenceRepository()
         self._graph_loader = graph_loader
         self._tools: dict[str, tuple[str, type[_Args], Callable[[Any], ToolResult]]] = {
-            "search_evidence": ("Search this incident's evidence by text, service, level and time range. Returns at most 50 rows.", SearchArgs, self._search),
+            "search_evidence": ("Search this incident's evidence by text, service, level and time range. Returns at most 50 rows. A search that finds nothing returns a record of that search (its own evidence id, in absence_record), which can be cited for a claim that something does not exist, for example that no ERROR records exist.", SearchArgs, self._search),
             "get_evidence": ("Fetch one evidence record of this incident by id.", GetArgs, self._get),
             "list_services": ("List services in this incident with event and error counts.", NoArgs, self._list_services),
             "service_summary": ("Summarize one service's events: level counts, time span, severe evidence ids.", ServiceArgs, self._summary),
             "rank_metric_changes": (
                 "For metric evidence: rank every component's metric series (3+ points) by the size of change between a baseline and the incident window, "
-                "up or down. " + WINDOW_RULE + " Sorted by size of change, then earliest onset. Optional metric_prefix (e.g. 'latency') and limit (max 20). "
+                "up or down. " + WINDOW_RULE + " " + RANK_RULE + " Optional metric_prefix (e.g. 'latency') and limit (max 20). "
                 "Returns rows with component, metric, onset, baseline, peak, ratio, direction and the evidence ids of the points used. "
                 "It describes how numbers moved; it does not say what caused them.", RankArgs, self._rank),
             "compare_windows": (
@@ -171,8 +171,12 @@ class ToolRegistry:
         return result
 
     def _search(self, a: SearchArgs) -> ToolResult:
-        rows = self.repo.search(self.incident_id, query=a.query, service=a.service, level=a.level,
-                                since=_ts(a.since, "since"), until=_ts(a.until, "until"), limit=a.limit)
+        since, until = _ts(a.since, "since"), _ts(a.until, "until")
+        rows = self.repo.search(self.incident_id, query=a.query, service=a.service, level=a.level, since=since, until=until, limit=a.limit)
+        record = getattr(self.repo, "record_empty_search", None)
+        if not rows and record is not None:  # nothing found is a finding: it gets an id of its own, so "no ERROR records exist" can be cited
+            absence = record(self.incident_id, query=a.query, service=a.service, level=a.level, since=since, until=until)
+            return ToolResult({"count": 0, "rows": [], "absence_record": absence}, [absence["id"]])
         return ToolResult({"count": len(rows), "rows": rows}, [r["id"] for r in rows])
 
     def _get(self, a: GetArgs) -> ToolResult:
@@ -200,9 +204,11 @@ class ToolRegistry:
         prefix = (a.metric_prefix or "").lower()
         analysed = [analyse_series(c, m, pts) for (c, m), pts in series.items() if m.lower().startswith(prefix)]
         analysed = [x for x in analysed if x is not None]
+        tiny = [x for x in analysed if x.tiny]  # both levels are too small to mean anything for this kind of metric
+        analysed = [x for x in analysed if not x.tiny]
         changed = sorted((x for x in analysed if x.changed), key=rank_key)
         rows = [change_row(x) for x in changed[:a.limit]]
-        data = {"rule": WINDOW_RULE, "series_compared": len(analysed), "series_changed": len(changed),
+        data = {"rule": WINDOW_RULE + " " + RANK_RULE, "series_compared": len(analysed), "series_changed": len(changed), "series_too_small": len(tiny),
                 "count": len(rows), "rows": rows}
         if not series:
             data["note"] = "This incident has no metric evidence."

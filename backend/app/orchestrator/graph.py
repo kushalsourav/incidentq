@@ -182,11 +182,18 @@ ALARM_PREFIX = "Observed symptom"
 def _service_name(service: str | None) -> str:
     import re
     return re.sub(r"[_-]+", " ", re.sub(r"_(?:AWS::[A-Za-z:]+|client|remote)$", "", service or "the service")).strip() or "the service"
+PAGING_METRICS = ("latency", "duration", "error", "availab", "success")
+def can_page(anomaly: dict) -> bool:
+    """An alert pages on the entry service's latency, errors or availability, as a person's pager would. A change in a request count, throughput, CPU or any other reading is
+    context for the investigator, never the page. A finding with no metric (an error burst or a pattern in the logs) is about errors and may page."""
+    metric = str((anomaly.get("details") or {}).get("metric") or "").lower()
+    return not metric or metric.startswith(PAGING_METRICS) or "availab" in metric or "success" in metric
 def _neutral_alert(top: dict, entry: str | None) -> str:
     """The page in neutral words: where it fired, what went abnormal, and when. No dataset, split, issue id, target or root cause, and never "dataset target"."""
     d = top.get("details") or {}
     metric = str(d.get("metric") or "")
-    word = "latency" if metric.lower().startswith(("latency", "duration")) else "errors" if metric.lower().startswith("error") else "availability" if ("availab" in metric.lower() or "success" in metric.lower()) else metric.split(".")[0]
+    from ..investigator.metric_analysis import metric_word
+    word = metric_word(metric) if metric else ""
     at = top.get("window_start")
     if metric and word:
         return f"{_service_name(top.get('service') or entry)} {word} went abnormal" + (f" at {str(at)[11:16]} UTC" if at else "")
@@ -248,7 +255,7 @@ def detect(state: State) -> dict:
             emit("health_changed", "detect", at=snap["services"][0]["at"] if snap["services"] else None, counts=snap["counts"], first_to_change=snap["first_to_change"], changed_together=snap["changed_together"],
                  services=[{k: s[k] for k in ("service", "status", "metric", "value", "baseline", "ratio", "first_changed_at")} for s in (changed if prev_status_sent["n"] else snap["services"])][:60])
             prev_status_sent["n"] += 1
-        paging = [a for a in anomalies if entry is None or a.get("service") == entry]
+        paging = [a for a in anomalies if (entry is None or a.get("service") == entry) and can_page(a)]
         if not paging and not rid:
             paging = anomalies  # a stored incident with no change on its entry service: look at what changed
         if paging:

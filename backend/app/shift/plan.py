@@ -30,11 +30,11 @@ def would_page(source_id: str) -> bool:
     from ..detection.config import load_detection_config
     from ..detection.engine import detect
     from ..detection.service import load_rows
-    from ..orchestrator.graph import ALARM_PREFIX, STREAM_DETECTION_VERSION
+    from ..orchestrator.graph import ALARM_PREFIX, STREAM_DETECTION_VERSION, can_page
     rows = [r for r in load_rows([source_id]) if not (r.get("message") or "").startswith(ALARM_PREFIX)]
     entry = replay.entry_service(source_id)
     found = detect(rows, load_detection_config(STREAM_DETECTION_VERSION))["anomalies"]
-    return any(a["category"] != "change" and (entry is None or a.get("service") == entry) for a in found)
+    return any(a["category"] != "change" and (entry is None or a.get("service") == entry) and can_page(a) for a in found)
 def pick_sources(n: int, scenario: str | None = None, shuffle: bool = False) -> tuple[list[str], int]:
     """The incidents a batch streams: the fixed three from the catalog (one unseen PetShop incident, one unseen RCAEval incident, one unseen example case), those
     that are imported. Returns (ids, how many were replayed before). `scenario` and `shuffle` are kept for old callers and do nothing."""

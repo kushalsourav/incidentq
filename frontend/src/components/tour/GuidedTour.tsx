@@ -6,7 +6,7 @@ import { useApp } from '@/components/AppProvider'
 import { AnimatePresence, motion } from '@/components/motion'
 import { Button } from '@/components/ui'
 import { FEATURED_CASES, TOUR_CASE } from '@/config/featured'
-import { caseKind } from '@/lib/cases'
+import { caseKind, datasetInfo } from '@/lib/cases'
 import { easeOut, palette } from '@/lib/theme'
 
 const KEY = 'incidentiq-tour'
@@ -40,7 +40,7 @@ export function GuidedTour() {
   const caseId = tourCase?.id
 
   const steps = useMemo<Step[]>(() => [
-    { target: '[data-tour="title"]', chapter: 'alert', title: real ? 'This is a real AWS incident' : 'This is a training incident', text: real ? 'Real service metrics from the public PetShop dataset. Here is what users felt and what the signals did.' : 'A controlled case with a known answer, built to test the investigator. Here is what users felt and what the signals did.' },
+    { target: '[data-tour="title"]', chapter: 'alert', title: real ? 'This is a real incident' : 'This is a training incident', text: real ? `Real service metrics from ${tourCase ? datasetInfo(tourCase).name : 'a public dataset'}. Here is what users felt and what the signals did.` : 'A controlled case with a known answer, built to test the investigator. Here is what users felt and what the signals did.' },
     { target: '[data-tour="stage"]', chapter: 'investigation', title: 'Watch the AI investigate', text: 'This replays a saved run at double speed. The purple dot is where the investigator is looking.', before: () => emitTour({ action: 'play', speed: 2 }) },
     { target: '[data-tour="verdict"]', chapter: 'verdict', title: 'Every claim has proof', text: 'The numbered pills are evidence lines. Hover one to read the original log, click to see where it was found.', before: () => { emitTour({ action: 'unlock' }); window.setTimeout(() => { const el = document.querySelector('[data-tour="verdict"] button[aria-label^="Evidence"]'); el?.classList.add('animate-pulse-ring'); window.setTimeout(() => el?.classList.remove('animate-pulse-ring'), 3500) }, 900) } },
     { target: '[data-tour="stamp"]', chapter: 'cross-examination', title: 'An independent judge checks it', text: 'Plain code, not another AI, tests each claim against the saved steps and stamps the result.' },

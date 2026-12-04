@@ -6,13 +6,13 @@
 import { prettyComponent, petshopSymptom } from './cases'
 import { fmtClock, plural } from './fmt'
 import type { Replay, ReplayStep } from './replay'
-import { fmtChange, fmtRatio, fmtValue } from './symptom'
+import { fmtChange, fmtValue, isImproving, isSignal, isTiny, metricWord, rankOrder } from './symptom'
 export type Spark = { before: number; during: number; metric: string; series?: number[]; peakIndex?: number; onsetIndex?: number }
 export type FoundItem = { id: string; label: string }
 export type Found = { line: string; items: FoundItem[]; spark?: Spark }
 export type CompStatus = 'changed' | 'normal' | 'opened'
 export type Opened = { name: string; status: CompStatus; step: number; factor: number | null; direction: 'up' | 'down' | null; metric: string | null; onsetMs: number | null; ratio: number | null }
-export type Suspect = { name: string; score: number; reason: string; factor: number | null }
+export type Suspect = { name: string; score: number; reason: string; factor: number | null; order: Parameters<typeof rankOrder>[0] }
 export type Story = {
   opened: Map<string, Opened>
   /** Connections the agent looked up: [from, to] as the dataset records them (from calls to). */
@@ -27,11 +27,10 @@ export type Story = {
 }
 const CHANGED = 1.5
 const factorOf = (ratio: number) => (ratio > 0 ? Math.max(ratio, 1 / ratio) : Infinity)
-/** Latency, errors and availability say how well a component is doing; request counts move with traffic and say nothing about health. */
-export const isDecisive = (metric: string) => { const m = metric.toLowerCase(); return m.startsWith('latency') || m.startsWith('duration') || m.startsWith('error') || m.includes('availab') || m.includes('success') }
+/** Latency, errors, availability, CPU and memory say how well a component is doing; request counts move with traffic and say nothing about health. */
+export const isDecisive = isSignal
 /** A change for the worse: latency or errors going up, availability or success going down. A latency that fell is a change, but not a symptom. */
 export const isWorse = (metric: string, direction: unknown) => { const m = metric.toLowerCase(); return m.includes('availab') || m.includes('success') ? direction === 'down' : direction !== 'down' }
-const metricWord = (metric: string) => { const m = metric.toLowerCase(); return m.startsWith('latency') ? 'latency' : m.startsWith('error') ? 'errors' : m.includes('availab') ? 'availability' : m.split('.')[0] }
 const rowsOf = (r: Record<string, unknown>): Record<string, unknown>[] => (Array.isArray(r.rows) ? r.rows : []) as Record<string, unknown>[]
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
@@ -69,11 +68,12 @@ export function narrateNow(step: ReplayStep, universe: number | null): string {
   }
 }
 // ---------------------------------------------------------------- FOUND: the result, in one line
-function bestRow(rows: Record<string, unknown>[]): Record<string, unknown> | null {
-  const decisive = rows.filter(r => isDecisive(String(r.metric ?? '')) && num(r.ratio) != null)
-  const pool = decisive.length ? decisive : rows.filter(r => num(r.ratio) != null)
-  return pool.sort((a, b) => factorOf(Number(b.ratio)) - factorOf(Number(a.ratio)))[0] ?? null
-}
+/** A row of a metric tool result, for the one ranking the whole page uses (the investigator's own rule: worse before better, latency, errors, availability, CPU and memory before other readings, earliest onset, biggest change). */
+const rankable = (r: Record<string, unknown>) => ({ metric: String(r.metric ?? ''), dir: String(r.direction ?? 'up'), onset: str(r.onset) ? Date.parse(str(r.onset)!) : null, factor: factorOf(Number(r.ratio)), name: `${r.component}/${r.metric}` })
+/** A change that means something: it has a ratio, and the usual level and the peak are not both too small for that kind of metric. */
+const meaningful = (r: Record<string, unknown>) => num(r.ratio) != null && !(num(r.baseline) != null && num(r.peak) != null && isTiny(String(r.metric ?? ''), num(r.baseline)!, num(r.peak)!))
+const byRank = (rows: Record<string, unknown>[]) => rows.filter(meaningful).sort((a, b) => rankOrder(rankable(a), rankable(b)))
+function bestRow(rows: Record<string, unknown>[]): Record<string, unknown> | null { return byRank(rows)[0] ?? null }
 function sparkOf(r: Record<string, unknown>): Spark | undefined {
   const base = num(r.baseline), peak = num(r.peak)
   if (base == null || peak == null) return undefined
@@ -114,14 +114,14 @@ export function foundOf(step: ReplayStep): Found {
       const top = bestRow(rows)
       if (!top) return { line: typeof r.note === 'string' && r.note ? r.note : 'None of the metric series changed clearly.', items: [] }
       const ratio = Number(top.ratio), dir = String(top.direction ?? 'up')
-      const others = rows.filter(x => factorOf(Number(x.ratio)) >= CHANGED && x !== top && isDecisive(String(x.metric ?? ''))).length
+      const others = new Set(rows.filter(x => meaningful(x) && factorOf(Number(x.ratio)) >= CHANGED && isSignal(String(x.metric ?? '')) && !isImproving(String(x.metric ?? ''), String(x.direction ?? 'up')) && x.component !== top.component).map(x => String(x.component))).size
       const from = clock(str(top.onset))
-      const items = rows.slice(0, 8).map(x => ({ id: String(x.peak_evidence_id ?? x.onset_evidence_id ?? ''), label: `${prettyComponent(String(x.component))} ${metricWord(String(x.metric ?? ''))} ${fmtChange(Number(x.ratio), String(x.direction ?? 'up'))}` })).filter(i => i.id)
+      const items = byRank(rows).slice(0, 8).map(x => ({ id: String(x.peak_evidence_id ?? x.onset_evidence_id ?? ''), label: `${prettyComponent(String(x.component))} ${metricWord(String(x.metric ?? ''))} ${fmtChange(Number(x.ratio), String(x.direction ?? 'up'))}` })).filter(i => i.id)
       return { line: `${prettyComponent(String(top.component))} ${metricWord(String(top.metric ?? ''))} ${fmtChange(ratio, dir)}${from ? ` from ${from}` : ''}${others ? `; ${plural(others, 'other component')} changed too` : ''}.`, items, spark: sparkOf(top) }
     }
     case 'compare_windows': {
       const rows = rowsOf(r)
-      const changed = rows.filter(x => x.changed === true)
+      const changed = rows.filter(x => x.changed === true && meaningful(x))
       const top = bestRow(changed.length ? changed : rows)
       const comp = prettyComponent(String(step.args.component ?? top?.component ?? 'It'))
       if (!top || !changed.length) return { line: `${comp}: no clear change.`, items: [], spark: top ? sparkOf(top) : undefined }
@@ -165,7 +165,7 @@ export function storyAt(replay: Replay, pos: number, symptom: string | null): St
     if (ratio == null) { open(name, step); return }
     const factor = factorOf(ratio)
     const onset = str(row.onset)
-    open(name, step, { status: factor >= CHANGED && isDecisive(String(row.metric ?? '')) ? 'changed' : 'normal', factor, ratio, direction: String(row.direction ?? (ratio >= 1 ? 'up' : 'down')) as 'up' | 'down', metric: String(row.metric ?? ''), onsetMs: onset ? Date.parse(onset) : null })
+    open(name, step, { status: factor >= CHANGED && isSignal(String(row.metric ?? '')) && !isImproving(String(row.metric ?? ''), String(row.direction ?? (ratio >= 1 ? 'up' : 'down'))) ? 'changed' : 'normal', factor, ratio, direction: String(row.direction ?? (ratio >= 1 ? 'up' : 'down')) as 'up' | 'down', metric: String(row.metric ?? ''), onsetMs: onset ? Date.parse(onset) : null })
   }
   if (symptom) open(symptom, -1)
   replay.steps.slice(0, pos).forEach((step, i) => {
@@ -186,7 +186,7 @@ export function storyAt(replay: Replay, pos: number, symptom: string | null): St
       case 'rank_metric_changes': {
         // the components the ranking put on top (one row per component, the biggest change first): they are opened here, with what the ranking measured
         const seen = new Set<string>()
-        for (const row of rowsOf(r).filter(x => isDecisive(String(x.metric ?? '')) && isWorse(String(x.metric ?? ''), x.direction)).sort((a, b) => factorOf(Number(b.ratio)) - factorOf(Number(a.ratio)))) {
+        for (const row of byRank(rowsOf(r).filter(x => isSignal(String(x.metric ?? '')) && isWorse(String(x.metric ?? ''), x.direction)))) {
           const c = named(row.component)
           if (!c || seen.has(c) || seen.size >= 4) continue
           seen.add(c); measure(c, i, row)
@@ -196,11 +196,11 @@ export function storyAt(replay: Replay, pos: number, symptom: string | null): St
       case 'compare_windows': {
         const c = named(step.args.component)
         const rows = rowsOf(r)
-        const worse = rows.filter(x => x.changed === true && isWorse(String(x.metric ?? ''), x.direction))
+        const worse = rows.filter(x => x.changed === true && isSignal(String(x.metric ?? '')) && isWorse(String(x.metric ?? ''), x.direction))
         const top = bestRow(worse)
         if (!c) break
         if (top) measure(c, i, top)
-        else if (rows.length) { open(c, i, { status: 'normal', factor: null }); if (!rows.some(x => x.changed === true)) ruled.add(c) }  // nothing moved: ruled out. Something moved for the better: normal, but not ruled out
+        else if (rows.length) { open(c, i, { status: 'normal', factor: null }); if (!rows.some(x => x.changed === true && meaningful(x))) ruled.add(c) }  // nothing moved: ruled out. Something moved for the better: normal, but not ruled out
         else open(c, i)
         break
       }
@@ -225,11 +225,11 @@ export function storyAt(replay: Replay, pos: number, symptom: string | null): St
     if (o.status !== 'changed' || o.factor == null) return
     const linked = dependsOn.has(o.name)
     const score = Math.min(1, Math.log(o.factor) / Math.log(6)) * 0.8 + (linked ? 0.2 : 0)
-    const bits = [`${metricWord(o.metric ?? '')} ${o.direction === 'down' ? fmtChange(o.ratio ?? 1, 'down') : `changed ${fmtRatio(o.factor)}`}${o.onsetMs ? ` from ${clock(new Date(o.onsetMs).toISOString())}` : ' at the alert time'}`]
+    const bits = [`${metricWord(o.metric ?? '')} ${fmtChange(o.ratio ?? 1, o.direction ?? 'up')}${o.onsetMs ? ` from ${clock(new Date(o.onsetMs).toISOString())}` : ' at the alert time'}`]
     if (linked && symptom) bits.push(`${prettyComponent(symptom)} depends on it`)
-    raw.push({ name: o.name, score, factor: o.factor, reason: bits.join(' · ') })
+    raw.push({ name: o.name, score, factor: o.factor, reason: bits.join(' · '), order: { metric: o.metric ?? '', dir: o.direction ?? 'up', onset: o.onsetMs, factor: o.factor, name: o.name } })
   })
-  raw.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
+  raw.sort((a, b) => rankOrder(a.order, b.order))  // the same ranking as Found: they cannot disagree
   return { opened, followed, dependsOn, suspects: raw.slice(0, 4), ruledOut, evidenceRead: read.size, universe, at: pos > 0 ? replay.steps[pos - 1] ?? null : null }
 }
 /** How many components the run saw listed (from its list_services call), or null when it never listed them. */

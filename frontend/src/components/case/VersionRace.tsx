@@ -94,7 +94,7 @@ function SideBySide({ a, b, tick, show, ended }: { a: Lane; b: Lane; tick: numbe
   </div>
 }
 export function VersionRace() {
-  const { incident, runs, evalByRun } = useCase()
+  const { runs, evalByRun } = useCase()
   const reduce = useReducedMotion()
   const root = useRef<HTMLDivElement>(null)
   const inView = useInView(root, { once: true, amount: 0.3 })
@@ -159,15 +159,19 @@ export function VersionRace() {
     window.addEventListener('iiq:tour', h)
     return () => window.removeEventListener('iiq:tour', h)
   }, [])
-  const changes = useMemo(() => whatChanged(catalog.find(v => v.version === a), catalog.find(v => v.version === b)), [catalog, a, b])
+  const [older, newer] = a && b && versionOrder(a, b) > 0 ? [b, a] : [a, b]  // the newer version is the one that "added" something
+  const changes = useMemo(() => whatChanged(catalog.find(v => v.version === older), catalog.find(v => v.version === newer)), [catalog, older, newer])
+  // The bottom line is the ten incidents: the five unseen ones (never seen while tuning) and the four practice ones, newer version first.
   const overall = useMemo(() => {
-    const real = incident.source_kind === 'public-dataset'
-    const heldout = real ? { suite: 'petshop', split: 'heldout', label: 'unseen real AWS cases' } : incident.id.startsWith('hold_') ? { suite: 'controlled', split: 'heldout', label: 'unseen training cases' } : { suite: 'controlled', split: 'dev', label: 'development training cases' }
-    const by = latestByVersion(benchmarks, heldout.suite, heldout.split)
-    const part = (v: string) => { const bm = by.get(v); return bm && totalCount(bm) ? `${v} got ${rightCount(bm)} of ${totalCount(bm)} right` : null }
-    const parts = [a, b].filter(Boolean).map(part).filter((x): x is string => !!x)
-    return parts.length === 2 ? { text: parts.join(' and '), label: heldout.label, held: heldout.split === 'heldout' } : null
-  }, [benchmarks, incident, a, b])
+    if (!older || !newer) return null
+    const sets = [{ split: 'heldout', label: 'Unseen incidents' }, { split: 'dev', label: 'Practice incidents' }]
+    const lines = sets.map(s => {
+      const by = latestByVersion(benchmarks, 'catalog', s.split)
+      const x = by.get(newer), y = by.get(older)
+      return x && y && totalCount(x) && totalCount(y) ? `${s.label}: ${newer} ${rightCount(x)} of ${totalCount(x)}, ${older} ${rightCount(y)} of ${totalCount(y)}.` : null
+    }).filter((l): l is string => !!l)
+    return lines.length ? lines.join(' ') : null
+  }, [benchmarks, older, newer])
   if (!versions.length && !runs.length) return <EmptyState icon={<Flag size={22} />} title="No version has investigated this case yet">When two versions of the investigator have each run on it, they are compared here.</EmptyState>
   const models = (v: string) => byVersion.get(v)?.model_id ?? null
   return <div ref={root} data-tour="race" className="space-y-4">
@@ -182,13 +186,13 @@ export function VersionRace() {
       : <div className={'grid gap-4 max-[900px]:grid-cols-1 ' + (a && b ? 'grid-cols-2' : 'grid-cols-1 max-w-[560px]')}>
         {[a, b].filter(Boolean).map(v => <ResultCard key={v} version={v} lane={lane(v)} outcome={(v === a ? oa : ob)} model={models(v)} winner={winner === v} show={done} />)}</div>}
     {identical && done && <motion.p initial={reduce ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="m-0 rounded-md bg-surface-container-highest px-4 py-3 text-title-m text-on-surface">{a} and {b} did exactly the same on this case, step for step, and ended the same way. Nothing to race here.</motion.p>}
-    {changes.length > 0 && <Card variant="filled" className="flex flex-col gap-2" aria-label={`What changed in ${b}`}>
-      <h3 className="m-0 text-title-m text-on-surface">What changed in {b}</h3>
+    {changes.length > 0 && <Card variant="filled" className="flex flex-col gap-2" aria-label={`What ${newer} added over ${older}`}>
+      <h3 className="m-0 text-title-m text-on-surface">What {newer} added over {older}</h3>
       <ul className="m-0 list-none space-y-1 p-0">{changes.map(c => <li key={c} className="flex items-start gap-2 text-body-m text-on-surface"><Icon name="arrow_right_alt" size={20} className="mt-0.5 text-primary" />{c}</li>)}</ul>
       <Link href="/agent" className="text-label-l">See every version on Your agent</Link>
     </Card>}
     {both && !identical && !loadingLanes && <div className="space-y-2"><h3 className="m-0 text-title-m text-on-surface">Where they split</h3><SideBySide a={both.a} b={both.b} tick={tick} show={done} ended={l => (l.replay.outcome === 'answered' ? 'had already written its answer' : l.replay.outcome === 'limit' ? 'used all its lookups without an answer' : 'stopped here')} /></div>}
-    {overall && <p className="m-0 text-body-m text-on-surface-variant">On the {overall.label}{overall.held ? ' (never seen while tuning)' : ''}, {overall.text}.</p>}
+    {overall && <p className="m-0 text-body-m text-on-surface-variant">{overall}</p>}
     <div className="flex flex-wrap items-center gap-3">
       {both && !identical && <Button variant="tonal" onClick={again} icon={<RotateCw size={18} />}>Race again</Button>}
     </div>

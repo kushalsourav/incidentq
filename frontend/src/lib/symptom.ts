@@ -12,6 +12,49 @@ export type SeriesChange = {
   dev: { from: number; to: number } | null; onset: number | null
 }
 const CHANGE = 1.25
+export type MetricKind = 'latency' | 'errors' | 'availability' | 'cpu' | 'memory' | 'disk' | 'count' | 'other'
+/** What a series measures, from its name. Mirrors backend/app/investigator/metric_analysis.py so the page and the investigator rank the same way. */
+export function metricKind(metric: string): MetricKind {
+  const m = metric.toLowerCase()
+  if (m.startsWith('latency') || m.startsWith('duration') || m.includes('latency') || m.includes('response_time')) return 'latency'
+  if (m.includes('error') || m.includes('fail')) return 'errors'
+  if (m.includes('availab') || m.includes('success') || m.includes('uptime')) return 'availability'
+  if (m.startsWith('cpu')) return 'cpu'
+  if (m.startsWith('mem') || m.includes('memory') || m.includes('rss')) return 'memory'
+  if (m.includes('disk')) return 'disk'
+  if (['request', 'count', 'rps', 'throughput', 'workload', 'socket', 'connection'].some(w => m.includes(w))) return 'count'
+  return 'other'
+}
+/** What the series measures, in words a person uses: latency, errors, availability, request count, CPU, memory. Never "resource pressure" (that is for CPU, memory and disk together). */
+export function metricWord(metric: string): string {
+  const k = metricKind(metric), m = metric.toLowerCase()
+  if (k === 'count') return ['request', 'workload', 'rps', 'throughput'].some(w => m.includes(w)) ? 'request count' : 'connection count'
+  return ({ latency: 'latency', errors: 'errors', availability: 'availability', cpu: 'CPU', memory: 'memory', disk: 'disk activity' } as Record<string, string>)[k] ?? metric.split('.')[0].replace(/_/g, ' ')
+}
+/** Latency, errors, availability, CPU and memory say how a component is doing; request counts and other volumes move with traffic. */
+export const isSignal = (metric: string) => ['latency', 'errors', 'availability', 'cpu', 'memory'].includes(metricKind(metric))
+/** The smallest value that means anything for this kind of metric: a count under 20, a latency under 10 ms, CPU under 1, memory under 10 MB. null when any value does. */
+export function minLevel(metric: string): number | null {
+  const k = metricKind(metric), m = metric.toLowerCase()
+  if (k === 'count') return 20
+  if (k === 'latency') return m.endsWith('_ms') || m.endsWith('.ms') || m.includes('_ms_') ? 10 : 0.01
+  if (k === 'cpu') return 1
+  if (k === 'memory') return m.endsWith('_mb') || m.endsWith('.mb') || m.includes('_mb_') ? 10 : m.includes('pct') || m.includes('percent') ? 1 : 10_000_000
+  if (k === 'disk') return 100_000
+  return null
+}
+/** Both the usual level and the peak are below the smallest amount that means anything for this kind of metric. */
+export const isTiny = (metric: string, baseline: number, peak: number) => { const f = minLevel(metric); return f != null && Math.max(Math.abs(baseline), Math.abs(peak)) < f }
+/** It moved the good way: latency, errors, CPU or memory went down, or availability went up. A change, but not trouble. */
+export function isImproving(metric: string, dir: string): boolean {
+  const k = metricKind(metric)
+  return (['latency', 'errors', 'cpu', 'memory'].includes(k) && dir === 'down') || (k === 'availability' && dir === 'up')
+}
+/** The ranking the investigator's tool uses: changes for the worse first, then latency, errors, availability, CPU and memory before other readings, then the earliest onset, then the biggest change. */
+export function rankOrder(a: { metric: string; dir: string; onset: number | null; factor: number; name: string }, b: typeof a): number {
+  return Number(isImproving(a.metric, a.dir)) - Number(isImproving(b.metric, b.dir)) || Number(!isSignal(a.metric)) - Number(!isSignal(b.metric))
+    || (a.onset ?? Infinity) - (b.onset ?? Infinity) || Math.round(b.factor * 100) - Math.round(a.factor * 100) || a.name.localeCompare(b.name)
+}
 const median = (v: number[]) => { const s = [...v].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0 }
 
 export function analyseSeries(service: string, metric: string, raw: { at: string; value: number }[]): SeriesChange | null {
@@ -28,23 +71,25 @@ export function analyseSeries(service: string, metric: string, raw: { at: string
     dev: moved.length ? { from: moved[0].t, to: moved[moved.length - 1].t } : null, onset: moved.length ? moved[0].t : null }
 }
 
-/** Components ranked by how much any one of their series changed. Larger change first, then earlier onset. */
+/** A series that really changed: it moved 25% or more, and it is not too small to mean anything for its kind of metric. */
+export const hasChanged = (a: SeriesChange | null): a is SeriesChange => !!a && a.ratio >= CHANGE && !isTiny(a.metric, a.baseline, a.peak)
+/** Components ranked like the investigator's tool: changes for the worse first, then latency, errors, availability, CPU and memory, then the earliest onset, then the biggest change. */
 export function rankChanges(ts: TimeSeries | null, opts: { metricPrefix?: string; limit?: number; exclude?: string[] } = {}): SeriesChange[] {
   if (!ts) return []
   const out: SeriesChange[] = []
   for (const m of ts.metrics) {
     if (opts.metricPrefix && !m.metric.startsWith(opts.metricPrefix)) continue
     const a = analyseSeries(m.service, m.metric, m.points)
-    if (a && a.ratio >= CHANGE) out.push(a)
+    if (hasChanged(a)) out.push(a)
   }
-  out.sort((x, y) => y.ratio - x.ratio || (x.onset ?? 0) - (y.onset ?? 0))
+  const key = (s: SeriesChange) => ({ metric: s.metric, dir: s.dir, onset: s.onset, factor: s.ratio, name: `${s.service}/${s.metric}` })
+  out.sort((x, y) => rankOrder(key(x), key(y)))
   const seen = new Set(opts.exclude ?? []), top: SeriesChange[] = []
   for (const r of out) { if (seen.has(r.service)) continue; seen.add(r.service); top.push(r); if (top.length >= (opts.limit ?? 3)) break }
   return top
 }
 
-/** Unit guess by metric family. The dataset does not state units: latency is read as seconds (CloudWatch/X-Ray convention). */
-export const UNIT_NOTE = 'Unit assumed: the PetShop dataset does not state units.'
+/** Unit guess by metric family. The datasets do not state units: latency is read as seconds (CloudWatch/X-Ray convention). */
 export function unitOf(metric: string): 'seconds' | 'percent' | 'count' | 'other' {
   const m = metric.toLowerCase()
   return m.startsWith('latency') ? 'seconds' : m.startsWith('availability') ? 'percent' : m.startsWith('requests') ? 'count' : 'other'

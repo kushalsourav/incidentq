@@ -242,8 +242,15 @@ CREATE INDEX idx_shift_events ON shift_events(shift_id, id);
 MIGRATION_013 = """
 CREATE TABLE confirmed_causes (incident_id TEXT PRIMARY KEY REFERENCES incidents(id) ON DELETE CASCADE, created_at TEXT NOT NULL, kind TEXT NOT NULL, component TEXT, text TEXT);
 """
+MIGRATION_014 = """
+CREATE TABLE search_records (
+  id TEXT PRIMARY KEY, incident_id TEXT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE, created_at TEXT NOT NULL,
+  scope TEXT NOT NULL, description TEXT NOT NULL, as_of TEXT, message TEXT NOT NULL
+);
+CREATE INDEX idx_search_records_incident ON search_records(incident_id);
+"""
 MIGRATIONS: list[tuple[int, str]] = [(1, MIGRATION_001), (2, MIGRATION_002), (3, MIGRATION_003), (4, MIGRATION_004), (5, MIGRATION_005), (6, MIGRATION_006),
-                                     (7, MIGRATION_007), (8, MIGRATION_008), (9, MIGRATION_009), (10, MIGRATION_010), (11, MIGRATION_011), (12, MIGRATION_012), (13, MIGRATION_013)]
+                                     (7, MIGRATION_007), (8, MIGRATION_008), (9, MIGRATION_009), (10, MIGRATION_010), (11, MIGRATION_011), (12, MIGRATION_012), (13, MIGRATION_013), (14, MIGRATION_014)]
 
 
 def initialize() -> None:
@@ -338,4 +345,11 @@ def list_evidence(incident_id: str, query: str | None = None, limit: int = 200, 
 def get_evidence(evidence_id: str) -> dict | None:
     with connect() as conn:
         row = conn.execute(f"SELECT {PUBLIC_EVIDENCE_COLUMNS} FROM evidence WHERE id = ?", (evidence_id,)).fetchone()
-        return dict(row) if row else None
+        if row:
+            return dict(row)
+        rec = conn.execute("SELECT * FROM search_records WHERE id = ?", (evidence_id,)).fetchone()  # the record of a search that found nothing
+        return search_record_view(rec) if rec else None
+def search_record_view(rec) -> dict:
+    """A search that returned nothing, shaped like an evidence row so it can be cited, opened and shown the same way. It is a record of what was looked for, not an event from the system."""
+    return {"id": rec["id"], "incident_id": rec["incident_id"], "timestamp": rec["as_of"], "ts_utc": rec["as_of"], "service": rec["scope"], "level": "INFO", "message": rec["message"],
+            "kind": "search", "attributes": json.dumps({"search": rec["description"], "results": 0}, sort_keys=True), "source_alias": "search", "source_file": "search", "source_line": 0}

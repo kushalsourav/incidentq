@@ -74,13 +74,18 @@ def latest_investigation(incident_id: str) -> dict | None:
         row = conn.execute("SELECT r.incident_id AS iid, r.created_at AS at, r.agent_config_version AS v FROM investigation_runs r JOIN incidents i ON i.id = r.incident_id "
                            "WHERE i.id=? OR json_extract(i.provenance_json, '$.replay_of')=? ORDER BY r.created_at DESC LIMIT 1", (incident_id, incident_id)).fetchone()
     return {"incident_id": row["iid"], "at": row["at"], "version": row["v"]} if row else None
+def data_time(incident_id: str) -> str | None:
+    """When the incident's own data begins (the first timed reading or log line), not when it was imported or replayed."""
+    with connect() as conn:
+        row = conn.execute("SELECT MIN(ts_utc) AS t FROM evidence WHERE incident_id=? AND ts_utc IS NOT NULL AND kind NOT IN ('structure','alert')", (incident_id,)).fetchone()
+    return row["t"] if row else None
 def listing() -> dict:
     """The four datasets with their samples, for the Investigate page, plus all ten entries for the other pages."""
     out_entries = []
     for e in ENTRIES:
         present = get_incident(e["id"]) is not None
         out_entries.append({k: e[k] for k in ("n", "id", "title", "dataset", "replay", "answer", "sample", "learning", "shows")} | {"available": present, "reason": None if present else "Not imported yet",
-                           "last_run": _latest_run(e["id"]) if present else None, "latest": latest_investigation(e["id"]) if present else None})
+                           "last_run": _latest_run(e["id"]) if present else None, "latest": latest_investigation(e["id"]) if present else None, "data_at": data_time(e["id"]) if present else None})
     datasets = []
     for d in DATASETS:
         mine = [e for e in out_entries if e["dataset"] == d["id"]]

@@ -9,9 +9,9 @@ import { Badge, Button, Card, CardHeader, EmptyState, Footnote, Skeleton } from 
 import { PulseChart, SmallMultiple, useElementWidth, type Pt } from '@/components/ui/Chart'
 import { postJson, type DetectionRun, type DetectionRunSummary, type EvidencePage, type TimeSeries } from '@/lib/api'
 import { anomalyWindow, firstAppearances, traceLinks, whatWeSaw, type Appearance, type TraceLink } from '@/lib/alert'
-import { analyseSeries, fmtValue, rankChanges, UNIT_NOTE, unitOf } from '@/lib/symptom'
-import { cachedGet, caseKind, caseVariant, clearCaseCache, kindLabel, PETSHOP_CITATION, prettyComponent } from '@/lib/cases'
-import { fmtClock, fmtWhen } from '@/lib/fmt'
+import { analyseSeries, fmtValue, hasChanged, rankChanges, unitOf } from '@/lib/symptom'
+import { cachedGet, caseKind, caseVariant, clearCaseCache, datasetInfo, kindLabel, prettyComponent, readingGap } from '@/lib/cases'
+import { fmtClock, fmtDate, fmtWhen } from '@/lib/fmt'
 import { palette } from '@/lib/theme'
 import { ComponentGraph, useComponentGraph } from './ComponentGraph'
 import { useCase } from './CaseContext'
@@ -82,6 +82,7 @@ export function AlertChapter() {
   const { story } = useStory(incident.id)
   const hasMetrics = real || (story?.mix.metrics ?? 0) > 0
   const hasText = !real && ((story?.mix.status_updates ?? 0) + (story?.mix.logs ?? 0)) > 0
+  const info = datasetInfo(incident)
   const board = useHealth(incident.id, summary.alertRow?.ts_utc ?? null, hasMetrics)
   const [version, setVersion] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -113,10 +114,12 @@ export function AlertChapter() {
       .sort((a, b) => order.indexOf(a.metric.split('.')[1]?.toLowerCase()) - order.indexOf(b.metric.split('.')[1]?.toLowerCase())).slice(0, 3)
     const items = [...mine.map(m => ({ svc: m.service, metric: m.metric, raw: m.points, lead: true })),
       ...topChanged.map(t => ({ svc: t.service, metric: t.metric, raw: t.points.map(p => ({ at: new Date(p.t).toISOString(), value: p.v })), lead: false }))]
-    return items.map(it => ({ key: `${it.svc}/${it.metric}`, ...it, a: analyseSeries(it.svc, it.metric, it.raw) }))
+    // only series that changed: the peak is clearly away from the usual level, and not too small for its kind of metric to mean anything
+    return items.map(it => ({ key: `${it.svc}/${it.metric}`, ...it, a: analyseSeries(it.svc, it.metric, it.raw) })).filter(it => hasChanged(it.a))
   }, [ts, hasMetrics, summary.symptomNode, summary.symptomMetric, topChanged])
   // The dataset's own anomaly time (its alert row) with a reading either side; fall back to the detection window.
   const anomalyBand = useMemo(() => (summary.symptomAt != null ? { from: summary.symptomAt - 150000, to: summary.symptomAt + 150000 } : band), [summary.symptomAt, band])
+  const readings = useMemo(() => readingGap(ts), [ts])
   const focus = useMemo(() => [...(summary.symptomNode ? [summary.symptomNode] : []), ...topChanged.map(t => t.service)], [summary.symptomNode, topChanged])
 
   const runDetection = async () => {
@@ -130,7 +133,7 @@ export function AlertChapter() {
   return <div className="space-y-6">
     <Card variant="filled" large>
       <div className="mb-2 flex flex-wrap items-center gap-2 text-label-m text-on-surface-variant">
-        <Badge tone={real ? 'primary' : 'neutral'}>{kindLabel(kind, incident)}</Badge><span>{caseVariant(incident) ? `${caseVariant(incident)} · ` : ''}{fmtWhen(summary.start)}</span></div>
+        <Badge tone={real ? 'primary' : 'neutral'}>{kindLabel(kind, incident)}</Badge><span>{caseVariant(incident) ? `${caseVariant(incident)} · ` : ''}{summary.start ? fmtWhen(summary.start) : 'no clock times in the data'}{incident.provenance?.live_replay ? ` · replayed on ${fmtDate(incident.created_at)}` : ''}</span></div>
       <motion.h1 data-tour="title" layoutId={`case-title-${incident.id}`} className="m-0 text-headline-s text-on-surface">{summary.symptom}</motion.h1>
 
       {state.status === 'loading' && <div className="mt-4 space-y-3"><Skeleton className="h-5 w-3/4" /><Skeleton className="h-5 w-1/2" /></div>}
@@ -160,9 +163,9 @@ export function AlertChapter() {
           <div className="grid grid-cols-1 gap-4 min-[600px]:grid-cols-2 min-[1200px]:grid-cols-3">
             {multiples.map((m, i) => <SmallMultiple key={m.key} title={`${prettyComponent(m.svc)}${m.lead ? '' : ' · changed most'}`} subtitle={m.metric.replace('.', ' ')} metric={m.metric}
               points={m.a?.points ?? []} baseline={m.a?.baseline ?? null} band={anomalyBand} delay={i * 0.08} color={m.lead ? palette.proof : palette.claim}
-              format={v => fmtValue(m.metric, v)} unitTip={unitOf(m.metric) === 'other' ? undefined : UNIT_NOTE} />)}</div>
-          <p className="mb-0 mt-3 text-body-s text-on-surface-variant">The dataset records five readings per metric, five minutes apart. The shaded band is the dataset&apos;s own anomaly time; the faint band is the usual range. {PETSHOP_CITATION}</p></section>
-        : <EmptyState title="No metric series to draw">This case has no timed metric values.</EmptyState>)}
+              format={v => fmtValue(m.metric, v)} unitTip={unitOf(m.metric) === 'other' ? undefined : `Unit assumed: ${info.name} does not state units.`} />)}</div>
+          <p className="mb-0 mt-3 text-body-s text-on-surface-variant">{readings ? `Readings are ${readings.text} apart. ` : ''}{info.bandNote ?? 'The shaded band is when the alert fired.'} The faint band is the usual range.{info.citation ? ` ${info.citation}` : ''}{info.mapNote ? ` ${info.mapNote}` : ''}</p></section>
+        : <EmptyState title="No metric changed clearly">Nothing in the metrics moved far enough from its usual level to draw.</EmptyState>)}
 
       {real && graph && focus.length > 0 && <Reveal><Card variant="outlined"><CardHeader title="How the components connect" supporting="Recorded dependencies around the symptom component. Lines are structure, not cause." />
         <div className="mt-4"><ComponentGraph graph={graph} focus={focus} walk={replay.walk} /></div></Card></Reveal>}

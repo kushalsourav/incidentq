@@ -113,7 +113,7 @@ MIN_SCHEMA_VERSION = 8  # backend/app/store.py MIGRATIONS ends at 9; 8 is the ol
 KEPT_TABLES = ("incidents", "evidence", "incident_events", "detection_runs", "investigation_runs", "investigation_steps",
                "investigation_citations", "evaluations", "improvement_proposals", "proposal_events", "benchmark_runs",
                "benchmark_cases", "model_verifications", "agent_version_events", "schema_migrations", "app_settings",
-               "sqlite_sequence")
+               "sqlite_sequence", "search_records")
 # orchestrator runs, events and live replays are emptied until a recorded run is chosen for the public demo (fail closed)
 EMPTIED_TABLES = ("sources", "source_syncs", "notifications", "orchestrator_runs", "orchestrator_events", "live_replays", "official_reports", "shifts", "shift_events", "confirmed_causes")
 KNOWN_TABLES = frozenset(KEPT_TABLES) | frozenset(EMPTIED_TABLES)
@@ -353,6 +353,7 @@ def apply_exclusions(conn: sqlite3.Connection, excluded_incidents: dict[str, str
         run("investigation_runs", "DELETE FROM investigation_runs WHERE id IN (SELECT id FROM x_run)")
         run("detection_runs", "DELETE FROM detection_runs WHERE incident_id IN (SELECT id FROM x_inc)")
         run("incident_events", "DELETE FROM incident_events WHERE incident_id IN (SELECT id FROM x_inc)")
+        run("search_records", "DELETE FROM search_records WHERE incident_id IN (SELECT id FROM x_inc)")
         run("evidence", "DELETE FROM evidence WHERE incident_id IN (SELECT id FROM x_inc)")
         run("incidents", "DELETE FROM incidents WHERE id IN (SELECT id FROM x_inc)")
         for table in EMPTIED_TABLES:

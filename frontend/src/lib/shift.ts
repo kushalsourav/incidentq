@@ -145,6 +145,7 @@ export function deriveShift(events: ShiftEvent[]): ShiftStory {
 /** "v4" as visitors read it. */
 export const versionWord = (v?: string | null) => (v ? `version ${v.replace(/^v/i, '')}` : 'the current version')
 export const SUITE_WORDS: Record<string, string> = {
+  'catalog/dev': 'Practice incidents', 'catalog/heldout': 'Unseen incidents', 'confirmed/dev': 'Your confirmed incidents',
   'petshop/dev': 'Practice cases, real AWS', 'petshop/heldout': 'Unseen cases, real AWS', 'controlled/dev': 'Practice cases, training', 'controlled/heldout': 'Unseen cases, training',
 }
 /** What the gate decided, in one sentence. */

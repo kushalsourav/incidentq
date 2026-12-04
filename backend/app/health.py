@@ -7,6 +7,7 @@ or `no_data` (fewer than two readings). The main metric of a service is its most
 from __future__ import annotations
 from statistics import median
 from .evidence_repo import SqliteEvidenceRepository
+from .investigator.metric_analysis import min_level
 
 SLOWER = 1.5
 DEGRADED = 3.0
@@ -48,6 +49,9 @@ def compute(incident_id: str, at: str | None = None, repo: SqliteEvidenceReposit
         base = float(median(p["value"] for p in base_pts))
         cur = pts[-1]
         kind = _kind(metric)
+        level = min_level(metric)
+        if level is not None and scale < level:
+            kind = "other"  # the readings are too small to mean anything for this kind of metric (a latency under 10 ms): not a health signal
         f = _factor(base, cur["value"], floor)
         if kind == "availability":
             lost = (base - cur["value"]) / max(abs(base), floor)

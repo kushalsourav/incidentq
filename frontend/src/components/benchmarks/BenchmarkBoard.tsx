@@ -171,14 +171,14 @@ export function BenchmarkBoard({ embedded = false }: { embedded?: boolean } = {}
     return { id: d.section.id, head: headline(d.section.title, base, cand, b, c), moves: movesSentence(moves(b, c), cand, base) }
   })() : null), [state.data])
   const trend = useMemo(() => {
-    const word = (v: string) => `version ${v.replace(/^v/i, '')}`
+    // "Unseen incidents: v4 3 of 5, v1 1 of 5." The newest version first, over the fixed ten incidents.
     const part = (i: number, label: string) => {
       const d = state.data[i]; if (!d || d.versions.length < 2) return null
       const base = d.versions[0], cand = d.versions[d.versions.length - 1], b = d.bench.get(base), c = d.bench.get(cand)
       if (!b || !c) return null
-      return i === 1 ? `On ${label}: ${word(base)} got ${rightCount(b)} of ${totalCount(b)}, ${word(cand)} got ${rightCount(c)} of ${totalCount(c)}.` : `On ${label}: ${rightCount(b)} of ${totalCount(b)} \u2192 ${rightCount(c)} of ${totalCount(c)}.`
+      return `${label}: ${cand} ${rightCount(c)} of ${totalCount(c)}, ${base} ${rightCount(b)} of ${totalCount(b)}.`
     }
-    const out = [part(1, 'unseen incidents'), part(0, 'practice incidents')].filter(Boolean)
+    const out = [part(1, 'Unseen incidents'), part(0, 'Practice incidents')].filter(Boolean)
     return out.length ? out.join(' ') : null
   }, [state.data])
   const guard = state.promo ? guardPreview(state.promo.cand, state.promo.devCmp, state.promo.held) : null

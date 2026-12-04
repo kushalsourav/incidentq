@@ -1,24 +1,28 @@
 /** Chapter 1 helpers: the "what we saw" sentence, first-appearance order and trace-link detection. Pure functions over API data. */
 import type { DetectionResult, Evidence, TimeSeries } from './api'
 import { fmtClock, listJoin } from './fmt'
+import { isSignal, metricWord } from './symptom'
 
 const CATEGORY_PHRASE: Record<string, string> = {
   errors: 'Errors', latency: 'Slowness', resource: 'Resource pressure', dependency: 'Dependency failures', metric: 'An unusual reading', metrics: 'An unusual reading',
   availability: 'Availability drops', traffic: 'A traffic change',
 }
+const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s)
 const ms = (iso: string | null) => (iso ? Date.parse(iso) : NaN)
 
-export type Appearance = { service: string; at: string; ms: number; category: string }
+export type Appearance = { service: string; at: string; ms: number; category: string; metric?: string; direction?: string }
 /** Services in order of first appearance, from anomalies that name a service (changes excluded). */
 export function firstAppearances(d: DetectionResult | null): Appearance[] {
   if (!d) return []
   const first = new Map<string, Appearance>()
   for (const a of d.anomalies) {
     if (!a.service || a.category === 'change' || !a.window_start) continue
+    if (typeof a.details?.metric === 'string' && !isSignal(a.details.metric)) continue  // a request count moves with traffic: it is context, not where trouble began
     const t = ms(a.window_start)
     if (Number.isNaN(t)) continue
     const cur = first.get(a.service)
-    if (!cur || t < cur.ms) first.set(a.service, { service: a.service, at: a.window_start, ms: t, category: a.category })
+    const metric = typeof a.details?.metric === 'string' ? a.details.metric : undefined
+    if (!cur || t < cur.ms) first.set(a.service, { service: a.service, at: a.window_start, ms: t, category: a.category, metric, direction: typeof a.details?.direction === 'string' ? a.details.direction : undefined })
   }
   return [...first.values()].sort((a, b) => a.ms - b.ms || a.service.localeCompare(b.service))
 }
@@ -36,8 +40,9 @@ export function whatWeSaw(d: DetectionResult | null): string {
   const parts: string[] = []
   if (seen.length) {
     const [first, ...rest] = seen
-    const lead = CATEGORY_PHRASE[first.category] ?? 'Unusual activity'
-    let s = `${lead} started in ${first.service} at ${fmtClock(first.at)}`
+    // a metric finding says what actually changed ("Request count rose"); "resource pressure" is only for CPU, memory and disk
+    const lead = first.metric ? `${cap(metricWord(first.metric))} ${first.direction === 'down' ? 'fell' : 'rose'}` : (CATEGORY_PHRASE[first.category] ?? 'Unusual activity')
+    let s = first.metric ? `${lead} in ${first.service} at ${fmtClock(first.at)}` : `${lead} started in ${first.service} at ${fmtClock(first.at)}`
     if (rest.length) {
       const shown = rest.slice(0, 2).map(r => `${r.service} ${gap(first.ms, r.ms)}`)
       s += ` and showed up in ${listJoin(shown)}${rest.length > 2 ? `, then in ${rest.length - 2} more` : ''}`

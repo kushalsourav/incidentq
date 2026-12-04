@@ -25,6 +25,8 @@ playwright-report/
 
 # Public datasets are fetched on demand (scripts/datasets/), not committed
 datasets/external/
+datasets/external/*/raw/
+*.zip
 # Demo snapshot and its manifest (scripts/demo/build_snapshot.py): never commit
 build/
 backend/agent_config/generated/.drafts/

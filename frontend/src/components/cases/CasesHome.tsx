@@ -25,19 +25,20 @@ export function sourceOf(i: Pick<Incident, 'source_kind' | 'provenance'>): Sourc
 export function incidentTitle(i: Incident, _s?: CaseSummary): string {
   return i.provenance?.sample?.title ?? listTitle(i)
 }
-type Row = { key: string; title: string; source: SourceId; linkId: string; at: string | null; n: number; answer: boolean }
+type Row = { key: string; title: string; source: SourceId; linkId: string; at: string | null; n: number; answer: boolean; dataAt: string | null; replayed: boolean }
 function Card({ row, summary }: { row: Row; summary?: CaseSummary }) {
   const o = summary?.outcome
   const investigated = !!row.at
   return <Link href={`/incidents/${encodeURIComponent(row.linkId)}`} className="block h-full text-on-surface no-underline hover:no-underline">
     <motion.article whileHover={{ y: -2 }} transition={{ duration: 0.2 }} className={cx('state-layer flex h-full flex-col gap-3 rounded-md bg-surface-container-low p-4 elev-1 transition-shadow duration-200 hover:elev-2')}>
-      <div className="flex flex-wrap items-center gap-2 text-label-m text-on-surface-variant"><Icon name={row.source === 'upload' ? 'upload_file' : row.source === 'outage' ? 'campaign' : 'dataset'} size={16} />{SOURCE_LABEL[row.source]}{row.at && <><span aria-hidden>·</span>{fmtDate(row.at)}</>}</div>
+      <div className="flex flex-wrap items-center gap-2 text-label-m text-on-surface-variant"><Icon name={row.source === 'upload' ? 'upload_file' : row.source === 'outage' ? 'campaign' : 'dataset'} size={16} />{SOURCE_LABEL[row.source]}{row.dataAt && <><span aria-hidden>·</span>{fmtDate(row.dataAt)}</>}</div>
       <h3 className="m-0 line-clamp-2 min-h-12 text-title-m text-on-surface">{row.title}</h3>
       <div className="mt-auto flex min-h-8 flex-wrap items-center justify-between gap-2">
         {!investigated ? <span className="text-label-l text-on-surface-variant">Not investigated yet</span>
           : o && o.kind !== 'pending' ? <Verdict kind={o.kind} delay={0.1} className="!h-auto !whitespace-normal py-1 text-left">{o.label}</Verdict> : o ? <span className="text-label-l text-on-surface-variant">Not investigated yet</span> : <Skeleton className="h-8 w-28 rounded-sm" />}
         <span className="text-label-l text-primary">Open</span>
       </div>
+      {row.at && <div className="-mt-1 text-label-s text-on-surface-variant">{row.replayed ? 'Replayed' : 'Investigated'} on {fmtDate(row.at)}</div>}
     </motion.article>
   </Link>
 }
@@ -58,8 +59,8 @@ export function CasesHome() {
   const byId = useMemo(() => new Map(incidents.map(i => [i.id, i])), [incidents])
   const rows = useMemo<Row[]>(() => {
     if (!cat) return []
-    const fixed = cat.incidents.filter((e: CatalogEntry) => e.available).map((e): Row => ({ key: e.id, title: e.title, source: e.dataset, linkId: e.latest?.incident_id ?? e.id, at: e.latest?.at ?? null, n: e.n, answer: e.answer === 'known' }))
-    const own = incidents.filter(i => (i.run_count ?? 0) > 0 && (sourceOf(i) === 'upload' || sourceOf(i) === 'outage')).map((i): Row => ({ key: i.id, title: listTitle(i), source: sourceOf(i), linkId: i.id, at: i.created_at, n: 99, answer: false }))
+    const fixed = cat.incidents.filter((e: CatalogEntry) => e.available).map((e): Row => ({ key: e.id, title: e.title, source: e.dataset, linkId: e.latest?.incident_id ?? e.id, at: e.latest?.at ?? null, n: e.n, answer: e.answer === 'known', dataAt: e.data_at, replayed: !!e.latest && e.latest.incident_id !== e.id }))
+    const own = incidents.filter(i => (i.run_count ?? 0) > 0 && (sourceOf(i) === 'upload' || sourceOf(i) === 'outage')).map((i): Row => ({ key: i.id, title: listTitle(i), source: sourceOf(i), linkId: i.id, at: i.created_at, n: 99, answer: false, dataAt: null, replayed: false }))
     return [...fixed, ...own].sort((a, b) => (b.at ? 1 : 0) - (a.at ? 1 : 0) || (b.at ?? '').localeCompare(a.at ?? '') || a.n - b.n)
   }, [cat, incidents])
   const targets = useMemo(() => rows.map(r => byId.get(r.linkId)).filter((i): i is Incident => !!i), [rows, byId])
