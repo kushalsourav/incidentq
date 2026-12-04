@@ -5,6 +5,15 @@ import { Card, Chip } from '@/components/ui'
 import { Icon } from '@/components/ui/icons'
 import { gateSentence, SUITE_WORDS, versionWord, type ShiftStory } from '@/lib/shift'
 import { ApprovalCard } from './ApprovalCard'
+const DOING: Record<string, string> = { list_failures: 'reading the failures', get_run_trace: 'reading a failed run', get_evaluation: 'reading a referee check', get_evidence: 'looking at the evidence', read_version: 'reading the version', read_draft: 'reading its draft', write_draft: 'writing its draft', validate_draft: 'checking its draft', dry_run_tool_spec: 'trying a new tool', list_primitives: 'looking at what a tool can be made of', finish: 'finishing' }
+/** What the improver is doing now, so a long step is not silent: its latest model request, and whether its first draft was turned down. */
+const working = (story: ShiftStory, champion: string) => {
+  const s = story.improverStep
+  const base = `The improver is working on ${versionWord(champion)}`
+  const doing = s ? `: request ${s.call} of 20${s.tool ? `, ${DOING[s.tool] ?? s.tool.replace(/_/g, ' ')}` : ', waiting for the model'}` : ', reading how it did'
+  const again = story.draftRejected > 0 ? ' Its first draft did not pass the checks, so it is trying again.' : ''
+  return `${base}${doing}. A free model can be slow.${again}`
+}
 /** Appears when learning starts: what the agent is learning from, what it changed, how it did on the practice and unseen incidents, the gate's decision, the one choice that is yours, and the re-runs. */
 export function LearningPanel({ story, canDecide, busy, error, onDecide, finishedText, titles }: { story: ShiftStory; canDecide: boolean; busy: boolean; error: string; onDecide: (approve: boolean) => void; finishedText: string | null; titles?: Map<string, string> }) {
   if (!story.learning) return null
@@ -20,7 +29,7 @@ export function LearningPanel({ story, canDecide, busy, error, onDecide, finishe
   const title = (t: string | null) => (t ?? 'Incident').replace(/ at \d\d:\d\d UTC$/, '')
   return <FadeUp><Card variant="outlined" large className="flex flex-col gap-4" aria-live="polite">
     <div className="flex items-center gap-2 text-title-l text-on-surface"><Icon name="school" fill className="text-primary" />{heading}</div>
-    <p className="m-0 text-body-m text-on-surface-variant">{!draft ? `The improver is reading how ${versionWord(l.champion)} did, looking for what the failures share.`
+    <p className="m-0 text-body-m text-on-surface-variant">{!draft ? working(story, l.champion)
       : `It drafted ${versionWord(draft.version)} from ${versionWord(l.champion)}. A draft goes live only if it does no worse on any incident, and only if you agree.`}</p>
     {story.changes.length > 0 && <div className="flex flex-col gap-1"><div className="text-label-l text-on-surface-variant">What changed</div>
       <ul className="m-0 list-disc space-y-0.5 pl-5 text-body-m text-on-surface">{story.changes.map((c, i) => <li key={i}>{c}</li>)}</ul></div>}

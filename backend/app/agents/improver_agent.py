@@ -35,7 +35,7 @@ from .llm import ModelBudgetExceeded, ProviderChatModel
 Emit = Callable[..., int]
 MAX_TOOL_CALLS = 25
 MAX_MODEL_CALLS = 20
-MAX_EMPTY_NUDGES = 2
+MAX_EMPTY_NUDGES = 3  # the free model often answers with nothing: three nudges before the attempt ends
 REMIND_AFTER_TOOL_CALLS = 4
 KEEP_FULL_TOOL_RESULTS = 3
 CONDENSED_CHARS = 360

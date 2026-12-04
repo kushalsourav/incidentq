@@ -9,8 +9,8 @@ import json
 import re
 from typing import Any, Callable, Literal
 from langchain.agents import create_agent
-from langchain.agents.middleware import ModelCallLimitMiddleware
-from langchain_core.messages import HumanMessage
+from langchain.agents.middleware import AgentMiddleware, AgentState, ModelCallLimitMiddleware, hook_config
+from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field, ValidationError
 from .. import runs_store as rs
@@ -20,7 +20,8 @@ from ..evidence_repo import SqliteEvidenceRepository
 from ..investigator.tools import ToolError, ToolRegistry
 from . import rules
 Emit = Callable[..., int]
-MAX_MODEL_CALLS = 6
+MAX_MODEL_CALLS = 8  # the free model sometimes answers with nothing at all: up to two nudges are spent before the fixed list takes over
+MAX_NUDGES = 2
 ACTION_TYPES = ("scale", "shift traffic", "restart", "roll back", "config change", "other")
 SYSTEM_PROMPT = """You are the Repair agent of an incident-response system. The referee has already proven which component caused the incident. Propose 1 to 3 repair actions for it. Nothing you propose is run: it is shown as a simulated plan, and plain rules check every proposal afterwards.
 Read first: read_verdict, read_graph and read_metrics (one component at a time: the cause or a component connected to it). Then call propose_repairs exactly once.
@@ -64,6 +65,19 @@ def _investigator_ids(run_id: str | None) -> tuple[set[str], set[str]]:
     a = run.get("answer") or {}
     cited = set(a.get("root_cause_evidence_ids") or []) | {i for c in a.get("claims") or [] for i in c.get("evidence_ids") or []}
     return read, cited
+class NudgeUntilProposed(AgentMiddleware):
+    """After a model call: when the reply has no tool call (an empty reply, or only text) and nothing was handed in yet, ask once more for the next tool call, up to MAX_NUDGES times."""
+    def __init__(self, out: dict, emit: Emit):
+        super().__init__()
+        self.out, self.emit, self.nudges = out, emit, 0
+    @hook_config(can_jump_to=["model"])
+    def after_model(self, state: AgentState, runtime) -> dict[str, Any] | None:
+        last = state["messages"][-1] if state["messages"] else None
+        if not isinstance(last, AIMessage) or last.tool_calls or self.out.get("proposals") or self.nudges >= MAX_NUDGES:
+            return None
+        self.nudges += 1
+        self.emit("agent_step", "repair_plan", agent="repair", middleware=True, sentence=f"The model answered without calling a tool, so it was asked again ({self.nudges} of {MAX_NUDGES}).")
+        return {"messages": [HumanMessage(content="Continue: call a tool. Read the verdict, the graph and the metrics if you have not, then call propose_repairs with 1 to 3 proposals.")], "jump_to": "model"}
 def propose(plan: dict, evaluation: dict | None, verdict_text: str, provider, emit: Emit) -> dict:
     """Returns {"ok": bool, "checked": [...], "model_calls": n, "error": str | None, "read": int}. `ok` is False when no usable proposal came back (the caller then uses the fixed list)."""
     incident_id, cause = plan["incident_id"], plan["component"]
@@ -107,7 +121,7 @@ def propose(plan: dict, evaluation: dict | None, verdict_text: str, provider, em
     tools = [StructuredTool.from_function(func=f, name=f.__name__, description=(f.__doc__ or "").strip()) for f in (read_verdict, read_graph, read_metrics, propose_repairs)]
     budget = {"n": 0}
     model = ProviderChatModel(provider=provider, max_calls=MAX_MODEL_CALLS + 1, temperature=0.2, max_tokens=1400, budget=budget)
-    agent = create_agent(model, tools, system_prompt=SYSTEM_PROMPT, middleware=[ModelCallLimitMiddleware(run_limit=MAX_MODEL_CALLS, exit_behavior="end")])
+    agent = create_agent(model, tools, system_prompt=SYSTEM_PROMPT, middleware=[ModelCallLimitMiddleware(run_limit=MAX_MODEL_CALLS, exit_behavior="end"), NudgeUntilProposed(out, emit)])
     error = None
     try:
         agent.invoke({"messages": [HumanMessage(content=f"The proven cause is {cause} ({component_kind(cause)}). Propose how to repair it.")]}, {"recursion_limit": 24})
@@ -116,7 +130,7 @@ def propose(plan: dict, evaluation: dict | None, verdict_text: str, provider, em
     except Exception as exc:  # noqa: BLE001 - recorded, and the caller falls back to the fixed list
         error = f"{type(exc).__name__}: {str(exc)[:200]}"
     if not out.get("proposals"):
-        return {"ok": False, "checked": [], "model_calls": budget["n"], "error": error or "The repair agent handed in no proposal.", "read": len(read_ids)}
+        return {"ok": False, "checked": [], "model_calls": budget["n"], "error": error or f"The repair agent handed in no proposal after {budget['n']} model request{'s' if budget['n'] != 1 else ''}.", "read": len(read_ids)}
     checked = rules.check(out["proposals"], cause=cause, neighbours=neighbours, read_ids=read_ids)
     return {"ok": True, "checked": checked, "model_calls": budget["n"], "error": error, "read": len(read_ids)}
 def assemble(plan: dict, result: dict) -> dict:

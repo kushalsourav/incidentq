@@ -35,6 +35,14 @@ def request_stop(sid: str) -> dict | None:
         return s
     store.update(sid, state={**s["state"], "stop_requested": True})
     return store.get(sid)
+def _mirror(sid: str, run_id: str, index: int | None, e: dict) -> None:
+    """Copies one event of a sub-run into the story when the story repeats it. The improver's model requests become small progress events, so a long learning step is not silent."""
+    if e["kind"] == "agent_step" and e["data"].get("agent") == "improver" and e["data"].get("model_call"):
+        _emit(sid, "improver_step", run_id=run_id, call=e["data"]["model_call"], tool=e["data"].get("tool_requested"))
+        return
+    kind = MIRROR.get(e["kind"])
+    if kind and not (e["kind"] == "validation_result" and e["data"].get("source") != "validator"):
+        _emit(sid, kind, run_id=run_id, index=index, **{k: v for k, v in e["data"].items() if k not in ("run_id", "index")})
 def _wait(sid: str, run_id: str, index: int | None, timeout: float, on_waiting=None) -> dict:
     """Waits for a sub-run to finish, copying the events the shift story needs. `on_waiting` is called once when the run pauses for a person. Returns the run."""
     seen = 0
@@ -43,15 +51,11 @@ def _wait(sid: str, run_id: str, index: int | None, timeout: float, on_waiting=N
     while True:
         for e in orch.events_after(run_id, seen, 500):
             seen = e["id"]
-            kind = MIRROR.get(e["kind"])
-            if kind and not (e["kind"] == "validation_result" and e["data"].get("source") != "validator"):
-                _emit(sid, kind, run_id=run_id, index=index, **{k: v for k, v in e["data"].items() if k not in ("run_id", "index")})
+            _mirror(sid, run_id, index, e)
         run = orch.get_run(run_id) or {}
         if run.get("status") in ("completed", "failed"):
             for e in orch.events_after(run_id, seen, 500):  # events written just before the status changed
-                kind = MIRROR.get(e["kind"])
-                if kind and not (e["kind"] == "validation_result" and e["data"].get("source") != "validator"):
-                    _emit(sid, kind, run_id=run_id, index=index, **{k: v for k, v in e["data"].items() if k not in ("run_id", "index")})
+                _mirror(sid, run_id, index, e)
             return run
         if run.get("status") == "awaiting_approval" and on_waiting and not waited:
             waited = True
