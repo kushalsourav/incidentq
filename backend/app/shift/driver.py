@@ -271,6 +271,23 @@ def _run_loop(sid: str, sample: str, speed: float, model: str, learn: bool) -> N
         plain = str(exc) if isinstance(exc, (ShiftError, service.OrchestratorError, replay.ReplayError)) else "The run stopped because of an internal error."
         _emit(sid, "shift_finished", summary=plain, champion_start=champion_start, champion_end=versions.active_version(), stopped=True, outcome="failed", technical=f"{type(exc).__name__}: {str(exc)[:300]}")
         store.update(sid, status="failed", error=plain, summary=plain, champion_end=versions.active_version(), current_run_id=None)
+def _close_orphaned_approvals() -> None:
+    """A run that waits for a decision but belongs to no running batch (from an older version of the app, or a batch that was stopped) has no screen to answer it on any more, and would block every new
+    run. It is closed as not approved: nothing is promoted or changed."""
+    for r in orch.list_runs(30):
+        if r["status"] != "awaiting_approval":
+            continue
+        shift_id = (r.get("options") or {}).get("shift_id")
+        owner = store.get(shift_id) if shift_id else None
+        if owner is None or owner["status"] not in store.ACTIVE:
+            try:
+                service.decide(r["id"], False, "Closed: no run was waiting for this answer, and a new run started.")
+            except Exception:  # noqa: BLE001 - if it cannot be closed the conflict message says so
+                continue
+            for _ in range(40):  # the closed run finishes in its own thread
+                if not orch.running_run():
+                    break
+                time.sleep(0.25)
 LOOP_MIN_REQUESTS = 15      # below this a run does not start: the latest recording of the sample plays
 LOOP_LEARNING_REQUESTS = 250  # below this only the investigation, the referee and the repair run
 LOOP_TYPICAL = (150, 250)
@@ -306,6 +323,7 @@ def plan_loop(sample: str, model: str = "auto") -> dict:
     return out
 def start_loop(sample: str, model: str = "auto", speed: float = 4.0) -> dict:
     """Starts one sample's whole loop in a thread. Raises ShiftError (conflict, unavailable, budget, empty) with a plain message."""
+    _close_orphaned_approvals()
     if store.active_shift() or orch.running_run() or any(r["status"] == "awaiting_approval" for r in orch.list_runs(20)):
         raise ShiftError("conflict", "A run is still active or waiting for a decision. Finish it first.")
     plan = plan_loop(sample, model)
