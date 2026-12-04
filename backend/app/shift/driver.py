@@ -12,7 +12,7 @@ from ..orchestrator import store as orch
 from ..store import get_incident
 from . import plan as shift_plan
 from . import store
-MAX_WAIT_INCIDENT_S = 20 * 60
+MAX_WAIT_INCIDENT_S = 45 * 60  # an investigation may take up to 50 lookups
 MAX_WAIT_LEARNING_S = 120 * 60
 MAX_WAIT_DECISION_S = 60 * 60
 POLL_S = 1.0

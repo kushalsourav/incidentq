@@ -299,5 +299,7 @@ def key_capacity(api_key: str, base_url: str, *, get=None, timeout: float = 15.0
 
 
 def estimate_requests(case_count: int, max_steps: int) -> int:
-    """Worst-case model requests for a benchmark, without 429 retries: one request per step, max_steps per case."""
-    return max(0, case_count) * max(1, max_steps)
+    """Model requests to reserve for a benchmark, without 429 retries: one request per step, but at most TYPICAL_CAP per case. A version may be allowed 50 lookups; an investigation that really
+    needs all of them is rare, and the daily allowance is enforced request by request while it runs."""
+    return max(0, case_count) * max(1, min(max_steps, TYPICAL_CAP))
+TYPICAL_CAP = 25

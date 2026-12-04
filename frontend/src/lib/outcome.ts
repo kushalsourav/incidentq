@@ -13,6 +13,19 @@ export const CRITICAL_CODES = ['WRONG_ROOT_CAUSE', 'UNSUPPORTED_DIAGNOSIS', 'INS
 export const isGood = (k: OutcomeKind) => k === 'proven' || k === 'declined'
 /** The investigator gets a fixed number of lookups. This is what it means when it used them all. */
 export const RAN_OUT_TIP = 'The investigator gets a fixed number of lookups. It used them all without reaching a conclusion, so there is nothing for the referee to check. This usually means it lacked the right tool or kept searching instead of deciding.'
+const MODEL_TIP = 'The model service answered with an error (for example HTTP 503) before the agent could answer, even after trying again. This says nothing about the evidence. Run it again.'
+const TIME_TIP = 'The investigation took longer than the time it is given. Nothing was concluded, so there is nothing for the referee to check.'
+const CUT_TIP = 'The model\u2019s answer was cut off by its output limit, so it could not be read. Nothing was concluded.'
+/** Why a run ended without an answer, in the words the screen shows, with the sentence that explains it. Only a run that really used its lookups says so. */
+export function stoppedWhy(reason: string | null | undefined, limit?: number | null): { label: string; tip: string } {
+  if (reason === 'max_steps' || reason === 'max_tool_calls' || reason === 'limit_reached') return { label: ranOutLabel(limit), tip: RAN_OUT_TIP }
+  if (reason === 'provider_error' || reason === 'rate_limited') return { label: 'Stopped: the model service failed', tip: MODEL_TIP }
+  if (reason === 'total_timeout' || reason === 'model_timeout' || reason === 'timed_out') return { label: 'Stopped: it ran out of time', tip: TIME_TIP }
+  if (reason === 'answer_truncated') return { label: 'Stopped: its answer was cut off', tip: CUT_TIP }
+  return { label: 'Stopped without an answer', tip: 'The run ended without an answer, so there is nothing for the referee to check.' }
+}
+/** The explaining sentence for a stopped chip, read from its label. */
+export const stopTip = (label: string) => (label.includes('model service') ? MODEL_TIP : label.includes('ran out of time') ? TIME_TIP : label.includes('cut off') ? CUT_TIP : RAN_OUT_TIP)
 export const ranOutLabel = (limit?: number | null) => `Stopped without an answer: it used all ${limit ? limit : 'its'} lookups`
 export const OUTCOME_WORDS: Record<OutcomeKind, string> = {
   proven: 'Proven', declined: 'Correctly declined', nocause: 'No cause found', wrong: 'Wrong cause', guessing: 'Caught guessing',
@@ -40,7 +53,7 @@ export function kindOf(f: Facts): OutcomeKind {
 /** Outcome of one saved run from its stored answer and (ideally full) evaluation. */
 export function classifyRun(run: Run | null, ev?: Evaluation | null): Outcome {
   if (!run) return { kind: 'pending', label: OUTCOME_WORDS.pending, score: null, run: null }
-  if (!run.answer) return { kind: 'ranout', label: run.status === 'limit_reached' ? ranOutLabel(run.limits?.max_steps) : run.status === 'succeeded' ? 'No answer' : 'Run did not finish', score: null, run }
+  if (!run.answer) return { kind: 'ranout', label: run.status === 'succeeded' ? 'No answer' : run.status === 'queued' || run.status === 'running' ? 'Run did not finish' : stoppedWhy(run.status === 'limit_reached' ? 'max_steps' : run.failure_reason, run.limits?.max_steps).label, score: null, run }
   const sum = run.latest_evaluation
   const metric = (id: string) => ev?.metrics.find(m => m.id === id)?.status ?? null
   const kind = kindOf({

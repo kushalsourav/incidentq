@@ -23,6 +23,7 @@ def isolated_env(tmp_path, monkeypatch):
                  "INCIDENTIQ_DEMO_SNAPSHOT_FILE", "INCIDENTIQ_JUDGE_REQUIRE_PETSHOP", "INCIDENTIQ_KEEPALIVE", "INCIDENTIQ_KEEPALIVE_URL", "INCIDENTIQ_KEEPALIVE_INTERVAL_SECONDS",
                  "INCIDENTIQ_ALLOWED_ORIGINS", "RENDER_EXTERNAL_URL"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("INCIDENTIQ_MIN_LOOKUPS", "0")  # the tests read each version file's own limits
     monkeypatch.setenv("INCIDENTIQ_SEED_ALL_CASES", "on")  # the tests use every controlled case, not only the ten of the catalog
     monkeypatch.setenv("INCIDENTIQ_AGENT_CONFIG_VERSION", "v1")  # a new install starts on v4; the existing tests were written against v1 as the version in use
     from app import judge, keepalive

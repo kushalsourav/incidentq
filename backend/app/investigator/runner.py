@@ -8,7 +8,7 @@ from .. import runs_store as rs
 from ..store import get_incident
 from .config import AgentConfig
 from .model_policy import incident_problem
-from .provider import ModelProvider, ModelResponse, PolicyBreach, ProviderError, ProviderTimeout, RateLimited
+from .provider import ModelProvider, ModelResponse, PolicyBreach, ProviderError, ProviderTimeout, RateLimited, ServiceUnavailable
 from .schema import Answer, AnswerInvalid, collect_citations, parse_answer
 from .tools import ToolError, ToolRegistry, arguments_hash
 
@@ -25,6 +25,17 @@ NOT_EXECUTED_FORBIDDEN = "not executed: tool not permitted; one tool call per tu
 MAX_ECHOED_ARGUMENT_CHARS = 1000
 
 
+MODEL_UNAVAILABLE_RETRIES = 3  # a free model answers HTTP 503 now and then; the call is tried again after 4, 8 and 16 seconds before the run is given up
+def _complete_patiently(call, deadline: float):
+    """Calls the model, and tries again when the provider says it is unavailable for a moment. Any other error, and a timeout, end the run as before."""
+    for attempt in range(MODEL_UNAVAILABLE_RETRIES + 1):
+        try:
+            return call()
+        except ServiceUnavailable:
+            wait = 4 * 2 ** attempt
+            if attempt == MODEL_UNAVAILABLE_RETRIES or time.monotonic() + wait > deadline:
+                raise
+            time.sleep(wait)
 def _neutral_title(incident: dict) -> str | None:
     """Imported PetShop cases are titled from the dataset's answer file (the target component and metric). Agents must not read that, so they get a neutral title."""
     prov = incident.get("provenance") or {}
@@ -140,8 +151,8 @@ def execute_run(run_id: str, provider: ModelProvider, config: AgentConfig, repo:
             # `tool_choice` is passed only in a withheld step, so providers that predate it keep working for reserve 0.
             extra = {"tool_choice": "none"} if final_mode else {}
             try:
-                response: ModelResponse = provider.complete(messages, registry.schemas(), temperature=config.temperature,
-                                                            max_tokens=limits.max_output_tokens, timeout=min(limits.model_call_timeout_s, remaining), **extra)
+                response: ModelResponse = _complete_patiently(lambda: provider.complete(messages, registry.schemas(), temperature=config.temperature, max_tokens=limits.max_output_tokens,
+                                                                                         timeout=min(limits.model_call_timeout_s, max(1.0, started + limits.total_timeout_s - time.monotonic())), **extra), started + limits.total_timeout_s)
             except ProviderTimeout as exc:
                 rs.append_step(run_id, "error", started_at=step_started, error=str(exc))
                 finish("timed_out", "model_timeout")

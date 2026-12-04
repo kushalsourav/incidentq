@@ -124,6 +124,7 @@ def build_world(name: str, variant: str, root: Path) -> World:
         mp.setenv("INCIDENTIQ_BENCHMARK_DIR", str(manifest_dir))
         mp.setenv("INCIDENTIQ_ENV_FILE", str(root / "no-such.env"))
         mp.setenv("INCIDENTIQ_MODEL_MIN_INTERVAL_S", "0")
+        mp.setenv("INCIDENTIQ_MIN_LOOKUPS", "0")
         mp.setenv("INCIDENTIQ_SEED_ALL_CASES", "on")  # these worlds use every controlled case, not only the ten of the catalog
         for var in ("INCIDENTIQ_MODEL_PROVIDER", "INCIDENTIQ_MODEL_ID", "INCIDENTIQ_MODEL_API_KEY", "INCIDENTIQ_MODEL_BASE_URL", "INCIDENTIQ_MODEL_POLICY",
                     "INCIDENTIQ_PUBLIC_DEMO", "INCIDENTIQ_HIDE_HELDOUT_LABELS", "INCIDENTIQ_SCHEDULER"):

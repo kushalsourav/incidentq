@@ -7,7 +7,7 @@ import { RepairPreview } from '@/components/repair/RepairPreview'
 import { SectionHeader } from '@/components/shell'
 import { Banner, Card, Chip, cx, Skeleton } from '@/components/ui'
 import { Icon } from '@/components/ui/icons'
-import { RAN_OUT_TIP, ranOutLabel } from '@/lib/outcome'
+import { stoppedWhy } from '@/lib/outcome'
 import { useLookupLimit } from '@/lib/limits'
 import { derive, lastOf, repairFromEvents, type OrchEvent, type OrchRun } from '@/lib/live'
 import { LiveInvestigation } from './LiveInvestigation'
@@ -18,7 +18,7 @@ export function verdictOfEvents(events: OrchEvent[], limit?: number | null): { w
   if (!judge) return null
   if (judge.passed) return { word: 'Proven', tone: 'good', icon: 'verified', scored: true }
   const inv = events.filter(e => e.kind === 'agent_finished' && e.data.agent === 'investigator').pop()?.data
-  if (!inv?.answer_status) return { word: ranOutLabel(limit), tone: 'bad', icon: 'timer', scored: false, tip: RAN_OUT_TIP }
+  if (!inv?.answer_status) { const why = stoppedWhy(inv?.failure_reason ?? (inv?.status === 'limit_reached' ? 'max_steps' : null), limit); return { word: why.label, tone: 'bad', icon: 'timer', scored: false, tip: why.tip } }
   return { word: inv.answer_status === 'insufficient_evidence' ? 'Declined to name a cause' : 'Not proven', tone: 'bad', icon: 'cancel', scored: true }
 }
 const TONE = { good: 'bg-success-container text-on-success-container', bad: 'bg-error-container text-on-error-container', idle: 'bg-surface-container-high text-on-surface-variant' }

@@ -22,7 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "agent_config"
@@ -36,6 +36,13 @@ REASONING_EFFORTS = ("max", "xhigh", "high", "medium", "low", "minimal", "none")
 REASONING_KEYS = frozenset({"effort", "max_tokens", "exclude", "enabled"})
 
 
+DEFAULT_MIN_LOOKUPS = 50
+def min_lookups() -> int:
+    """The fewest lookups any investigation may have (INCIDENTIQ_MIN_LOOKUPS, default 50, at most 200): a version's own smaller limit is raised to this, with the time to use them. 0 turns it off."""
+    try:
+        return max(0, min(200, int(float(os.environ.get("INCIDENTIQ_MIN_LOOKUPS", DEFAULT_MIN_LOOKUPS)))))
+    except ValueError:
+        return DEFAULT_MIN_LOOKUPS
 class ConfigError(ValueError):
     """An agent config file is structurally valid JSON but has an invalid value."""
 
@@ -139,6 +146,10 @@ def load_config_at(base: Path, name: str = "investigator.json") -> AgentConfig:
     optional = _optional_fields(raw, limits)
     prompt = (base / raw["system_prompt_file"]).read_text(encoding="utf-8")
     digest = hashlib.sha256(config_bytes)
+    floor = min_lookups()
+    if floor and limits.max_steps < floor:  # a small limit cut investigations off before they could answer; steps, tool calls and the time to use them are raised to the floor
+        limits = replace(limits, max_steps=floor, max_tool_calls=max(limits.max_tool_calls, floor), total_timeout_s=max(limits.total_timeout_s, floor * 24.0))
+        digest.update(f"|min_lookups={floor}".encode())  # a different effective limit is a different configuration: results measured under the old one are not reused
     spec_files = raw.get("tool_specs")
     if spec_files is not None:
         from .tool_specs import SpecError, load_specs
