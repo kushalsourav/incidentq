@@ -16,7 +16,7 @@ export const storedChoice = (): ModelChoiceId => { try { const v = sessionStorag
 export const storeChoice = (id: ModelChoiceId) => { try { sessionStorage.setItem(KEY, id) } catch { /* the pick lasts until the page is reloaded */ } window.dispatchEvent(new CustomEvent(EVENT, { detail: id })) }
 /** One line for the menu: what it is, who serves it, how many requests this server counts as left today (or why it cannot be used). */
 export function choiceLine(c: ModelChoice): string {
-  if (c.id === 'auto') return c.available ? `Automatic${c.detail && c.detail.includes('Gemini takes over') ? ': OpenRouter, then Gemini' : c.detail ? `: ${c.detail}` : ''}` : `Automatic: ${c.reason ?? 'not available'}`
+  if (c.id === 'auto') return c.available ? `Automatic${c.detail && c.detail.includes('OpenRouter takes over') ? ': Gemini, then OpenRouter' : c.detail ? `: ${c.detail}` : ''}` : `Automatic: ${c.reason ?? 'not available'}`
   const name = c.model ? `${c.model} · ${providerName(c.provider ?? c.id)}` : providerName(c.provider ?? c.id)
   if (!c.available) return `${c.label}: ${c.reason ?? 'not available'}`
   return c.remaining != null ? `${name} · ${c.remaining} left today` : name
