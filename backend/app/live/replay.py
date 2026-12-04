@@ -14,6 +14,21 @@ from ..ingestion import _INSERT_EVIDENCE, _evidence_row
 from ..store import connect, get_incident
 
 ALARM_PREFIX = "Observed symptom"
+DEFAULT_INVESTIGATE_AFTER_MINUTES = 10.0
+def investigate_after_minutes() -> float:
+    """How many minutes of data after the alert have to have arrived before the investigator starts (INCIDENTIQ_INVESTIGATE_AFTER_MINUTES, default 10): an on-call engineer
+    does not start the moment the pager goes off. The stream also ends there when the incident's data does. 0 starts right away; the value is held between 0 and 120."""
+    import os
+    try:
+        value = float(os.environ.get("INCIDENTIQ_INVESTIGATE_AFTER_MINUTES", DEFAULT_INVESTIGATE_AFTER_MINUTES))
+    except ValueError:
+        return DEFAULT_INVESTIGATE_AFTER_MINUTES
+    return max(0.0, min(120.0, value)) if value == value else DEFAULT_INVESTIGATE_AFTER_MINUTES
+def data_time(incident_id: str) -> str | None:
+    """The latest data time that has arrived in the incident (not the clock): what "now" is for the stream."""
+    with connect() as conn:
+        row = conn.execute("SELECT MAX(ts_utc) AS t FROM evidence WHERE incident_id=? AND ts_utc IS NOT NULL AND kind != 'structure'", (incident_id,)).fetchone()
+    return row["t"] if row else None
 MIN_SPEED, MAX_SPEED = 1.0, 120.0
 LOG_ROWS_PER_SECOND = 40.0
 _threads: dict[str, threading.Thread] = {}

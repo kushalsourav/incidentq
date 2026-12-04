@@ -27,10 +27,14 @@ def _incident_evidence(incident_id: str) -> tuple[set[str], dict[tuple[str, int]
     return {r["id"] for r in rows} | {r["id"] for r in searches}, {(r["source_alias"], r["source_line"]): r["id"] for r in rows}
 
 
-def _resolve_label(label: Label, line_map: dict) -> dict:
+def _resolve_label(label: Label, line_map: dict, partial: bool = False) -> dict:
+    """`partial`: the incident is a live replay that stopped before all of its data had streamed. A label line that never arrived cannot be cited by anyone, so it is left out of the
+    evidence the answer is checked against, instead of failing the evaluation. On a stored incident every reference must resolve."""
     def ids(refs):
         out = set()
         for ref in refs:
+            if ref not in line_map and partial:
+                continue
             if ref not in line_map:
                 raise EvaluationError("label_unresolvable", f"Label reference {ref} does not resolve to stored evidence")
             out.add(line_map[ref])
@@ -126,7 +130,9 @@ def evaluate_run(run_id: str, cfg: ScoringConfig | None = None) -> dict:
         label = load_label(run["incident_id"])
     except ManifestError as exc:
         raise EvaluationError("label_invalid", str(exc)) from exc
-    resolved = _resolve_label(label, line_map) if label else None
+    from ..store import get_incident
+    live_copy = bool(((get_incident(run["incident_id"]) or {}).get("provenance") or {}).get("live_replay"))
+    resolved = _resolve_label(label, line_map, partial=live_copy) if label else None
     result = compute_evaluation(run, incident_ids, resolved, cfg)
     eval_id = f"eval_{uuid.uuid4().hex[:16]}"
     verification = "verified" if label else "unverified"

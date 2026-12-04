@@ -130,6 +130,13 @@ export function AlertChapter() {
   const watch = () => { scrollToChapter('investigation'); window.setTimeout(requestPlay, 450) }
 
   const blastWorth = seen.length >= 2 && !outage
+  // Connections between the affected services: calls recorded in the traces, else the dependencies of the recorded component graph (a service map exists for PetShop and RCAEval cases).
+  const traceLinks_ = state.data?.links ?? []
+  const graphLinks = useMemo<TraceLink[]>(() => (graph ? graph.edges.filter(([a, b]) => seen.some(s => s.service === a) && seen.some(s => s.service === b)).map(([from, to]) => ({ from, to })) : []), [graph, seen])
+  const blastLinks = traceLinks_.length ? traceLinks_ : graphLinks
+  const blastNote = traceLinks_.length ? 'Services in order of first appearance. Solid lines are calls recorded in the traces.'
+    : graph ? (graphLinks.length ? 'Services in order of first appearance. Lines are dependencies in the recorded service map: the service at the start of a line calls the one at its end.' : 'Services in order of first appearance. None of them is directly connected in the recorded service map.')
+    : 'Services in order of first appearance.'
   return <div className="space-y-6">
     <Card variant="filled" large>
       <div className="mb-2 flex flex-wrap items-center gap-2 text-label-m text-on-surface-variant">
@@ -170,8 +177,8 @@ export function AlertChapter() {
       {real && graph && focus.length > 0 && <Reveal><Card variant="outlined"><CardHeader title="How the components connect" supporting="Recorded dependencies around the symptom component. Lines are structure, not cause." />
         <div className="mt-4"><ComponentGraph graph={graph} focus={focus} walk={replay.walk} /></div></Card></Reveal>}
 
-      {blastWorth && !outage && <Reveal><Card variant="outlined"><CardHeader title="Blast radius" supporting={state.data?.links.length ? 'Services in order of first appearance. Solid lines are calls recorded in the traces.' : 'Services in order of first appearance. No trace links are recorded, so no connections are drawn.'} />
-        <div className="mt-2"><BlastRadius seen={seen} links={state.data?.links ?? []} /></div></Card></Reveal>}
+      {blastWorth && !outage && <Reveal><Card variant="outlined"><CardHeader title="Blast radius" supporting={blastNote} />
+        <div className="mt-2"><BlastRadius seen={seen} links={blastLinks} /></div></Card></Reveal>}
 
       <FadeUp delay={0.1}><div className="flex flex-wrap items-center gap-4">
         <Button variant="filled" disabled={!hasRun} onClick={watch} icon={<Play size={20} />}>Watch the investigation</Button>

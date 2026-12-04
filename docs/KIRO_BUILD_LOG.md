@@ -2072,3 +2072,10 @@ Owner brief: the story on real data was misleading (benchmark headline "16 fixed
 - **Getting better, Investigate.** "What <newer> added over <older>", bottom lines over the ten-incident sets, and the Investigate "How it works" as three stages with a moving dot.
 - **Size.** `fetch_rcaeval.py` deletes the zips after extracting; `.gitignore` lists `datasets/external/*/raw/` and `*.zip`.
 - **Tests.** No new tests. Updated: the ranking order in `test_metric_tools.py` and the migration list in `test_store_and_cases.py`.
+
+## 2026-12-04 (later): investigate after the alert, blast radius, database pruned to the catalog (no tests, as requested)
+- **Wait after the alert.** A live replay keeps streaming until `INCIDENTIQ_INVESTIGATE_AFTER_MINUTES` (default 10, held between 0 and 120) of data after the alert have arrived, or the incident's data ends, then the investigator starts (`orchestrator/graph.py::detect`, `live/replay.py::investigate_after_minutes`). The chart marks where the investigation starts, with the note "The investigation starts 10 minutes after the alert, as an on-call engineer would." (or says the data ended first).
+- **Referee on partial replays.** A label line that never streamed (the replay ended before it) is left out for a live copy instead of failing the evaluation; a stored incident still needs every reference to resolve.
+- **Blast radius.** Draws the recorded component graph between the affected services when there are no trace links.
+- **Database.** `scripts/demo/prune_database.py` removed 80 incidents that are not in the catalog (and 28 benchmark runs that included them, 156 runs, their evaluations and evidence), with the same rule as `build_snapshot.py --catalog-only`. The 66 MB pre-catalog backup was deleted. A normal start now seeds only the catalog's controlled cases (`INCIDENTIQ_SEED_ALL_CASES=on` seeds all; the tests set it). The judge snapshot was rebuilt from the pruned database.
+- **Tests.** No new tests. `conftest.py` and `mcp_worlds.py` set `INCIDENTIQ_SEED_ALL_CASES=on`.

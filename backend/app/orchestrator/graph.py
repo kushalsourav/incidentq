@@ -179,6 +179,14 @@ def ingest(state: State) -> dict:
 
 STREAM_DETECTION_VERSION = "v3"  # v2 pages only when a change holds for 2 readings (so a page needs 3 readings of the series); v1 and v2 themselves are unchanged
 ALARM_PREFIX = "Observed symptom"
+def _epoch(ts: str | None) -> float | None:
+    if not ts:
+        return None
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
 def _service_name(service: str | None) -> str:
     import re
     return re.sub(r"[_-]+", " ", re.sub(r"_(?:AWS::[A-Za-z:]+|client|remote)$", "", service or "the service")).strip() or "the service"
@@ -234,9 +242,14 @@ def detect(state: State) -> dict:
     prev_status: dict[str, str] = {}
     prev_status_sent = {"done": False, "n": 0}
 
+    wait_s = replay.investigate_after_minutes() * 60
+    def waited() -> bool:
+        """The data that has arrived reaches `wait_s` seconds past the moment the alert paged."""
+        now, then = _epoch(replay.data_time(incident_id)), found.get("paged_epoch")
+        return now is None or then is None or now - then >= wait_s
     def check(ingested: int, last_batch: bool) -> bool:
-        if found:  # already paged: keep streaming until every series has enough readings for the investigator's metric tools, then pause
-            if replay.has_enough_readings(incident_id, required) or last_batch:
+        if found:  # already paged: keep streaming until the wait after the alert has passed (or the data ends), and every series has enough readings for the metric tools, then pause
+            if (waited() and replay.has_enough_readings(incident_id, required)) or last_batch:
                 found["paused"] = ingested
                 return True
             return False
@@ -260,8 +273,9 @@ def detect(state: State) -> dict:
             paging = anomalies  # a stored incident with no change on its entry service: look at what changed
         if paging:
             top, source, alarm_at = _primary_anomaly(paging)
-            found.update(top=top, source=source, alarm_at=alarm_at, count=len(paging), paused=ingested, others=[a for a in anomalies if a not in paging])
-            return bool(replay.has_enough_readings(incident_id, required) or last_batch)
+            paged_at = replay.data_time(incident_id)
+            found.update(top=top, source=source, alarm_at=alarm_at, count=len(paging), paused=ingested, others=[a for a in anomalies if a not in paging], paged_at=paged_at, paged_epoch=_epoch(paged_at))
+            return bool((waited() and replay.has_enough_readings(incident_id, required)) or last_batch)
         return False
 
     if not rid:  # an existing incident, nothing streams: one detection run
@@ -294,19 +308,21 @@ def detect(state: State) -> dict:
             conn.execute("UPDATE incidents SET provenance_json=? WHERE id=?", (json.dumps(prov, sort_keys=True), incident_id))
     emit("anomaly_detected", "detect", details=top.get("details"), detected_at=top.get("window_end"), anomalies=found["count"], summary=alert_text, service=top.get("service"), category=top["category"], source=found["source"],
          rule_id=top.get("rule_id"), alarm_at=found["alarm_at"], window_start=top.get("window_start"), window_end=top.get("window_end"), evidence_ids=top.get("evidence_ids", [])[:6],
-         paused_at_points=found["paused"], note="This says something changed, not why. The stream is paused here: the investigator sees only what had arrived.")
+         paused_at_points=found["paused"], note="This says something changed, not why. The investigator sees only what had arrived by the time it starts.")
     others = sorted(found.get("others") or [], key=lambda a: -float(a.get("score") or 0))[:8]
     if others:
         emit("other_changes", "detect", items=[{"service": a.get("service"), "metric": (a.get("details") or {}).get("metric"), "factor": (a.get("details") or {}).get("factor"), "direction": (a.get("details") or {}).get("direction")} for a in others],
              note="Other components changed at the same time. They are context, not the page.")
-    if rid and top.get("window_start"):
-        with connect() as conn:
-            times = sorted({r["ts_utc"] for r in conn.execute("SELECT ts_utc FROM evidence WHERE incident_id=? AND kind='metric' AND ts_utc IS NOT NULL", (incident_id,))})
-        after = len([t for t in times if t > top["window_start"]])
-        if times and after > 0:
-            from ..investigator.metric_analysis import MIN_POINTS
-            emit("stream_paused", "detect", alert_at=top["window_start"], paused_at=times[-1], readings_after=after, readings_needed=MIN_POINTS,
-                 note=f"Paused {after} reading{'s' if after != 1 else ''} after the alert so the investigator has {MIN_POINTS} readings to compare.")
+    if rid and found.get("paged_at"):
+        from ..investigator.metric_analysis import MIN_POINTS
+        minutes = replay.investigate_after_minutes()
+        paused_at = replay.data_time(incident_id)
+        waited_min = max(0.0, ((_epoch(paused_at) or 0) - (found.get("paged_epoch") or 0)) / 60)
+        short = minutes > 0 and waited_min + 0.01 < minutes  # the incident's data ended first
+        note = ("The investigation starts as soon as the alert fires." if minutes <= 0
+                else f"The incident's data ends {waited_min:.0f} minutes after the alert, so the investigation starts there." if short
+                else f"The investigation starts {minutes:g} minutes after the alert, as an on-call engineer would.")
+        emit("stream_paused", "detect", alert_at=found["paged_at"], paused_at=paused_at, minutes=minutes, waited_minutes=round(waited_min, 1), data_ended=short, readings_needed=MIN_POINTS, note=note)
     return {"_summary": {"anomalies": found["count"]}}
 
 

@@ -45,8 +45,8 @@ export function IncidentPanel({ run, events, readOnly, caption }: { run: OrchRun
       <Card variant="outlined" className="flex flex-col gap-3">
         <p className="m-0 flex items-start gap-2 text-title-m text-on-surface" aria-live="polite"><Icon name={anomaly ? 'notifications_active' : noAlert ? 'notifications_off' : 'sensors'} className={cx('mt-0.5', anomaly ? 'text-error' : 'text-outline')} />
           {anomaly ? <span>{anomaly.summary}</span> : noAlert ? <span>Nothing changed on the entry service, so nobody was paged.</span> : <span>Watching the data come in. Nothing has changed yet.</span>}</p>
-        {anomaly && <p className="m-0 text-label-m text-on-surface-variant">The alert says something changed, not why. The stream pauses after it, so the investigator sees only what had arrived.</p>}
-        <IncomingChart incidentId={run?.incident_id ?? null} streaming={!!streaming} band={band} pausedAt={anomaly?.window_start ? Date.parse(anomaly.window_start) : null} note={paused?.note ?? null} focus={anomaly?.details?.metric ? { service: anomaly.service, metric: anomaly.details.metric } : null} />
+        {anomaly && <p className="m-0 text-label-m text-on-surface-variant">The alert says something changed, not why. The investigator sees only what had arrived when it starts.</p>}
+        <IncomingChart incidentId={run?.incident_id ?? null} streaming={!!streaming} band={band} pausedAt={paused?.paused_at ? Date.parse(paused.paused_at) : null} note={paused?.note ?? null} focus={anomaly?.details?.metric ? { service: anomaly.service, metric: anomaly.details.metric } : null} />
       </Card>
     </section>
     {(views.investigate.state !== 'idle' || finished) && !noAlert && <section aria-labelledby="inv-title" className="flex flex-col gap-3">

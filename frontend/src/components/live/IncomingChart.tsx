@@ -46,8 +46,8 @@ export function IncomingChart({ incidentId, streaming, band, pausedAt, focus, no
   const lastAt = series.points[series.points.length - 1].t
   return <div className="space-y-2">
     <div className="flex flex-wrap items-center gap-2">{info && <Chip icon={<Icon name="sensors" size={16} />}>{info.chip}</Chip>}<span className="text-label-m text-on-surface-variant">Streamed from a saved file, not a live system.</span></div>
-    <PulseChart main={series.points} band={band} height={230} mainLabel={series.label} dots pin={pausedAt ? { t: Math.min(Math.max(pausedAt, series.points[0].t), lastAt), label: 'Stream paused here' } : null} />
-    {gap ? <p className="m-0 text-label-m text-on-surface-variant">Each dot is one reading, {gap} apart.{pausedAt ? ' The investigator sees only what had arrived by the pause.' : ''}</p> : null}
+    <PulseChart main={series.points} band={band} height={230} mainLabel={series.label} dots pin={pausedAt ? { t: Math.min(Math.max(pausedAt, series.points[0].t), lastAt), label: 'The investigation starts here' } : null} />
+    {gap ? <p className="m-0 text-label-m text-on-surface-variant">Each dot is one reading, {gap} apart.{pausedAt ? ' The investigator sees only what had arrived by then.' : ''}</p> : null}
     {note && <p className="m-0 text-label-m text-on-surface-variant">{note}</p>}
   </div>
 }
