@@ -8,3 +8,6 @@ IncidentIQ's own code is MIT licensed (see `LICENSE`). The following third-party
 
 ## Software
 Runtime dependencies are listed in `backend/requirements.txt` and `frontend/package.json` under their own licenses (FastAPI, Uvicorn, Pydantic, httpx, boto3/botocore, the MCP Python SDK, Next.js, React, Tailwind CSS, lucide-react, and others).
+
+## RCAEval
+- **RCAEval benchmark** (Online Boutique and Sock Shop cases): https://zenodo.org/records/14504481, licensed **CC BY 4.0**. Cite: Pham et al., *RCAEval: A Benchmark for Root Cause Analysis of Microservice Systems with Telemetry Data*, WWW 2025 Companion.
