@@ -2,11 +2,11 @@
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { Activity, AlertTriangle, Bell, ClipboardCheck, Database, FlaskConical, FolderOpen, GitCompareArrows, Icon, Network, Radar, RefreshCw, ScanSearch, ShieldAlert } from '@/components/ui/icons'
+import { AlertTriangle, FlaskConical, Icon, RefreshCw } from '@/components/ui/icons'
 import { LayoutGroup, motion } from '@/components/motion'
 import { Button, Chip, CountBadge, Dialog, IconButton, cx } from '@/components/ui'
 import { listTitle } from '@/lib/cases'
-import { hrefFor, parsePath } from '@/lib/nav'
+import { parsePath } from '@/lib/nav'
 import { getBudget } from '@/lib/live'
 import { dur, ease } from '@/lib/theme'
 import { useApp } from './AppProvider'
@@ -29,7 +29,7 @@ function useTheme(): [ThemeMode, () => void] {
   return [mode, cycle]
 }
 
-type Dest = { id: 'start' | 'cases' | 'benchmarks' | 'lab'; label: string; icon: string; href: string }
+type Dest = { id: 'start' | 'cases' | 'agent' | 'how'; label: string; icon: string; href: string }
 
 function NavItem({ d, active, variant, onClick, badge }: { d: Dest; active: boolean; variant: 'rail' | 'drawer' | 'bar'; onClick?: () => void; badge?: number | null }) {
   const common = 'state-layer relative no-underline hover:no-underline'
@@ -39,7 +39,7 @@ function NavItem({ d, active, variant, onClick, badge }: { d: Dest; active: bool
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { incidents, health, connected, error, reload, refreshStats, unread, refreshNotifications } = useApp()
+  const { incidents, health, connected, error, reload, refreshStats } = useApp()
   const pathname = usePathname() ?? '/'
   const router = useRouter()
   const route = parsePath(pathname)
@@ -49,46 +49,28 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [drawerOpen, setDrawerOpen] = useState<boolean | null>(null)
   const [budgetLow, setBudgetLow] = useState(false)
   const routeIncident = 'incidentId' in route ? route.incidentId : undefined
-  const activeId = (routeIncident && incidents.some(i => i.id === routeIncident) ? routeIncident : incidents[0]?.id) ?? ''
   const incident = incidents.find(i => i.id === routeIncident)
   const readOnly = !!health?.read_only
-  const model = (health as (typeof health & { model?: { policy: string; model_id: string | null; verified: boolean } }) | null)?.model
-
-  const inStart = route.screen === 'start' || route.screen === 'outage' || route.screen === 'upload' || route.screen === 'live'
-  const inCases = route.screen === 'cases' || route.screen === 'case' || route.screen === 'about'
-  const inBench = route.screen === 'benchmarks'
-  const inLive = route.screen === 'live'
-  const inLab = !inStart && !inCases && !inBench
+    const model = (health as (typeof health & { model?: { policy: string; model_id: string | null; verified: boolean } }) | null)?.model
+  const inStart = route.screen === 'start' || route.screen === 'outage' || route.screen === 'upload'
+  const inCases = route.screen === 'cases' || route.screen === 'case'
+  const inAgent = route.screen === 'agent'
   const dests: Dest[] = [
-    { id: 'start', label: 'Start', icon: 'search_check', href: '/' },
-    { id: 'cases', label: 'Cases', icon: 'folder_open', href: '/cases' },
-    { id: 'benchmarks', label: 'Benchmarks', icon: 'leaderboard', href: '/benchmarks' },
-    { id: 'lab', label: 'Lab', icon: 'science', href: '/lab' },
+    { id: 'start', label: 'Investigate', icon: 'search_check', href: '/' },
+    { id: 'cases', label: 'Incidents', icon: 'folder_open', href: '/incidents' },
+    { id: 'agent', label: 'Your agent', icon: 'smart_toy', href: '/agent' },
+    { id: 'how', label: 'How it works', icon: 'schema', href: '/how-it-works' },
   ]
-  const activeDest = inStart ? 'start' : inCases ? 'cases' : inBench ? 'benchmarks' : 'lab'
-  const lab = [
-    { screen: 'incidents', label: 'Incident Explorer', icon: <Activity size={20} />, href: hrefFor({ screen: 'incidents', incidentId: activeId || undefined }) },
-    { screen: 'detection', label: 'Detection & Incident', icon: <Radar size={20} />, href: activeId ? hrefFor({ screen: 'detection', incidentId: activeId }) : '/incidents' },
-    { screen: 'xray', label: 'Incident X-Ray', icon: <ScanSearch size={20} />, href: activeId ? hrefFor({ screen: 'xray', incidentId: activeId }) : '/incidents' },
-    { screen: 'graph', label: 'Evidence Graph', icon: <Network size={20} />, href: activeId ? hrefFor({ screen: 'graph', incidentId: activeId }) : '/incidents' },
-    { screen: 'investigate', label: 'AI Investigation', icon: <ShieldAlert size={20} />, href: activeId ? hrefFor({ screen: 'investigate', incidentId: activeId }) : '/incidents' },
-    { screen: 'evaluation', label: 'Evaluation Lab', icon: <ClipboardCheck size={20} />, href: activeId ? hrefFor({ screen: 'evaluation', incidentId: activeId }) : '/incidents' },
-    { screen: 'improvements', label: 'Improvement Loop', icon: <GitCompareArrows size={20} />, href: '/improvements' },
-    { screen: 'sources', label: 'Data Sources', icon: <Database size={20} />, href: '/sources' },
-    { screen: 'notifications', label: 'Notifications', icon: <Bell size={20} />, href: '/notifications' },
-  ]
-  const labHere = lab.find(l => l.screen === route.screen)
-  const onMachine = route.screen === 'lab'
-  const pageTitle = inLive ? 'Live demo' : route.screen === 'start' ? 'What broke?' : route.screen === 'outage' ? 'A public outage' : route.screen === 'upload' ? 'Your own system' : inCases ? (route.screen === 'case' ? 'Case file' : route.screen === 'about' ? 'How it is put together' : 'Cases') : inBench ? 'Benchmarks' : onMachine ? 'The machine' : labHere?.label ?? 'Lab'
-  const compact = route.screen === 'xray'
-
+  const activeDest = inStart ? 'start' : inCases ? 'cases' : inAgent ? 'agent' : 'how'
+  const pageTitle = route.screen === 'start' ? 'Investigate' : route.screen === 'outage' ? 'A public outage' : route.screen === 'upload' ? 'Your own system' : inCases ? (route.screen === 'case' ? 'Incident' : 'Incidents') : inAgent ? 'Your agent' : 'How it works'
+  const compact = false
   // navigation by window size: bar (compact), rail (medium, expanded), drawer (large, extra-large; collapsible to a rail)
   const nav: 'bar' | 'rail' | 'drawer' = wc === 'compact' ? 'bar' : wc === 'medium' || wc === 'expanded' ? 'rail' : drawerOpen === false ? 'rail' : drawerOpen === true || wc === 'xlarge' ? 'drawer' : 'rail'
   const canToggleDrawer = wc === 'large' || wc === 'xlarge'
   const toggleDrawer = () => setDrawerOpen(o => { const cur = o ?? (wc === 'xlarge'); return !cur })
   const checkBudget = useCallback(() => { getBudget().then(b => setBudgetLow(!!b.available && !!b.limited && b.sufficient_for_investigation === false)).catch(() => setBudgetLow(false)) }, [])
   useEffect(() => { if (connected) checkBudget(); else setBudgetLow(false) }, [connected, checkBudget])
-  const refresh = () => { void reload(); refreshStats(); refreshNotifications(); checkBudget() }
+  const refresh = () => { void reload(); refreshStats(); checkBudget() }
   const axis = route.screen === 'case' ? 'z' : 'x'
 
   const statusIcon = <Icon name="check_circle" fill className={!connected ? 'text-error' : budgetLow ? 'text-warning' : 'text-success'} />
@@ -105,14 +87,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className="text-title-l max-[420px]:hidden">IncidentIQ</span></Link>
           <nav aria-label="Breadcrumb" className="flex min-w-0 items-center text-body-m text-on-surface-variant">
             <span className="mx-2 text-body-m text-on-surface-variant">/</span>
-            {route.screen === 'case' ? <><Link href="/cases" className="text-on-surface-variant hover:text-on-surface">Cases</Link><Icon name="chevron_right" size={18} className="mx-1" /><span className="truncate text-on-surface">{incident ? listTitle(incident) : 'Case'}</span></>
-              : inLab ? <>{onMachine ? <span>Lab</span> : <Link href="/lab" className="text-on-surface-variant hover:text-on-surface">Lab</Link>}<Icon name="chevron_right" size={18} className="mx-1" /><span className="truncate text-on-surface">{pageTitle}</span></> : <span className="truncate text-on-surface">{pageTitle}</span>}
+            {route.screen === 'case' ? <><Link href="/incidents" className="text-on-surface-variant hover:text-on-surface">Incidents</Link><Icon name="chevron_right" size={18} className="mx-1" /><span className="truncate text-on-surface">{incident ? listTitle(incident) : 'Incident'}</span></>
+              : <span className="truncate text-on-surface">{pageTitle}</span>}
           </nav>
           <div className="ml-auto flex shrink-0 items-center gap-1 pl-2">
             {readOnly && <Chip variant="assist" icon={<Icon name="visibility" size={18} />} className="mr-2 max-[900px]:hidden">Read-only demo · replays of saved runs</Chip>}
-            <span className="relative"><IconButton icon={<Icon name="notifications" />} label={unread ? `Notifications, ${unread} unread` : 'Notifications'} onClick={() => router.push('/notifications')} />
-              {!!unread && <span className="pointer-events-none absolute right-1 top-1"><CountBadge count={unread > 99 ? '99+' : unread} /></span>}</span>
-            <IconButton icon={<Icon name="search" />} label="Search cases" onClick={() => { if (pathname !== '/cases') router.push('/cases#search'); else window.dispatchEvent(new Event('iiq:search')) }} />
+            <IconButton icon={<Icon name="search" />} label="Search incidents" onClick={() => { if (pathname !== '/incidents') router.push('/incidents#search'); else window.dispatchEvent(new Event('iiq:search')) }} />
             <IconButton icon={<Icon name={themeIcon} />} label={`Theme: ${theme}. Switch`} onClick={cycleTheme} />
             <IconButton icon={statusIcon} label={!connected ? 'System status: disconnected' : budgetLow ? 'System status: connected, free-model requests are low' : 'System status: connected'} onClick={() => setStatusOpen(true)} />
           </div>
@@ -129,10 +109,6 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <main id="main" className="min-w-0 flex-1 pb-20 min-[600px]:pb-0">
         <PageContainer className={cx(compact && 'max-w-none')}>
-          {inLab && !onMachine && <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <Button variant="text" icon={<Icon name="arrow_back" size={18} />} onClick={() => router.push(hrefFor({ screen: 'lab', incidentId: activeId || undefined }))}>Back to the machine</Button>
-            <div className="flex gap-2">{activeId && <Button variant="outlined" icon={<FolderOpen size={18} />} onClick={() => router.push(hrefFor({ screen: 'case', incidentId: activeId }))}>Open case file</Button>}
-              <Button variant="text" icon={<RefreshCw size={18} />} onClick={refresh}>Refresh</Button></div></div>}
           {error && <div className="error" role="alert"><AlertTriangle size={20} />{error}</div>}
           <motion.div key={pathname} initial={{ opacity: 0, ...(axis === 'z' ? { scale: 0.96 } : { x: 24 }) }} animate={{ opacity: 1, scale: 1, x: 0 }} transition={{ duration: dur.medium3, ease: ease.decelerate }}>{children}</motion.div>
         </PageContainer>

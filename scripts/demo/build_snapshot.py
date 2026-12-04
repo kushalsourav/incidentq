@@ -115,7 +115,7 @@ KEPT_TABLES = ("incidents", "evidence", "incident_events", "detection_runs", "in
                "benchmark_cases", "model_verifications", "agent_version_events", "schema_migrations", "app_settings",
                "sqlite_sequence")
 # orchestrator runs, events and live replays are emptied until a recorded run is chosen for the public demo (fail closed)
-EMPTIED_TABLES = ("sources", "source_syncs", "notifications", "orchestrator_runs", "orchestrator_events", "live_replays", "official_reports", "shifts", "shift_events")
+EMPTIED_TABLES = ("sources", "source_syncs", "notifications", "orchestrator_runs", "orchestrator_events", "live_replays", "official_reports", "shifts", "shift_events", "confirmed_causes")
 KNOWN_TABLES = frozenset(KEPT_TABLES) | frozenset(EMPTIED_TABLES)
 INCLUDED_SOURCE_KINDS = ("controlled-synthetic", "public-dataset")
 APP_SETTINGS_ALLOWED = {"active_agent_version": re.compile(r"^v\d+$")}

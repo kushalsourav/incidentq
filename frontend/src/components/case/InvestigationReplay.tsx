@@ -161,7 +161,7 @@ export function InvestigationReplay() {
           <MapLegend />
         </div>
         <div className="min-w-0 space-y-3 border-t border-outline-variant p-4 min-[1020px]:border-l" aria-label="The story so far">
-          <NowBlock step={active} universe={universe} finished={player.finished} />
+          <NowBlock step={active} universe={universe} finished={player.finished} outcome={replay.outcome} />
           <FoundBlock step={lastShown} />
           <SuspectsBlock story={story} />
         </div>

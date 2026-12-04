@@ -162,7 +162,7 @@ export function VersionRace() {
   const changes = useMemo(() => whatChanged(catalog.find(v => v.version === a), catalog.find(v => v.version === b)), [catalog, a, b])
   const overall = useMemo(() => {
     const real = incident.source_kind === 'public-dataset'
-    const heldout = real ? { suite: 'petshop', split: 'heldout', label: 'held-out real AWS cases' } : incident.id.startsWith('hold_') ? { suite: 'controlled', split: 'heldout', label: 'held-out training cases' } : { suite: 'controlled', split: 'dev', label: 'development training cases' }
+    const heldout = real ? { suite: 'petshop', split: 'heldout', label: 'unseen real AWS cases' } : incident.id.startsWith('hold_') ? { suite: 'controlled', split: 'heldout', label: 'unseen training cases' } : { suite: 'controlled', split: 'dev', label: 'development training cases' }
     const by = latestByVersion(benchmarks, heldout.suite, heldout.split)
     const part = (v: string) => { const bm = by.get(v); return bm && totalCount(bm) ? `${v} got ${rightCount(bm)} of ${totalCount(bm)} right` : null }
     const parts = [a, b].filter(Boolean).map(part).filter((x): x is string => !!x)
@@ -185,7 +185,7 @@ export function VersionRace() {
     {changes.length > 0 && <Card variant="filled" className="flex flex-col gap-2" aria-label={`What changed in ${b}`}>
       <h3 className="m-0 text-title-m text-on-surface">What changed in {b}</h3>
       <ul className="m-0 list-none space-y-1 p-0">{changes.map(c => <li key={c} className="flex items-start gap-2 text-body-m text-on-surface"><Icon name="arrow_right_alt" size={20} className="mt-0.5 text-primary" />{c}</li>)}</ul>
-      <Link href="/improvements" className="text-label-l">See the full spec in the Lab</Link>
+      <Link href="/agent" className="text-label-l">See every version on Your agent</Link>
     </Card>}
     {both && !identical && !loadingLanes && <div className="space-y-2"><h3 className="m-0 text-title-m text-on-surface">Where they split</h3><SideBySide a={both.a} b={both.b} tick={tick} show={done} ended={l => (l.replay.outcome === 'answered' ? 'had already written its answer' : l.replay.outcome === 'limit' ? 'ran out of steps' : 'stopped here')} /></div>}
     {overall && <p className="m-0 text-body-m text-on-surface-variant">On the {overall.label}{overall.held ? ' (never seen while tuning)' : ''}, {overall.text}.</p>}

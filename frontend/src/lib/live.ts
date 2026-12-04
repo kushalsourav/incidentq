@@ -94,7 +94,7 @@ export const PARTS: Part[] = [
   { id: 'repair', title: 'Repair', icon: 'build', kind: 'agent', nodes: ['repair_plan', 'repair_explain', 'repair_gate', 'repair_approval', 'repair_simulate', 'after_repair'], what: 'Agent + rules: for a proven cause only, an agent proposes up to 3 actions with read-only tools. Plain rules check each one. Risky ones need a person. Nothing is run.' },
   { id: 'improve', title: 'Improver agent', icon: 'build_circle', kind: 'agent', nodes: ['improve'], what: 'A language-model agent that drafts the next investigator version.' },
   { id: 'validate', title: 'Validator', icon: 'rule', kind: 'rules', nodes: ['validate', 'draft_rejected', 'write_version'], what: 'Checks the draft: shape, safe tools, no leaked labels. No AI.' },
-  { id: 'benchmark', title: 'Benchmark', icon: 'leaderboard', kind: 'rules', nodes: ['benchmark_dev', 'benchmark_heldout'], what: 'Parent and candidate on the same cases, development first, then held out.' },
+  { id: 'benchmark', title: 'Benchmark', icon: 'leaderboard', kind: 'rules', nodes: ['benchmark_dev', 'benchmark_heldout'], what: 'Parent and candidate on the same cases, practice cases first, then unseen.' },
   { id: 'gate', title: 'Gate', icon: 'shield_lock', kind: 'rules', nodes: ['gate'], what: 'Promotion rules: no regression anywhere. It can only ask for approval.' },
   { id: 'approval', title: 'Human approval', icon: 'how_to_reg', kind: 'human', nodes: ['await_approval', 'human_rejected'], what: 'A person approves or rejects. Agents cannot activate anything.' },
   { id: 'activate', title: 'Activate', icon: 'rocket_launch', kind: 'rules', nodes: ['activate'], what: 'The approved version becomes active. Loaded from disk, no redeploy.' },
@@ -110,9 +110,9 @@ export const OUTCOME_BADGE: Record<string, string> = {
   activated: 'New version activated', failed: 'Stopped: error', replay_only: 'Replay only',
 }
 const IMPROVER_TOOL_SENTENCE: Record<string, (a: Record<string, unknown>) => string> = {
-  list_failures: () => 'Looked at how the current version failed on development cases.', get_run_trace: () => 'Read the steps of one failing run.', get_evaluation: () => 'Read the referee\u2019s checks for one run.',
+  list_failures: () => 'Looked at how the current version failed on practice cases.', get_run_trace: () => 'Read the steps of one failing run.', get_evaluation: () => 'Read the referee\u2019s checks for one run.',
   get_evidence: () => 'Read one evidence row.', read_version: a => `Read version ${String(a.version ?? '')}.`, read_draft: () => 'Read the draft.', list_primitives: () => 'Looked at the lookups a tool spec may use.',
-  dry_run_tool_spec: () => 'Tried a tool spec on a development case.', write_draft: () => 'Wrote files into the draft.', validate_draft: () => 'Asked the validator to check the draft.', finish: () => 'Finished with a summary.',
+  dry_run_tool_spec: () => 'Tried a tool spec on a practice case.', write_draft: () => 'Wrote files into the draft.', validate_draft: () => 'Asked the validator to check the draft.', finish: () => 'Finished with a summary.',
 }
 const parseArgs = (v: unknown): Record<string, unknown> => { if (v && typeof v === 'object') return v as Record<string, unknown>; try { const o = JSON.parse(String(v)); return o && typeof o === 'object' ? o : {} } catch { return {} } }
 export const partOfNode = (node: string | null): Part | undefined => PARTS.find(p => node && p.nodes.includes(node))

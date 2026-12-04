@@ -6,11 +6,10 @@ import { buildReplay, type Replay } from '@/lib/replay'
 import type { ScoringConfig } from '@/lib/judge'
 
 export const CHAPTERS = [
-  { id: 'alert', n: 1, title: 'The alert' },
+  { id: 'alert', n: 1, title: 'What broke' },
   { id: 'investigation', n: 2, title: 'The investigation' },
   { id: 'verdict', n: 3, title: 'The verdict' },
-  { id: 'cross-examination', n: 4, title: 'The cross-examination' },
-  { id: 'getting-better', n: 5, title: 'Getting better' },
+  { id: 'getting-better', n: 4, title: 'Getting better' },
 ] as const
 export type ChapterId = typeof CHAPTERS[number]['id']
 

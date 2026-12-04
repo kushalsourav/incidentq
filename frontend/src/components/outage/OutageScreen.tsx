@@ -61,7 +61,7 @@ export function OutageScreen() {
     try {
       const made = await createOutage(input)
       clearCaseCache(); await reload()
-      router.push(`/case/${encodeURIComponent(made.id)}`)
+      router.push(`/incidents/${encodeURIComponent(made.id)}`)
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); setSaving(false) }
   }
 

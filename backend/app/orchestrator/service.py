@@ -75,7 +75,7 @@ def start(mode: str, *, incident_id: str | None = None, replay_id: str | None = 
     if not (options or {}).get("shift"):
         from ..shift import store as shift_store
         if shift_store.active_shift():
-            raise OrchestratorError("conflict", "A shift is running. Stop it or let it finish first.")
+            raise OrchestratorError("conflict", "A batch is running. Stop it or let it finish first.")
     active = versions.active_version()
     if investigator_version and investigator_version != active:
         info = versions.get_version(investigator_version)

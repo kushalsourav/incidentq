@@ -1,4 +1,5 @@
+import { Suspense } from 'react'
 import { StartScreen } from '@/components/start/StartScreen'
 export default function Home() {
-  return <StartScreen />
+  return <Suspense fallback={null}><StartScreen /></Suspense>
 }

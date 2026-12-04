@@ -11,7 +11,7 @@ type Pair = { baseline: Benchmark; candidate: Benchmark; label: string }
 async function findPair(active: string, candidate: string): Promise<Pair | null> {
   const list = (await api<{ items: Benchmark[] }>('/api/benchmarks')).items.filter(b => b.status === 'completed')
   const newest = (v: string, suite: string, split: string) => list.filter(b => b.agent_version === v && (b.suite ?? 'controlled') === suite && (b.split ?? 'dev') === split).sort((a, b) => b.created_at.localeCompare(a.created_at))
-  for (const [suite, split, label] of [['controlled', 'dev', 'training cases, development'], ['petshop', 'dev', 'real AWS cases, development']] as const) {
+  for (const [suite, split, label] of [['controlled', 'dev', 'practice training cases'], ['petshop', 'dev', 'practice real AWS cases']] as const) {
     for (const c of newest(candidate, suite, split)) {
       const key = (b: Benchmark) => b.cases.map(x => x.incident_id).sort().join('|')
       const base = newest(active, suite, split).find(b => key(b) === key(c))

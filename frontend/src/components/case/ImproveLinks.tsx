@@ -24,7 +24,7 @@ export function ImproveLinks() {
   if (!runs || runs.length === 0) return null
   return <Card variant="outlined" className="mt-6 space-y-2">
     <CardHeader overline="From this case" title="The improver agent worked on its failures" supporting="Each run is stored, and it replays step by step." />
-    <ul className="m-0 flex list-none flex-wrap gap-2 p-0">{runs.map(r => <li key={r.id}><Link href={`/live?run=${encodeURIComponent(r.id)}`} className="no-underline hover:no-underline">
+    <ul className="m-0 flex list-none flex-wrap gap-2 p-0">{runs.map(r => <li key={r.id}><Link href={`/?run=${encodeURIComponent(r.id)}`} className="no-underline hover:no-underline">
       <Chip icon={<Icon name="sensors" size={16} />}>{r.candidate_version ? `Drafted ${r.candidate_version}` : 'Improver run'}{r.outcome ? `, ${r.outcome.replace(/_/g, ' ')}` : ''}</Chip></Link></li>)}</ul>
   </Card>
 }

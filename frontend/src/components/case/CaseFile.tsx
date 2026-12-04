@@ -11,7 +11,6 @@ import { clearCaseCache } from '@/lib/cases'
 import { dur, ease } from '@/lib/theme'
 import { AlertChapter } from './AlertChapter'
 import { CaseProvider, CHAPTERS, scrollToChapter, useCase, type ChapterId } from './CaseContext'
-import { CrossExamination } from './CrossExamination'
 import { InvestigationReplay } from './InvestigationReplay'
 import { VerdictChapter } from './VerdictChapter'
 import { VersionRace } from './VersionRace'
@@ -53,7 +52,7 @@ function Gate({ children }: { children: ReactNode }) {
   </div>
 }
 
-const SHORT: Record<ChapterId, string> = { alert: 'Alert', investigation: 'Replay', verdict: 'Verdict', 'cross-examination': 'Judge', 'getting-better': 'Versions' }
+const SHORT: Record<ChapterId, string> = { alert: 'What broke', investigation: 'Replay', verdict: 'Verdict', 'getting-better': 'Versions' }
 
 /** Vertical stepper on expanded screens and up; primary tabs on compact and medium. The current step follows scrolling. */
 function ChapterNav({ layout }: { layout: 'stepper' | 'tabs' }) {
@@ -69,7 +68,7 @@ function ChapterNav({ layout }: { layout: 'stepper' | 'tabs' }) {
   const hasReplay = steps.status === 'ready' && replay.steps.length > 0
   const stateOf = (i: number): StepState => (i === idx ? 'current' : i < idx ? 'done' : i >= 2 && hasReplay && !replayDone ? 'locked' : 'upcoming')
   if (layout === 'tabs') return <div className="sticky top-16 z-20 -mx-4 mb-4 bg-surface px-4 min-[600px]:-mx-6 min-[600px]:px-6"><Tabs ariaLabel="Chapters" variant="primary" value={active} onChange={id => scrollToChapter(id)}
-    items={CHAPTERS.map(c => ({ value: c.id, label: SHORT[c.id], icon: <Icon name={['campaign', 'play_circle', 'gavel', 'balance', 'trending_up'][c.n - 1]} size={22} fill={c.id === active} /> }))} /></div>
+    items={CHAPTERS.map(c => ({ value: c.id, label: SHORT[c.id], icon: <Icon name={['campaign', 'play_circle', 'gavel', 'trending_up'][c.n - 1]} size={22} fill={c.id === active} /> }))} /></div>
   return <div className="sticky top-24 rounded-md bg-surface-container-low p-4"><VerticalStepper ariaLabel="Chapters" onSelect={id => scrollToChapter(id as ChapterId)}
     steps={CHAPTERS.map((c, i) => ({ id: c.id, label: c.title, state: stateOf(i), supporting: stateOf(i) === 'locked' ? 'Opens after the replay' : undefined }))} /></div>
 }
@@ -79,11 +78,10 @@ function CaseChapters() {
   const unlocked = replayDone || steps.status !== 'ready' || replay.steps.length === 0
   const noCause = unlocked && !!run?.answer && run.answer.status !== 'diagnosed'
   return <>
-    <Chapter id="alert" n={1} title="The alert"><AlertChapter /></Chapter>
+    <Chapter id="alert" n={1} title="What broke"><AlertChapter /></Chapter>
     <Chapter id="investigation" n={2} title="The investigation"><InvestigationReplay /></Chapter>
     <Chapter id="verdict" n={3} title={noCause ? 'No cause named' : 'The verdict'}><Gate><VerdictChapter /></Gate></Chapter>
-    <Chapter id="cross-examination" n={4} title="The cross-examination"><Gate><CrossExamination /></Gate></Chapter>
-    <Chapter id="getting-better" n={5} title="Getting better"><Gate><VersionRace /><ImproveLinks /></Gate></Chapter>
+    <Chapter id="getting-better" n={4} title="Getting better"><Gate><VersionRace /><ImproveLinks /></Gate></Chapter>
   </>
 }
 
@@ -103,7 +101,7 @@ export function CaseFile({ incidentId }: { incidentId: string }) {
   const skeleton = <div className="space-y-4"><Skeleton className="h-10 w-2/3" /><Skeleton className="h-5 w-1/3" /><Skeleton className="h-72 w-full" /></div>
   if (!loaded) return skeleton
   if (!incident) return <div className="mx-auto max-w-[760px] py-12"><EmptyState icon={<SearchX size={28} />} title={connected ? 'This case is not in the archive' : 'The case archive is not reachable'}
-    action={<Link href="/cases" className="state-layer inline-flex h-10 items-center gap-2 rounded-full border border-outline px-6 text-label-l no-underline hover:no-underline">Back to all cases</Link>}>
+    action={<Link href="/incidents" className="state-layer inline-flex h-10 items-center gap-2 rounded-full border border-outline px-6 text-label-l no-underline hover:no-underline">Back to all cases</Link>}>
     {connected ? 'It may have been merged into another case or removed.' : 'Try again in a moment.'}</EmptyState></div>
   if (error) return <div className="mx-auto max-w-[760px] py-12"><EmptyState tone="danger" icon={<SearchX size={28} />} title="This case could not be opened" action={<Button variant="outlined" onClick={() => location.reload()}>Try again</Button>}>{error}</EmptyState></div>
   if (!summary) return skeleton

@@ -174,7 +174,15 @@ export function storyAt(replay: Replay, pos: number, symptom: string | null): St
     switch (step.tool) {
       case 'list_services': universe = Array.isArray(r.services) ? r.services.length : universe; break
       case 'service_summary': open(named(step.args.service), i); break
-      case 'search_evidence': case 'get_evidence': step.rows.forEach(x => open(x.service && x.service !== 'unknown' ? x.service : null, i)); break
+      case 'get_evidence': step.rows.forEach(x => open(x.service && x.service !== 'unknown' ? x.service : null, i)); break
+      case 'search_evidence': {
+        // a search names a component, or it returns rows from the few that matter; a broad search that returns rows from many components does not open them all
+        const named_ = named(step.args.service)
+        if (named_) { open(named_, i); break }
+        const svcs = [...new Set(step.rows.map(x => (x.service && x.service !== 'unknown' ? x.service : null)).filter((x): x is string => !!x))]
+        if (svcs.length <= 2) svcs.forEach(s => open(s, i))
+        break
+      }
       case 'rank_metric_changes': {
         // the components the ranking put on top (one row per component, the biggest change first): they are opened here, with what the ranking measured
         const seen = new Set<string>()

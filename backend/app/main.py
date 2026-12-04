@@ -99,7 +99,11 @@ def health(source=Depends(provider_source)):
 
 @app.get("/api/incidents")
 def incidents():
-    return {"items": list_incidents()}
+    """Every incident, each with how many investigations it has had. The Incidents page lists only the ones that were investigated."""
+    from .store import connect
+    with connect() as conn:
+        counts = {r["incident_id"]: r["n"] for r in conn.execute("SELECT incident_id, COUNT(*) AS n FROM investigation_runs GROUP BY incident_id")}
+    return {"items": [{**i, "run_count": counts.get(i["id"], 0)} for i in list_incidents()]}
 
 
 @app.get("/api/incidents/{incident_id}")

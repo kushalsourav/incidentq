@@ -59,7 +59,7 @@ function SolvedLine({ d }: { d: SectionData }) {
 }
 function Heatmap({ d, titles, focus }: { d: SectionData; titles: Map<string, string>; focus: string | null }) {
   const caseIds = useMemo(() => { const s = new Set<string>(); d.bench.forEach(b => b.cases.forEach(c => s.add(c.incident_id))); return [...s].sort((x, y) => (titles.get(x) ?? x).localeCompare(titles.get(y) ?? y)) }, [d, titles])
-  if (!d.versions.length) return <EmptyState icon={<Icon name="science" size={24} />} title="No completed benchmark here yet">Run a benchmark from the Lab to fill this table.</EmptyState>
+  if (!d.versions.length) return <EmptyState icon={<Icon name="science" size={24} />} title="No completed benchmark here yet">Run a benchmark from Your agent to fill this table.</EmptyState>
   const base = d.versions[0], n = d.versions.length
   const cols = `minmax(170px,1.8fr) repeat(${n}, minmax(80px,1fr))`
   return <div className="space-y-3">
@@ -69,13 +69,13 @@ function Heatmap({ d, titles, focus }: { d: SectionData; titles: Map<string, str
         <div className="pb-1 text-label-l text-on-surface-variant">Case</div>
         {d.versions.map((v, i) => <div key={v} className={cx('mx-1 rounded-sm py-1 text-center text-label-l transition-colors duration-300', focus === v ? 'bg-primary-container text-on-primary-container' : 'text-on-surface')}>{v}{i === 0 && n > 1 && <span className="block text-label-s text-on-surface-variant">baseline</span>}</div>)}</div>
       {caseIds.map((id, r) => <div key={id} role="row" className="contents">
-        <Link href={`/case/${encodeURIComponent(id)}`} className="flex items-center self-stretch truncate border-t border-outline-variant py-2 pr-2 text-body-m text-on-surface no-underline hover:text-primary hover:no-underline">{titles.get(id) ?? 'Case'}</Link>
+        <Link href={`/incidents/${encodeURIComponent(id)}`} className="flex items-center self-stretch truncate border-t border-outline-variant py-2 pr-2 text-body-m text-on-surface no-underline hover:text-primary hover:no-underline">{titles.get(id) ?? 'Case'}</Link>
         {d.versions.map((v, c) => {
           const o = tileOutcome(d.bench.get(v)?.cases.find(x => x.incident_id === id))
           const from = c > 0 ? tileOutcome(d.bench.get(base)?.cases.find(x => x.incident_id === id)) : undefined
           const changed = !!from && from.kind !== o.kind
           return <div key={v} role="cell" className={cx('flex items-center justify-center self-stretch border-t border-outline-variant py-2 transition-colors duration-300', focus === v && 'bg-primary-container/30')}>
-            <OutcomeCell o={o} from={changed ? from : undefined} delay={0.05 + (r % 12) * 0.04} href={`/case/${encodeURIComponent(id)}`}
+            <OutcomeCell o={o} from={changed ? from : undefined} delay={0.05 + (r % 12) * 0.04} href={`/incidents/${encodeURIComponent(id)}`}
               tip={`${v}: ${o.label}${o.score != null ? `, score ${Math.round(o.score)}` : ''}${changed ? `. ${base} had: ${from!.label}` : ''}. Open the case.`} /></div>
         })}</div>)}
     </div></div>
@@ -119,7 +119,7 @@ function RightBars({ data }: { data: SectionData[] }) {
 }
 type Promo = { cand: string; active: string; devCmp: Comparison | null; held: { title: string; cmp: Comparison | null; broken: number }[]; base: Benchmark; candB: Benchmark }
 
-export function BenchmarkBoard() {
+export function BenchmarkBoard({ embedded = false }: { embedded?: boolean } = {}) {
   const { incidents, health } = useApp()
   const readOnly = !!health?.read_only
   const [state, setState] = useState<{ status: 'loading' | 'ready' | 'error'; error?: string; versions: AgentVersions | null; data: SectionData[]; proposals: Proposal[]; promo: Promo | null }>({ status: 'loading', versions: null, data: [], proposals: [], promo: null })
@@ -165,25 +165,26 @@ export function BenchmarkBoard() {
     return () => { cancelled = true }
   }, [tick])
 
-  // The page headline is the most honest result available: real held-out data first, then held-out training cases, then development cases.
+  // The page headline is the most honest result available: real unseen data first, then unseen training cases, then practice cases.
   const sentences = useMemo(() => state.data.map(d => d.versions.length > 1 ? (() => {
     const base = d.versions[0], cand = d.versions[d.versions.length - 1], b = d.bench.get(base), c = d.bench.get(cand)
     return { id: d.section.id, head: headline(d.section.title, base, cand, b, c), moves: movesSentence(moves(b, c), cand, base) }
   })() : null), [state.data])
   const trend = useMemo(() => {
-    for (const i of [2, 1, 0]) {
-      const d = state.data[i]; if (!d || d.versions.length < 2) continue
+    const word = (v: string) => `version ${v.replace(/^v/i, '')}`
+    const part = (i: number, label: string) => {
+      const d = state.data[i]; if (!d || d.versions.length < 2) return null
       const base = d.versions[0], cand = d.versions[d.versions.length - 1], b = d.bench.get(base), c = d.bench.get(cand)
-      if (!b || !c) continue
-      const label = d.section.id === 'petshop' ? 'Real AWS cases solved' : d.section.id === 'heldout' ? 'Held-out training cases solved' : 'Development cases solved'
-      return `${label}: ${base} ${rightCount(b)}/${totalCount(b)} → ${cand} ${rightCount(c)}/${totalCount(c)}`
+      if (!b || !c) return null
+      return i === 2 ? `On ${label}: ${word(base)} got ${rightCount(b)} of ${totalCount(b)}, ${word(cand)} got ${rightCount(c)} of ${totalCount(c)}.` : `On ${label}: ${rightCount(b)} of ${totalCount(b)} \u2192 ${rightCount(c)} of ${totalCount(c)}.`
     }
-    return null
+    const out = [part(2, 'unseen real AWS cases'), part(1, 'unseen training cases')].filter(Boolean)
+    return out.length ? out.join(' ') : null
   }, [state.data])
   const guard = state.promo ? guardPreview(state.promo.cand, state.promo.devCmp, state.promo.held) : null
   const verdict: { kind: OutcomeKind; word: string } = !guard || guard.kind === 'unknown' ? { kind: 'pending', word: 'Undecided' }
     : guard.kind === 'allowed' ? { kind: 'proven', word: 'Allowed' } : guard.kind === 'blocked' ? { kind: 'wrong', word: 'Blocked' }
-    : guard.kind === 'not-yet' ? { kind: 'ranout', word: 'Not yet: no held-out results' } : { kind: 'undetermined', word: 'Needs a reason' }
+    : guard.kind === 'not-yet' ? { kind: 'ranout', word: 'Not yet: no unseen results' } : { kind: 'undetermined', word: 'Needs a reason' }
 
   const activate = async () => {
     if (!state.promo) return
@@ -206,12 +207,12 @@ export function BenchmarkBoard() {
   }
 
   return <div className="space-y-12">
-    <PageHeader id="benchmarks-title" title={state.status === 'ready' && trend ? <WordReveal text={trend} /> : state.status === 'loading' ? <Skeleton className="h-8 w-2/3" /> : 'Getting better, one version at a time.'}
-      supporting="Every investigator version runs on the same cases and is judged the same way. A case is fixed only when it ends proven, or correctly declined where no cause can be found. Naming a wrong cause, or saying “not enough evidence” where a cause exists, is not a fix." />
+    {embedded ? (state.status === 'ready' && trend ? <p className="m-0 text-title-m text-on-surface">{trend}</p> : null) : <PageHeader id="benchmarks-title" title={state.status === 'ready' && trend ? <WordReveal text={trend} /> : state.status === 'loading' ? <Skeleton className="h-8 w-2/3" /> : 'Getting better, one version at a time.'}
+      supporting="Every investigator version runs on the same cases and is judged the same way. A case is fixed only when it ends proven, or correctly declined where no cause can be found. Naming a wrong cause, or saying “not enough evidence” where a cause exists, is not a fix." />}
     {state.status === 'error' && <EmptyState tone="error" icon={<Icon name="error" size={24} />} title="The benchmarks could not be loaded" action={<Button variant="tonal" onClick={() => setTick(t => t + 1)}>Try again</Button>}>{state.error}</EmptyState>}
     {state.status === 'loading' && <div className="space-y-4"><Skeleton className="h-40 w-full" /><Skeleton className="h-64 w-full" /></div>}
     {state.status === 'ready' && <>
-      {state.versions && <Reveal><Card as="section" large><SectionHeader id="evolution" title="How the investigator evolved" supporting="Each step is a new version file, written by a developer or drafted by the improver agent, and measured on held-out cases." />
+      {state.versions && <Reveal><Card as="section" large><SectionHeader id="evolution" title="How the investigator evolved" supporting="Each step is a new version file, written by a developer or drafted by the improver agent, and measured on unseen cases." />
         <EvolutionTree versions={state.versions} sections={state.data.map(d => ({ id: d.section.id, versions: d.versions, bench: d.bench }))} onPick={v => { setFocus(v); document.getElementById('b-' + (state.data.find(d => d.versions.includes(v))?.section.id ?? 'heldout'))?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }} /></Card></Reveal>}
       {state.data.map((d, i) => <Reveal key={d.section.id}><Card as="section" large>
         <SectionHeader id={`b-${d.section.id}`} title={d.section.title} supporting={d.section.note} />
@@ -225,7 +226,7 @@ export function BenchmarkBoard() {
           <div className="min-w-[260px] flex-1"><p className="m-0 text-body-l text-on-surface">{guard.text}</p>
             <p className="mb-0 mt-1 text-body-m text-on-surface-variant">Compared with {state.promo.active}, the version in use now. The guard checks again when you promote.</p></div>
           {!readOnly && <Button variant="filled" onClick={() => { setMsg(null); setDialog(true) }}>Decide</Button>}
-        </Card> : <EmptyState icon={<Icon name="science" size={24} />} title="Nothing to promote yet">A version needs a finished benchmark on the development cases, next to the one in use, before it can be considered.</EmptyState>}
+        </Card> : <EmptyState icon={<Icon name="science" size={24} />} title="Nothing to promote yet">A version needs a finished benchmark on the practice cases, next to the one in use, before it can be considered.</EmptyState>}
       </section></Reveal>
       <Reveal><section aria-labelledby="next">
         <SectionHeader id="next" title="What we’ll try next" />

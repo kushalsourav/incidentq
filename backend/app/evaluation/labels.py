@@ -132,9 +132,10 @@ def load_label(incident_id: str) -> Label | None:
             label = _cached(manifest)
             if label.incident_id == source:
                 return dataclasses.replace(label, incident_id=incident_id)
-    # A case whose owner added the post-incident report: the report is the known cause. Evaluator-side only.
+    # A case whose owner confirmed the cause, or added the post-incident report: that is the known cause. Evaluator-side only.
+    from ..confirmed import label_for as confirmed_label
     from ..official_report import label_for
-    return label_for(incident_id)
+    return confirmed_label(incident_id) or label_for(incident_id)
 def _replay_source(incident_id: str) -> str | None:
     from ..store import get_incident
     inc = get_incident(incident_id)

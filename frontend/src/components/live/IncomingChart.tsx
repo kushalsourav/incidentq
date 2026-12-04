@@ -10,6 +10,7 @@ const isLatency = (m: string) => /^latency/i.test(m)
 /** The incoming metric, filling in as points arrive. The anomaly band appears when a detector rule fires. */
 export function IncomingChart({ incidentId, streaming, band, pausedAt, focus, note }: { note?: string | null; incidentId: string | null; streaming: boolean; band: { from: number; to: number } | null; pausedAt: number | null; focus?: { service: string; metric: string } | null }) {
   const [series, setSeries] = useState<{ label: string; points: Pt[] } | null>(null)
+  const [logsOnly, setLogsOnly] = useState(false)
   useEffect(() => {
     setSeries(null)
     if (!incidentId) return
@@ -20,7 +21,8 @@ export function IncomingChart({ incidentId, streaming, band, pausedAt, focus, no
       const change = (m: TimeSeries['metrics'][number]) => { const v = m.points.map(p => p.value); const b = v[0] || 1e-9; return v.length > 1 ? Math.max(...v.map(x => Math.max(x / b, b / Math.max(x, 1e-9)))) : 1 }
       const pick = (focus && ts.metrics.find(m => m.service === focus.service && m.metric === focus.metric))
         ?? [...ts.metrics].filter(m => /^latency/i.test(m.metric)).sort((a, b) => change(b) - change(a) || a.service.localeCompare(b.service))[0] ?? ts.metrics[0]
-      if (!pick) return
+      if (!pick) { setLogsOnly(true); return }
+      setLogsOnly(false)
       setSeries({ label: `${prettyComponent(pick.service.replace(/_AWS::.*$/, ''))} ${pick.metric.replace('.', ' ')}${isLatency(pick.metric) ? ' (ms)' : ''}`, points: pick.points.map(p => ({ t: Date.parse(p.at), v: isLatency(pick.metric) ? p.value * 1000 : p.value })).filter(p => Number.isFinite(p.t)).sort((a, b) => a.t - b.t) })
     }).catch(() => undefined)
     pull()
@@ -29,6 +31,7 @@ export function IncomingChart({ incidentId, streaming, band, pausedAt, focus, no
     return () => { cancelled = true; window.clearInterval(t) }
   }, [incidentId, streaming, focus?.service, focus?.metric])
   if (!incidentId) return <div className="grid h-[220px] place-items-center rounded-md border border-dashed border-outline-variant text-body-m text-on-surface-variant">Start a replay and the metric fills in here.</div>
+  if (logsOnly && !streaming) return <div className="grid h-[96px] place-items-center rounded-md border border-dashed border-outline-variant px-4 text-center text-body-m text-on-surface-variant">This incident is made of log records, not metrics, so there is no chart here. The investigator reads the log lines.</div>
   if (!series || series.points.length < 2) return <div className="grid h-[220px] place-items-center rounded-md border border-dashed border-outline-variant text-body-m text-on-surface-variant"><span className="inline-flex items-center gap-2"><Icon name="progress_activity" className="animate-spin motion-reduce:animate-none" />Waiting for the first points</span></div>
   const gaps = series.points.slice(1).map((p, i) => p.t - series.points[i].t).sort((a, b) => a - b)
   const minutes = gaps.length ? Math.round(gaps[Math.floor(gaps.length / 2)] / 60_000) : null

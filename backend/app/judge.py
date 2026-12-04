@@ -64,7 +64,7 @@ class JudgeCodeMiddleware:
 KINDS = {
     "loop": ("INCIDENTIQ_JUDGE_LOOPS_PER_DAY", 8, "improvement loops"),
     "investigation": ("INCIDENTIQ_JUDGE_INVESTIGATIONS_PER_DAY", 40, "investigations"),
-    "shift": ("INCIDENTIQ_JUDGE_SHIFTS_PER_DAY", 3, "shifts"),
+    "shift": ("INCIDENTIQ_JUDGE_SHIFTS_PER_DAY", 3, "batches"),
 }
 _lock = threading.Lock()
 _used: dict = {"day": None, "loop": 0, "investigation": 0, "shift": 0}

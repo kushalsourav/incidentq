@@ -187,6 +187,11 @@ def live_candidates(dataset: str = Query(default="petshop", max_length=20), scen
     return {"dataset": dataset, "items": [{**i, "replayed": i["id"] in used} for i in items]}
 
 
+@router.get("/api/samples")
+def list_samples():
+    """The six sample incidents, with whether each is available here and its latest saved run."""
+    from . import samples
+    return {"items": samples.listing()}
 @router.get("/api/live/replays")
 def live_replays():
     return {"items": replay.list_replays(30)}

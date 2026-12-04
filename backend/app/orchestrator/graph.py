@@ -406,7 +406,7 @@ def repair_gate(state: State) -> dict:
     emit = _emitter(state)
     emit("repair_gate_result", "repair_gate", **gate, action=(plan.get("action") or {}).get("id"), note="The gate decides by rules. Only a proven cause, on its own component, with an action that can be undone, may be repaired.")
     if (state.get("options") or {}).get("shift") and gate["result"] == "needs_approval":
-        emit("repair_left_for_person", "repair_gate", reasons=gate["reasons"], note="A shift does not stop for a repair that needs a person. It stays a proposal, and nothing is simulated.")
+        emit("repair_left_for_person", "repair_gate", reasons=gate["reasons"], note="A batch does not stop for a repair that needs a person. It stays a proposal, and nothing is simulated.")
     return {"_summary": {"result": gate["result"]}}
 
 
@@ -488,7 +488,7 @@ def improve(state: State) -> dict:
             "A draft is already in place as a copy of it. Look at the development failures with list_failures, then follow your instructions.")
     cases = state.get("failure_cases") or (state.get("options") or {}).get("failure_cases") or []
     if cases:
-        task += (f" This is a shift: the failures to learn from are {len(cases)} incident{'s' if len(cases) != 1 else ''} that the current version did not solve, banked together. list_failures shows them all."
+        task += (f" This is a batch: the failures to learn from are {len(cases)} incident{'s' if len(cases) != 1 else ''} that the current version did not solve, banked together. list_failures shows them all."
                  " Look for the pattern they share, and make one general change. Do not copy anything specific to one incident.")
     if state.get("gate_feedback"):
         task += " Your earlier candidate was blocked by the promotion gate for these reasons: " + "; ".join(state["gate_feedback"][:6]) + ". Draft a different, smaller or safer change that addresses them."
@@ -516,8 +516,9 @@ def validate(state: State) -> dict:
     """Deterministic final check of the draft. Plain code."""
     emit = _emitter(state)
     errors = validator.validate_draft(Path(state["draft_path"]), planned_version=state["planned_version"], parent_version=state["active_version"])
-    emit("validation_result", "validate", ok=not errors, errors=errors[:10], attempt=state.get("attempt"), source="validator")
-    return {"validation": {"ok": not errors, "errors": errors}, "_summary": {"ok": not errors}}
+    warns = [] if errors else validator.warnings(Path(state["draft_path"]), parent_version=state["active_version"], failure_cases=list((state.get("options") or {}).get("failure_cases") or []))
+    emit("validation_result", "validate", ok=not errors, errors=errors[:10], warnings=warns, attempt=state.get("attempt"), source="validator")
+    return {"validation": {"ok": not errors, "errors": errors, "warnings": warns}, "_summary": {"ok": not errors}}
 
 
 def after_validate(state: State) -> str:

@@ -52,6 +52,6 @@ def active_shift() -> dict | None:
 def recover_interrupted() -> int:
     """A shift runs in a thread of the server. After a restart nothing is driving it, so it is closed with a plain note. A promotion that was waiting for a person stays open on the Live page as a run."""
     with connect() as conn:
-        cur = conn.execute("UPDATE shifts SET status='stopped', summary=?, error='interrupted_by_restart', updated_at=? WHERE status IN ('running','awaiting_decision')",
-                           ("The server restarted during this shift, so it stopped here.", now()))
+        cur = conn.execute("UPDATE shifts SET status='stopped', summary=?, error=?, updated_at=? WHERE status IN ('running','awaiting_decision')",
+                           ("The server restarted during this batch, so it stopped here.", "The server restarted during this batch, so it stopped here.", now()))
         return cur.rowcount

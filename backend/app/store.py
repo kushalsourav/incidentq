@@ -239,8 +239,11 @@ CREATE INDEX idx_shifts ON shifts(created_at DESC);
 CREATE TABLE shift_events (id INTEGER PRIMARY KEY AUTOINCREMENT, shift_id TEXT NOT NULL, at TEXT NOT NULL, kind TEXT NOT NULL, data_json TEXT NOT NULL);
 CREATE INDEX idx_shift_events ON shift_events(shift_id, id);
 """
+MIGRATION_013 = """
+CREATE TABLE confirmed_causes (incident_id TEXT PRIMARY KEY REFERENCES incidents(id) ON DELETE CASCADE, created_at TEXT NOT NULL, kind TEXT NOT NULL, component TEXT, text TEXT);
+"""
 MIGRATIONS: list[tuple[int, str]] = [(1, MIGRATION_001), (2, MIGRATION_002), (3, MIGRATION_003), (4, MIGRATION_004), (5, MIGRATION_005), (6, MIGRATION_006),
-                                     (7, MIGRATION_007), (8, MIGRATION_008), (9, MIGRATION_009), (10, MIGRATION_010), (11, MIGRATION_011), (12, MIGRATION_012)]
+                                     (7, MIGRATION_007), (8, MIGRATION_008), (9, MIGRATION_009), (10, MIGRATION_010), (11, MIGRATION_011), (12, MIGRATION_012), (13, MIGRATION_013)]
 
 
 def initialize() -> None:

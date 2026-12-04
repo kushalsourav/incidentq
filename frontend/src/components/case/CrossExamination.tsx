@@ -111,7 +111,7 @@ export function CrossExamination() {
                   {known.error ? <p className="m-0 text-body-m text-error">{known.error}</p> : !known.ev ? <Skeleton className="mt-1 h-10 w-full" />
                     : known.ev.ground_truth ? <><p className="m-0 mt-1 text-body-l text-on-surface">{known.ev.ground_truth.expected_outcome === 'root_cause' ? (known.ev.ground_truth.root_cause ?? 'A root cause is expected.') : known.ev.ground_truth.expected_outcome === 'healthy' ? 'Nothing is wrong: the case is healthy.' : 'The evidence cannot support a root cause.'}</p>
                       <p className="mb-0 mt-2 text-body-s text-on-surface-variant">Source: {EXPECTED_SOURCE(known.ev)}</p></>
-                      : <p className="m-0 text-body-m text-on-surface-variant">The known answer is hidden for this held-out case.</p>}</div>
+                      : <p className="m-0 text-body-m text-on-surface-variant">The known answer is hidden for this unseen case.</p>}</div>
                 <div><div className="text-label-m text-tertiary">The AI&apos;s answer</div><p className="m-0 mt-1 text-body-l text-on-surface">{run.answer.status === 'diagnosed' ? run.answer.root_cause : 'There is not enough evidence to name a cause.'}</p></div>
               </Card></motion.div>}</AnimatePresence></>}
       </div>

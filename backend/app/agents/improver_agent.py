@@ -20,6 +20,12 @@ from langchain_core.tools import StructuredTool
 from .. import runs_store as rs
 from ..evaluation import service as evaluation_service
 from ..improvement import benchmark, compare as cmp, proposals, versions
+from ..improvement.data_type import data_type, lacks_metric_tools
+TOOL_DATA = {
+    "search_evidence": "searches log lines and events (reads logs)", "get_evidence": "opens one evidence row", "list_services": "lists the components that have data",
+    "service_summary": "summarises one component's logs and metrics (reads both)", "rank_metric_changes": "ranks which metric series changed most (reads metrics only)",
+    "compare_windows": "compares one component's metrics before and after a time (reads metrics only)", "component_neighbors": "the components connected to one component (reads the graph)",
+}
 from ..investigator import tool_specs
 from ..investigator.tools import ToolError, ToolRegistry
 from ..orchestrator import validator
@@ -39,10 +45,11 @@ SYSTEM_PROMPT = """You are the Improver agent of an incident-investigation syste
 
 How to work:
 1. Call list_failures to see how the current version did on DEVELOPMENT cases (failure codes and metric results only). Look for patterns across cases, not one case.
+1b. Each failing case says what data it had (data_type: metrics only, logs only, or both), the tools the version called (tools_called) and the tools it has (tools_available). available_tools says what every built-in tool reads. BEFORE you change wording or limits, check whether the failures come from MISSING TOOLS: for example, cases with metrics-only data and a version with no metric tools can only fail. Then the first change is to add the right built-in tools to "tools" in investigator.json (any name in available_tools), or a tool spec.
 2. Call get_run_trace and get_evaluation on one or two failing runs to see what the investigator did and which check failed. Use get_evidence to look at rows it cited or missed.
 3. Call read_version for the parent version and list_primitives to see which tool primitives exist.
 4. Decide on a SMALL change. Prefer, in this order: a clearer instruction in system.md, an adjusted limit, a new declarative tool spec that makes a repeated, useful lookup one call. Do not rewrite the whole prompt. Do not copy case ids, titles, component names of one case, or any expected answer into the files: the instructions must be general.
-5. A draft already exists: it is a copy of the parent version, so it always loads. Call read_draft to see it, then change it with write_draft (files: investigator.json, system.md, CHANGE_SPEC.md and optional tools/<name>.json). In investigator.json keep "version" as it is; if you add tool specs, list them in "tool_specs": ["tools/<name>.json", ...]. Built-in tool names in "tools" must come from the parent's list. A tool spec is JSON over the primitives only; it is never executed as code. Fill in every heading of CHANGE_SPEC.md; leaving the template text is rejected.
+5. A draft already exists: it is a copy of the parent version, so it always loads. Call read_draft to see it, then change it with write_draft (files: investigator.json, system.md, CHANGE_SPEC.md and optional tools/<name>.json). In investigator.json keep "version" as it is; if you add tool specs, list them in "tool_specs": ["tools/<name>.json", ...]. Built-in tool names in "tools" must come from available_tools. A tool spec is JSON over the primitives only; it is never executed as code. Fill in every heading of CHANGE_SPEC.md; leaving the template text is rejected.
 6. For each tool spec call dry_run_tool_spec on a development case and read the output. Then call validate_draft. Fix every error it lists and validate again.
 7. When validate_draft returns no errors, call finish with a one-paragraph summary.
 Work quickly: list_failures already gives a digest, so call get_run_trace at most twice. If you have not written the draft after a few steps, write it.
@@ -88,7 +95,7 @@ def dev_incident_ids() -> list[str]:
 
 
 def benchmark_dev_ids() -> list[str]:
-    return list(dict.fromkeys(proposals.labeled_incidents("controlled", "dev") + proposals.labeled_incidents("petshop", "dev")))
+    return list(dict.fromkeys(proposals.labeled_incidents("controlled", "dev") + proposals.labeled_incidents("petshop", "dev") + proposals.labeled_incidents("confirmed")))
 
 
 def heldout_pass_counts(version: str) -> dict:
@@ -129,6 +136,8 @@ def build_tools(ctx: ImproverContext) -> list[StructuredTool]:
     def list_failures() -> dict:
         """A digest of how the parent version failed on development cases: failure codes, its last tool calls, why it stopped, citation errors."""
         failing, passing = [], 0
+        pcfg = versions.config_for(ctx.parent_version)
+        parent_tools = list(pcfg.tools) + [s.name for s in pcfg.tool_specs]
         for inc in ([c["incident_id"] for c in ctx.cases] if ctx.cases else dev_incident_ids()):
             runs = [r for r in rs.list_runs(inc) if r["agent_config_version"] == ctx.parent_version and r["status"] in ("succeeded", "failed", "limit_reached", "timed_out")]
             if not runs:
@@ -140,13 +149,15 @@ def build_tools(ctx: ImproverContext) -> list[StructuredTool]:
                 passing += 1
                 continue
             steps = [s for s in rs.list_steps(run["id"]) if s["kind"] == "tool_call"]
-            failing.append({"incident_id": inc, "run_id": run["id"], "evaluation_id": ev["id"] if ev else None, "stopped": run.get("failure_reason") or run["status"],
+            failing.append({"incident_id": inc, "run_id": run["id"], "data_type": data_type(inc), "tools_called": sorted({s["tool_name"] for s in steps if s["tool_name"]}), "tools_available": parent_tools, "evaluation_id": ev["id"] if ev else None, "stopped": run.get("failure_reason") or run["status"],
                             "answer": (run.get("answer") or {}).get("status"), "score": (ev or {}).get("overall_score"),
                             "failure_codes": sorted({f["code"] for f in (ev or {}).get("failures", [])}),
                             "failed_checks": [m["id"] for m in (ev or {}).get("metrics", []) if m["status"] == "fail"],
                             "last_tool_calls": [{"tool": s["tool_name"], "args": _short(s["arguments_json"] or "", 80), "error": _short(s["error"] or "", 80) or None} for s in steps[-5:]],
                             "tool_calls_total": len(steps), "citation_errors": len(run.get("citation_errors") or [])})
         return {"parent_version": ctx.parent_version, "failing_dev_cases": failing, "passing_dev_cases": passing, "held_out_aggregate": heldout_pass_counts(ctx.parent_version),
+                "available_tools": {n: TOOL_DATA.get(n, "") for n in sorted(tool_specs.BUILTIN_TOOLS)},
+                "missing_metric_tools": bool(failing) and all(f["data_type"] == "metrics only" for f in failing) and lacks_metric_tools(list(pcfg.tools), len(pcfg.tool_specs)),
                 "note": "Held-out results are shown only as pass counts. Use get_run_trace on at most two failing runs."}
 
     def get_run_trace(run_id: str) -> dict:

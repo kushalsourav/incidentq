@@ -17,6 +17,9 @@ import { ProofChain } from './ProofChain'
 import { RepairPreview } from '@/components/repair/RepairPreview'
 import { useRepairPlan } from '@/components/repair/useRepairPlan'
 import { useCase } from './CaseContext'
+import { ConfirmCause, LearnsFromThis } from './ConfirmCause'
+import { CrossExamination } from './CrossExamination'
+import { CHECKS } from '@/lib/judge'
 import { NextSteps } from './NextSteps'
 import { OfficialReportCard } from './OfficialReportCard'
 import { useStory } from './useStory'
@@ -124,6 +127,12 @@ export function VerdictChapter() {
     {outage ? <Fade><NextSteps story={story} /></Fade>
       : <Section title={incident.source_kind === 'user-upload' ? 'Repair suggestion' : 'If the repair is applied'} supporting={incident.source_kind === 'user-upload' ? 'Only a proven cause gets a suggestion, and only the cheapest action that can be undone. IncidentIQ never changes your systems.' : 'Only a proven cause can be repaired, and only with the cheapest action that can be undone.'}><div className="px-4 pb-2">
         <RepairPreview plan={repairPlan.data?.plan ? (incident.source_kind === 'user-upload' ? { ...repairPlan.data.plan, label: 'A suggestion only: nothing is executed, and no recovery is claimed.' } : repairPlan.data.plan) : null} explanation={repairPlan.data?.explanation ?? null} emptyText={repairPlan.loading ? 'Reading the repair plan…' : 'Repair planning not run yet.'} /></div></Section>}
+    <Fade delay={0.1}><details className="rounded-md border border-outline-variant bg-surface px-4 py-2">
+      <summary className="cursor-pointer text-title-s text-on-surface">The referee&rsquo;s {CHECKS.length} checks</summary>
+      <p className="mt-2 text-body-s text-on-surface-variant">Plain code, no AI. Each check tests one thing about the answer against the evidence, and the score is the sum.</p>
+      <div className="pb-2"><CrossExamination /></div></details></Fade>
+    <Fade><LearnsFromThis /></Fade>
+    <Fade><ConfirmCause /></Fade>
     {ownData && <Fade><OfficialReportCard /></Fade>}
     <PostmortemActions />
   </div>

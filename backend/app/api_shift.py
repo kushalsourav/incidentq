@@ -14,9 +14,10 @@ CODES = {"not_found": 404, "invalid": 422, "conflict": 409, "budget": 409, "unav
 class ShiftIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     incidents: int = Field(default=shift_plan.DEFAULT_INCIDENTS, ge=1, le=shift_plan.MAX_INCIDENTS)
-    speed: float = Field(default=120.0, ge=1.0, le=120.0)
+    speed: float = Field(default=4.0, ge=1.0, le=120.0)
     model: Literal["auto", "openrouter", "gemini"] = "auto"
     scenario: str | None = Field(default=None, max_length=40, pattern=r"^[a-z0-9_]+$")  # PetShop traffic scenario; none means any
+    pick: Literal["next", "random"] = "next"
 class DecisionIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     approved: bool
@@ -45,7 +46,7 @@ def _judge() -> dict | None:
 def start_shift(body: ShiftIn):
     counted = judge.reserve("shift")
     try:
-        return _view(driver.start(body.incidents, body.speed, body.model, body.scenario))
+        return _view(driver.start(body.incidents, body.speed, body.model, body.scenario, body.pick == "random"))
     except driver.ShiftError as exc:
         if counted:
             judge.refund("shift")
@@ -61,7 +62,7 @@ def list_shifts():
 def get_shift(sid: str):
     s = store.get(sid)
     if s is None:
-        raise HTTPException(404, "Unknown shift")
+        raise HTTPException(404, "Unknown batch")
     return _view(s)
 @router.post("/api/shifts/{sid}/decision")
 def decide_shift(sid: str, body: DecisionIn):
@@ -77,13 +78,13 @@ def decide_shift(sid: str, body: DecisionIn):
 def stop_shift(sid: str):
     s = driver.request_stop(sid)
     if s is None:
-        raise HTTPException(404, "Unknown shift")
+        raise HTTPException(404, "Unknown batch")
     return _view(s)
 @router.get("/api/shifts/{sid}/events")
 async def shift_events(sid: str, after: int = Query(default=0, ge=0), replay_speed: float | None = Query(default=None, ge=0.5, le=60)):
     """Server-Sent Events, like a run's. A finished shift streams its stored events and then an `end` event; with replay_speed they are paced by their original timing."""
     if store.get(sid) is None:
-        raise HTTPException(404, "Unknown shift")
+        raise HTTPException(404, "Unknown batch")
     async def gen():
         last, prev_at = after, None
         while True:

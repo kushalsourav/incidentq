@@ -129,6 +129,21 @@ def validate_draft(base: Path, *, planned_version: str, parent_version: str) -> 
     return errors
 
 
+def warnings(base: Path, *, parent_version: str, failure_cases: list[dict]) -> list[str]:
+    """Things a valid draft may still get wrong. Shown on screen; they do not reject the draft.
+    A draft that adds no metric tool, when every failed case had only metrics and the version had no metric tools, only changes wording or limits: that cannot fix the cause."""
+    from ..improvement.data_type import data_type, lacks_metric_tools
+    out: list[str] = []
+    if not failure_cases:
+        return out
+    try:
+        parent = versions.config_for(parent_version)
+        draft = load_config_at(base, "investigator.json")
+    except (versions.VersionError, ConfigError, KeyError, OSError):
+        return out
+    if all(data_type(c["incident_id"]) == "metrics only" for c in failure_cases) and lacks_metric_tools(list(parent.tools), len(parent.tool_specs)) and lacks_metric_tools(list(draft.tools), len(draft.tool_specs)):
+        out.append("Every failed case had only metrics, and neither the current version nor this draft has a metric tool. Changing wording or limits alone is unlikely to help.")
+    return out
 TEMPLATE_MARK = "TODO"
 CHANGE_SPEC_TEMPLATE = """## Problem
 TODO: describe the failure pattern you saw across development cases.

@@ -68,7 +68,7 @@ export function UploadScreen() {
     try {
       const made = await post<Incident>('/api/import/commit', form)
       clearCaseCache(); await reload()
-      router.push(`/case/${encodeURIComponent(made.id)}`)
+      router.push(`/incidents/${encodeURIComponent(made.id)}`)
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); setSaving(false) }
   }
   const mapperShown = !!preview && (preview.format === 'csv' || preview.format === 'json') && preview.columns.length > 0 && (preview.needs_mapping || !preview.ok || Object.keys(mapping).length > 0)

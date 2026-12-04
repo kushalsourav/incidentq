@@ -1,81 +1,75 @@
 'use client'
-import Link from 'next/link'
-import { useRouter } from 'next/navigation'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { useEffect, useState } from 'react'
 import { useApp } from '@/components/AppProvider'
-import { CaseCard } from '@/components/cases/CaseCard'
-import { useCaseSummaries } from '@/components/cases/useCaseSummaries'
-import { DatasetCards } from './DatasetCards'
+import { SingleRun } from '@/components/live/SingleRun'
 import { motion, Reveal, StaggerList, useReducedMotion, WordReveal } from '@/components/motion'
-import { Banner, Button, Card, LinkButton, Skeleton } from '@/components/ui'
+import { SectionHeader } from '@/components/shell'
+import { Banner, Button, Card, LinkButton } from '@/components/ui'
 import { Icon } from '@/components/ui/icons'
-import { TOUR_CASE } from '@/config/featured'
-import { listRuns, startLive } from '@/lib/live'
+import { ensureJudgeCode } from '@/lib/judgeCode'
+import { useModels } from '@/lib/models'
+import { recordedNote, runSample, type SampleTarget } from '@/lib/sample'
 import { dur, ease } from '@/lib/theme'
-
-const WAYS: { id: 'outage' | 'system' | 'demo'; icon: string; title: string; text: ReactNode; action: string }[] = [
-  { id: 'outage', icon: 'campaign', title: 'A public outage', text: 'Someone else\u2019s service is down and you have only their status updates. Paste them and see what is proven and what is still unknown.', action: 'Paste updates' },
-  { id: 'system', icon: 'upload_file', title: 'Your own system', text: 'You have logs or metrics from an incident. Upload the files and get health, an investigation and a referee\u2019s check.', action: 'Upload files' },
-  { id: 'demo', icon: 'smart_display', title: 'Watch a demo', text: 'Real AWS data from the public PetShop dataset: a fault was injected, the metrics stream in, and the whole loop runs on screen. One click, one case.', action: 'Start the demo' },
-]
-
-/** First screen: one question, three ways in, then the latest cases. */
+import { SamplePicker, type Sample } from './SamplePicker'
+/** Investigate: three ways to bring an incident. Pick a sample, and that one incident is investigated right here, ending with the verdict and the way on to the full page. */
 export function StartScreen() {
-  const { incidents, loaded, connected, health } = useApp()
+  const { connected, health } = useApp()
   const router = useRouter()
+  const params = useSearchParams()
   const reduce = useReducedMotion()
+  const { choice: model } = useModels()
   const readOnly = !!health?.read_only
+  const runId = params.get('run')
+  const rec = params.get('rec')
+  const at = params.get('at')
+  const [picking, setPicking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [saved, setSaved] = useState<string | null>(null)
-  const recent = useMemo(() => [...incidents].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 6), [incidents])
-  const { summaries } = useCaseSummaries(recent)
-  useEffect(() => { if (readOnly) listRuns().then(r => setSaved(r[0]?.id ?? null)).catch(() => setSaved(null)) }, [readOnly])
-
-  const demo = async () => {
-    if (readOnly) { router.push(saved ? `/live?run=${encodeURIComponent(saved)}` : '/live'); return }
-    setBusy(true); setError('')
+  useEffect(() => { if (runId) document.getElementById('this-incident')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, [runId])
+  const pick = async (s: Sample) => {
+    setPicking(false); setError('')
+    if (health?.judge?.enabled && !(await ensureJudgeCode())) return
+    setBusy(true)
     try {
-      let run
-      try { run = await startLive(30, { issue: TOUR_CASE, fullLoop: false }) } catch { run = await startLive(30, { fullLoop: false }) }
-      router.push(`/live?run=${encodeURIComponent(run.id)}`)
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false) }
+      const t: SampleTarget = await runSample(s, { model, readOnly })
+      if (t.runId === null) { setError(t.reason === 'readonly' ? 'This read-only demo has no saved run of that sample yet.' : 'That sample cannot run now, and it has no saved run to play. Try another one.'); return }
+      router.replace(`/?run=${encodeURIComponent(t.runId)}${t.recording ? `&rec=${t.reason}&at=${encodeURIComponent(t.at)}` : ''}`, { scroll: false })
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)) } finally { setBusy(false) }
   }
-
-  return <div className="space-y-10">
+  const note = rec && at && (rec === 'budget' || rec === 'model' || rec === 'readonly') ? recordedNote(rec, at) : null
+  return <div className="flex flex-col gap-10">
     <section className="max-w-[860px]" aria-labelledby="start-title">
       <h1 id="start-title" className="m-0 text-headline-m text-on-surface"><WordReveal text="What broke?" /></h1>
       <motion.p initial={reduce ? false : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35, duration: dur.long1, ease: ease.decelerate }}
         className="m-0 mt-1 max-w-[72ch] text-body-l text-on-surface-variant">
         Bring the evidence. An agent investigates, a referee with no AI checks every claim, and you get a cause you can trust or an honest &ldquo;not proven&rdquo;.</motion.p>
     </section>
-
     {error && <Banner icon={<Icon name="error" />}><span role="alert">{error}</span></Banner>}
-
-    <section aria-label="Three ways in">
-      <StaggerList className="grid grid-cols-1 gap-4 min-[840px]:grid-cols-3 min-[840px]:gap-6" gap={0.1} delay={0.4}>
-        {WAYS.map(w => <Card key={w.id} variant="elevated" large className="flex h-full flex-col gap-3">
-          <span className="grid size-12 place-items-center rounded-full bg-primary-container text-on-primary-container"><Icon name={w.icon} size={28} /></span>
-          <h2 className="m-0 text-title-l text-on-surface">{w.title}</h2>
-          <p className="m-0 flex-1 text-body-m text-on-surface-variant">{w.text}</p>
-          <div className="pt-1">{w.id === 'demo'
-            ? <Button variant="filled" onClick={demo} disabled={busy || (!connected && !readOnly)} icon={<Icon name={busy ? 'progress_activity' : 'play_arrow'} size={18} className={busy ? 'animate-spin motion-reduce:animate-none' : ''} />}>{readOnly ? 'Replay a saved run' : busy ? 'Starting\u2026' : w.action}</Button>
-            : <LinkButton variant="filled" href={w.id === 'outage' ? '/new/outage' : '/new/system'} icon={<Icon name={w.id === 'outage' ? 'edit_note' : 'upload'} size={18} />}>{w.action}</LinkButton>}</div>
-        </Card>)}
+    <section aria-label="Three ways to bring an incident">
+      <StaggerList className="grid grid-cols-1 gap-4 min-[840px]:grid-cols-3 min-[840px]:gap-6" gap={0.1} delay={0.3}>
+        <Card variant="filled" large className="flex h-full flex-col gap-3">
+          <span className="grid size-12 place-items-center rounded-full bg-primary text-on-primary"><Icon name="smart_display" size={28} /></span>
+          <h2 className="m-0 text-title-l text-on-surface">Try a sample incident</h2>
+          <p className="m-0 flex-1 text-body-m text-on-surface-variant">Pick one of six real or published incidents: metrics from AWS, example logs, a healthy system, misleading evidence, real server logs. No setup.</p>
+          <div className="pt-1"><Button variant="filled" onClick={() => setPicking(true)} disabled={busy || (!connected && !readOnly)} icon={<Icon name={busy ? 'progress_activity' : 'play_arrow'} size={18} className={busy ? 'animate-spin motion-reduce:animate-none' : ''} />}>{busy ? 'Starting\u2026' : 'Pick a sample'}</Button></div></Card>
+        <Card variant="elevated" large className="flex h-full flex-col gap-3">
+          <span className="grid size-12 place-items-center rounded-full bg-primary-container text-on-primary-container"><Icon name="upload_file" size={28} /></span>
+          <h2 className="m-0 text-title-l text-on-surface">Upload your files</h2>
+          <p className="m-0 flex-1 text-body-m text-on-surface-variant">Logs or metrics from your own incident. Get the health of each component, an investigation, and the referee&rsquo;s check.</p>
+          <div className="pt-1"><LinkButton variant="outlined" href="/new/system" icon={<Icon name="upload" size={18} />}>Upload files</LinkButton></div></Card>
+        <Card variant="elevated" large className="flex h-full flex-col gap-3">
+          <span className="grid size-12 place-items-center rounded-full bg-primary-container text-on-primary-container"><Icon name="campaign" size={28} /></span>
+          <h2 className="m-0 text-title-l text-on-surface">Paste a public outage</h2>
+          <p className="m-0 flex-1 text-body-m text-on-surface-variant">Copy the status updates of a real outage from the provider&rsquo;s own status-history page, paste them here, and see what is proven and what is still unknown.</p>
+          <div className="pt-1"><LinkButton variant="outlined" href="/new/outage" icon={<Icon name="edit_note" size={18} />}>Paste updates</LinkButton></div></Card>
       </StaggerList>
-      <p className="mb-0 mt-3 text-body-s text-on-surface-variant">The demo uses the investigator model and today&rsquo;s free requests. When they are used up, the saved runs still replay on the Live screen.</p>
     </section>
-
-    <DatasetCards />
-    <section aria-labelledby="recent-title">
-      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 id="recent-title" className="m-0 text-title-l text-on-surface">Recent cases</h2>
-        <Link href="/cases" className="text-label-l">Browse all cases</Link>
-      </div>
-      {!loaded ? <div className="grid grid-cols-1 gap-4 min-[600px]:grid-cols-2 min-[1200px]:grid-cols-3">{[0, 1, 2].map(i => <Skeleton key={i} className="h-[240px] rounded-md" />)}</div>
-        : !connected ? <Card variant="outlined" className="flex items-center gap-3 text-body-m text-on-surface-variant"><Icon name="cloud_off" />The investigation service did not answer, so recent cases cannot be shown. Try again in a moment.</Card>
-        : recent.length === 0 ? <Reveal><Card variant="outlined" className="flex flex-wrap items-center gap-3 text-body-m text-on-surface-variant"><Icon name="inbox" />No case yet. Pick one of the three ways in above.</Card></Reveal>
-        : <StaggerList className="grid grid-cols-1 gap-4 min-[600px]:grid-cols-2 min-[1200px]:grid-cols-3" gap={0.05}>{recent.map(i => <CaseCard key={i.id} incident={i} summary={summaries[i.id]} />)}</StaggerList>}
-    </section>
+    {runId && <section id="this-incident" aria-labelledby="this-title" className="flex scroll-mt-24 flex-col gap-4">
+      <Reveal><SectionHeader id="this-title" title="This incident" supporting="Watch the investigation, then the referee's verdict." /></Reveal>
+      {note && <Banner icon={<Icon name="history" />}>{note}</Banner>}
+      <SingleRun key={runId} runId={runId} readOnly={readOnly} paced={rec ? 6 : null} />
+    </section>}
+    <SamplePicker open={picking} onClose={() => setPicking(false)} onPick={s => void pick(s)} />
   </div>
 }

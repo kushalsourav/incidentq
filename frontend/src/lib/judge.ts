@@ -21,7 +21,7 @@ export function checkResult(m: Metric | undefined): CheckResult {
   if (m.status === 'withheld') return 'withheld'
   return 'na'
 }
-export const RESULT_WORDS: Record<CheckResult, string> = { pass: 'Passed', fail: 'Failed', na: 'Does not apply', unverified: 'Cannot be checked for this case', withheld: 'Hidden for a held-out case' }
+export const RESULT_WORDS: Record<CheckResult, string> = { pass: 'Passed', fail: 'Failed', na: 'Does not apply', unverified: 'Cannot be checked for this case', withheld: 'Hidden for an unseen case' }
 
 export type ScoringConfig = { version: string; weights: Record<string, number>; critical_failures: string[]; score_cap_on_critical: number }
 /** Score before the critical-failure cap, recomputed from the stored metrics with the same weighted mean the evaluator uses. */

@@ -13,9 +13,9 @@ export function versionOrder(a: string, b: string): number {
 }
 export type Section = { id: 'dev' | 'heldout' | 'petshop'; title: string; note: string; suite: string; split: string }
 export const SECTIONS: Section[] = [
-  { id: 'dev', title: 'Development cases', note: 'The version was tuned on these.', suite: 'controlled', split: 'dev' },
-  { id: 'heldout', title: 'Held-out cases', note: 'Never seen while tuning. Only these show real improvement.', suite: 'controlled', split: 'heldout' },
-  { id: 'petshop', title: 'Real AWS data, held out', note: 'Public PetShop cases that no version was tuned on.', suite: 'petshop', split: 'heldout' },
+  { id: 'dev', title: 'Practice cases', note: 'The version was tuned on these.', suite: 'controlled', split: 'dev' },
+  { id: 'heldout', title: 'Unseen training cases', note: 'Never seen while tuning. Only these show real improvement.', suite: 'controlled', split: 'heldout' },
+  { id: 'petshop', title: 'Unseen real AWS cases', note: 'Public PetShop cases that no version was tuned on.', suite: 'petshop', split: 'heldout' },
 ]
 /** Latest completed benchmark per version for a suite and split. */
 export function latestByVersion(all: Benchmark[], suite: string, split: string): Map<string, Benchmark> {
@@ -33,7 +33,7 @@ export const meanScore = (b: Benchmark | undefined): { mean: number | null; scor
 }
 const outcomes = (b: Benchmark | undefined) => new Map((b?.cases ?? []).map(c => [c.incident_id, classifyBenchmarkCase(c)] as [string, Outcome]))
 /** Cases that ended in a good outcome (proven, or correctly declined). */
-/** Cases a version got right. The server's own counts win (they stay correct when a public instance withholds each held-out case's outcome); the per-case outcomes are the fallback. */
+/** Cases a version got right. The server's own counts win (they stay correct when a public instance withholds each unseen case's outcome); the per-case outcomes are the fallback. */
 export const rightCount = (b: Benchmark | undefined) => b?.counts ? b.counts.right : [...outcomes(b).values()].filter(o => isGood(o.kind)).length
 export const totalCount = (b: Benchmark | undefined) => b?.counts?.total ?? b?.cases.length ?? 0
 export const pctRight = (b: Benchmark | undefined) => (b && totalCount(b) ? (100 * rightCount(b)) / totalCount(b) : null)
@@ -67,20 +67,20 @@ export function movesSentence(m: Moves, cand: string, base: string): string {
 export type Guard = { kind: 'blocked' | 'allowed' | 'not-yet' | 'needs-reason' | 'unknown'; text: string }
 /** Plain-words preview of the promotion guard. The server applies the real guard when you promote. */
 export function guardPreview(cand: string, dev: Comparison | null, held: { title: string; cmp: Comparison | null; broken: number }[]): Guard {
-  if (!dev) return { kind: 'unknown', text: 'There is no completed comparison on the development cases yet.' }
+  if (!dev) return { kind: 'unknown', text: 'There is no completed comparison on the practice cases yet.' }
   if (dev.summary.regressed > 0) return { kind: 'blocked', text: `Blocked: ${dev.summary.regressed} development ${dev.summary.regressed === 1 ? 'case' : 'cases'} got worse with ${cand}.` }
   const usable = held.filter(h => h.cmp)
-  if (!usable.length) return { kind: 'not-yet', text: `${cand} has no held-out results next to the version in use, so nothing shows it works on cases it was not tuned on.` }
+  if (!usable.length) return { kind: 'not-yet', text: `${cand} has no unseen results next to the version in use, so nothing shows it works on cases it was not tuned on.` }
   const bad = usable.map(h => ({ title: h.title, n: Math.max(h.cmp!.summary.regressed, h.broken) })).filter(h => h.n > 0)
   if (bad.length) {
     const n = bad.reduce((a, h) => a + h.n, 0)
-    return { kind: 'blocked', text: `Blocked: ${n} held-out ${n === 1 ? 'case' : 'cases'} got worse with ${cand}. The guard counts a new wrong diagnosis as worse, even where the version before gave no answer.` }
+    return { kind: 'blocked', text: `Blocked: ${n} unseen ${n === 1 ? 'case' : 'cases'} got worse with ${cand}. The guard counts a new wrong diagnosis as worse, even where the version before gave no answer.` }
   }
   const warn = [dev, ...usable.map(h => h.cmp!)].some(c => c.warnings.length || c.summary.incomparable > 0)
   if (warn) return { kind: 'blocked', text: 'Blocked: the benchmarks are not comparable (different models, cases or scoring).' }
   const improved = [dev, ...usable.map(h => h.cmp!)].reduce((a, c) => a + c.summary.improved, 0)
   if (improved === 0) return { kind: 'needs-reason', text: 'No case got better. Promoting needs a written reason.' }
-  return { kind: 'allowed', text: 'Allowed: no case got worse on the development cases or the held-out cases.' }
+  return { kind: 'allowed', text: 'Allowed: no case got worse on the practice cases or the unseen cases.' }
 }
 
 const REASON_TEXT: Record<string, string> = {

@@ -13,7 +13,7 @@ const build = (items: AgentVersion[]): Node[] => {
   for (const n of by.values()) n.kids.sort(order)
   return roots.sort(order)
 }
-/** Which version came from which: the family tree of investigator versions. The champion is the one new incidents use; marks come from the shift's own events. */
+/** Which version came from which: the family tree of investigator versions. The version in use is the one new incidents get. */
 export function VersionTree({ items, champion, marks = {} }: { items: AgentVersion[]; champion: string | null; marks?: Record<string, { text: string; tone: 'good' | 'bad' | 'wait' }> }) {
   const reduce = useReducedMotion()
   const roots = build(items.filter(v => v.valid))
@@ -25,7 +25,7 @@ export function VersionTree({ items, champion, marks = {} }: { items: AgentVersi
         className="flex flex-wrap items-center gap-2 py-1">
         <span className={cx('inline-flex h-8 items-center gap-1 rounded-sm px-3 text-label-l', isChampion ? 'bg-primary text-on-primary' : 'bg-surface-container-high text-on-surface')}>
           {isChampion && <Icon name="military_tech" size={16} fill />}{n.version}</span>
-        {isChampion && <span className="text-label-m text-primary">Champion</span>}
+        {isChampion && <span className="text-label-m text-primary">In use</span>}
         {mark && <span className={cx('inline-flex h-6 items-center rounded-sm px-2 text-label-s', mark.tone === 'good' ? 'bg-success-container text-on-success-container' : mark.tone === 'bad' ? 'bg-error-container text-on-error-container' : 'bg-warning-container text-on-warning-container')}>{mark.text}</span>}
         <span className="text-label-m text-on-surface-variant">{n.author === 'improver agent' ? 'drafted by the improver' : 'written by a person'}{n.tools ? `, ${n.tools.length} tool${n.tools.length === 1 ? '' : 's'}` : ''}</span>
       </motion.div>

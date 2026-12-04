@@ -10,7 +10,7 @@ import { versionOrder } from '@/lib/benchmarks'
 import { dur, ease } from '@/lib/theme'
 
 export type SectionBench = { id: 'dev' | 'heldout' | 'petshop'; versions: string[]; bench: Map<string, Benchmark> }
-const ROWS: { id: SectionBench['id']; label: string }[] = [{ id: 'heldout', label: 'Training, held out' }, { id: 'petshop', label: 'Real AWS, held out' }]
+const ROWS: { id: SectionBench['id']; label: string }[] = [{ id: 'heldout', label: 'Unseen training cases' }, { id: 'petshop', label: 'Unseen real AWS cases' }]
 
 function RateBar({ label, rate, delay }: { label: string; rate: Rate; delay: number }) {
   const reduce = useReducedMotion()
@@ -63,7 +63,7 @@ export function EvolutionTree({ versions, sections, onPick }: { versions: AgentV
               <div className="flex flex-wrap items-center gap-1 text-label-s">
                 <span className="inline-flex items-center gap-1 rounded-sm border border-outline-variant px-2 py-0.5"><Icon name={v.author === 'improver agent' ? 'build_circle' : 'person'} size={14} />{v.author === 'improver agent' ? 'Written by the improver agent' : 'Written by a developer'}</span>
                 {v.parent && <span className="rounded-sm border border-outline-variant px-2 py-0.5">Parent {v.parent}</span>}
-                {runOf(v) && <Link href={`/live?run=${encodeURIComponent(runOf(v) as string)}`} className="inline-flex items-center gap-1 rounded-sm bg-secondary-container px-2 py-0.5 text-on-secondary-container no-underline hover:no-underline"><Icon name="sensors" size={14} />The run that made it</Link>}
+                {runOf(v) && <Link href={`/?run=${encodeURIComponent(runOf(v) as string)}`} className="inline-flex items-center gap-1 rounded-sm bg-secondary-container px-2 py-0.5 text-on-secondary-container no-underline hover:no-underline"><Icon name="sensors" size={14} />The run that made it</Link>}
               </div>
               {ROWS.map((r, k) => <RateBar key={r.id} label={r.label} rate={rate(v.version, r.id)} delay={i * step + 0.3 + k * 0.1} />)}
             </Card></motion.div>

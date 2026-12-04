@@ -117,7 +117,10 @@ def get_version(version: str) -> dict | None:
 def active_version() -> str:
     with connect() as conn:
         row = conn.execute("SELECT value FROM app_settings WHERE key=?", (ACTIVE_KEY,)).fetchone()
-    return row["value"] if row else os.environ.get("INCIDENTIQ_AGENT_CONFIG_VERSION", "v1")
+    if row:
+        return row["value"]
+    return os.environ.get("INCIDENTIQ_AGENT_CONFIG_VERSION") or FIRST_ACTIVE
+FIRST_ACTIVE = "v4"  # a new install starts on the version that has metric tools and a good record; v1 stays in the history as the first version
 
 
 def active_config() -> AgentConfig:

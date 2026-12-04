@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import official_report, timeline
+from . import confirmed, official_report, timeline
 from .cases import auto_detect
 from .importers import status_updates as su
 from .ingestion import InvalidEvidence, insert_incident, redact
@@ -88,6 +88,39 @@ def incident_story(incident_id: str):
     return out
 
 
+class ConfirmIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: str = Field(max_length=20)
+    component: str | None = Field(default=None, max_length=200)
+    text: str | None = Field(default=None, max_length=500)
+@router.get("/api/confirmed-incidents")
+def list_confirmed():
+    """The person's own incidents with a confirmed cause: the test set that is theirs."""
+    out = []
+    for iid in confirmed.incident_ids():
+        inc = get_incident(iid) or {}
+        c = confirmed.get(iid) or {}
+        out.append({"incident_id": iid, "title": inc.get("title"), "kind": c.get("kind"), "confirmed_at": c.get("confirmed_at")})
+    return {"items": out}
+@router.get("/api/incidents/{incident_id}/confirmed-cause")
+def read_confirmed(incident_id: str):
+    if get_incident(incident_id) is None:
+        raise HTTPException(404, "Incident not found")
+    return {"confirmed": confirmed.get(incident_id)}
+@router.post("/api/incidents/{incident_id}/confirmed-cause", status_code=201)
+def confirm_cause(incident_id: str, body: ConfirmIn):
+    """The person's own answer after their postmortem. The incident becomes a test case with a known answer, and its saved answers are judged again."""
+    try:
+        saved = confirmed.save(incident_id, body.kind, body.component, body.text)
+    except confirmed.ConfirmError as exc:
+        raise HTTPException({"not_found": 404}.get(exc.code, 422), str(exc)) from exc
+    return {"confirmed": saved, "graded": confirmed.grade(incident_id)}
+@router.delete("/api/incidents/{incident_id}/confirmed-cause")
+def unconfirm_cause(incident_id: str):
+    if get_incident(incident_id) is None:
+        raise HTTPException(404, "Incident not found")
+    confirmed.remove(incident_id)
+    return {"confirmed": None}
 @router.get("/api/incidents/{incident_id}/official-report")
 def read_report(incident_id: str):
     if get_incident(incident_id) is None:

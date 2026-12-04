@@ -57,14 +57,14 @@ export function GuidedTour() {
   const begin = () => {
     if (!caseId) return
     setI(0); setRunning(true)
-    if (!pathname.startsWith(`/case/${encodeURIComponent(caseId)}`)) router.push(`/case/${encodeURIComponent(caseId)}`)
+    if (!pathname.startsWith(`/incidents/${encodeURIComponent(caseId)}`)) router.push(`/incidents/${encodeURIComponent(caseId)}`)
   }
 
   // go to the current step: scroll, run its action, then follow the target's box
   const step = steps[i]
   const lastKey = useRef('')
   useEffect(() => {
-    if (!running || !step || !pathname.startsWith('/case/')) return
+    if (!running || !step || !pathname.startsWith('/incidents/')) return
     let stop = false
     const key = `${i}:${pathname}`
     const first = lastKey.current !== key
